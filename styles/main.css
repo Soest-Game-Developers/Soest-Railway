@@ -392,6 +392,18 @@ html, body {
 .sr-next-weather.sr-rain { color: #7fc4f0; }
 .sr-next-weather.sr-fog { color: #d3dee7; }
 
+/* What the day has thrown in, named while it still matters. */
+.sr-next-disruption {
+  display: none;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #ffb020;
+}
+
+.sr-next-disruption.sr-shown { display: block; }
+
 /* The camera swap sits in the next-stop card: from outside the cab its desk is
    out of reach, so the way back has to be on screen. */
 .sr-view-button {

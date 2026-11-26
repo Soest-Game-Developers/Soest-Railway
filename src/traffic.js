@@ -33,5 +33,5 @@ export function buildTraffic() {
   passers[0].distance = ROUTE_LENGTH * 0.45;
   passers[1].distance = ROUTE_LENGTH * 0.9;
 
-  return { group, passers, ahead: car(0, 0, false) };
+  return { group, passers, ahead: car(0, 0, false), branch: car(2, 0, false) };
 }

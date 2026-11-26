@@ -111,6 +111,8 @@ export function buildHUD(stations, lines) {
   const nextName = make('div', 'sr-next-name', next, '—');
   const nextPlatform = make('div', 'sr-next-platform', next, '');
   const nextDistance = make('div', 'sr-next-distance', next, '');
+  // What the day has thrown in, named while it still matters.
+  const nextDisruption = make('div', 'sr-next-disruption', next, '');
   const nextDue = make('div', 'sr-next-due', next, '');
   // The weather the run is given, so the driver knows what is coming.
   const nextWeather = make('div', 'sr-next-weather', next, '');
@@ -274,6 +276,7 @@ export function buildHUD(stations, lines) {
     nextName,
     nextPlatform,
     nextDistance,
+    nextDisruption,
     nextDue,
     nextWeather,
     viewButton,

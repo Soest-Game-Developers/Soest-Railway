@@ -422,13 +422,14 @@ function ballastTexture() {
 }
 
 /// A yellow speed board: the limit in black figures with its unit under it,
-/// which is how a restriction is put up lineside.
-function speedBoardTexture(limit) {
+/// which is how a restriction is put up lineside. An emergency one is the
+/// same board painted orange.
+function speedBoardTexture(limit, background = '#f5c518') {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#f5c518';
+  ctx.fillStyle = background;
   ctx.fillRect(0, 0, 256, 256);
   ctx.strokeStyle = '#111111';
   ctx.lineWidth = 12;
@@ -2238,6 +2239,62 @@ function buildLinesideFurniture(parent) {
 
   // The signal box at the junction, beside the pointwork.
   buildSignalBox(group, POINTWORK.from);
+}
+
+// ---------------------------------------------------------------------------
+// disruptions: a restriction thrown up in the middle of a run
+// ---------------------------------------------------------------------------
+
+/// An emergency speed restriction, put up in the middle of a section: the
+/// same boards as a booked one, painted orange, over a short marked length.
+export function buildEmergencyRestriction(parent, from, to, limit) {
+  const boardX = -3.55;
+  const boardGeo = new THREE.PlaneGeometry(1.32, 1.32);
+  const boardMat = new THREE.MeshBasicMaterial({
+    map: speedBoardTexture(limit, '#f28c1e'),
+    side: THREE.DoubleSide
+  });
+  const postGeo = new THREE.CylinderGeometry(0.095, 0.115, 2.3, 8);
+  const shared = {
+    post: new THREE.MeshStandardMaterial({ color: 0x556471, roughness: 0.6, metalness: 0.4 })
+  };
+
+  for (const [at, scale] of [[from - 12, 1], [from + 40, 0.72]]) {
+    const group = new THREE.Group();
+    const point = routePoint(at, boardX);
+    group.position.set(point.x, point.y, point.z);
+    group.rotation.y = -point.theta;
+    parent.add(group);
+
+    const post = new THREE.Mesh(postGeo, shared.post);
+    post.position.y = 1.15;
+    group.add(post);
+    post.castShadow = true;
+
+    const board = new THREE.Mesh(boardGeo, boardMat);
+    board.position.y = 2.5;
+    board.scale.setScalar(scale);
+    group.add(board);
+  }
+
+  const section = to - from;
+  const stripStep = 6;
+  const stripCount = Math.max(1, Math.ceil(section / stripStep));
+  const strip = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.22, 0.04, stripStep + 0.3),
+    new THREE.MeshStandardMaterial({ color: 0xf28c1e, roughness: 0.7 }),
+    stripCount
+  );
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < stripCount; i++) {
+    const point = routePoint(from + i * stripStep + stripStep / 2, -2.1);
+    dummy.position.set(point.x, point.y + 0.02, point.z);
+    dummy.rotation.set(0, -point.theta, 0);
+    dummy.updateMatrix();
+    strip.setMatrixAt(i, dummy.matrix);
+  }
+  strip.instanceMatrix.needsUpdate = true;
+  parent.add(strip);
 }
 
 // ---------------------------------------------------------------------------

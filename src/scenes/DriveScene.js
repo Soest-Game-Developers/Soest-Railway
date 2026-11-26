@@ -13,7 +13,8 @@ import {
   ROUTE_END,
   BUFFER_STOP_AT,
   WEATHERS,
-  TIMES
+  TIMES,
+  buildEmergencyRestriction
 } from '../world.js';
 import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
 import { buildTrain } from '../train.js';
@@ -184,6 +185,15 @@ export class DriveScene extends Scene {
 
     this.weather = WEATHERS[Math.floor(Math.random() * WEATHERS.length)];
 
+    // The day throws one thing in: a restriction put up mid-section, a late
+    // train across the junction, or a signal the signaller puts back.
+    this.disruption = ['esr', 'junction', 'signal'][Math.floor(Math.random() * 3)];
+    this.disruptionAt = 0;
+    this.junctionHit = false;
+    this.putBackSignal = null;
+    this.putBackDone = false;
+    this.putBackHold = 0;
+
     this.waiting = 0;
     this.boarded = 0;
     this.boardClock = 0;
@@ -323,6 +333,7 @@ export class DriveScene extends Scene {
     // road, and one standing beyond the next signal on our own road.
     this.traffic = buildTraffic();
     this.root.add(this.traffic.group);
+    this.setupDisruption();
 
     // The crowd waiting on every platform.
     this.crowd = buildPassengers(STATIONS);
@@ -1342,6 +1353,19 @@ export class DriveScene extends Scene {
     const ahead = traffic.ahead;
     const guard = this.signals.find((signal) => !signal.passed);
 
+    // The late-running train at the junction draws away down the road, and
+    // catching it up is what it costs to ignore the delay.
+    if (this.disruption === 'junction' && !this.junctionHit) {
+      const branch = traffic.branch;
+      const gap = branch.distance - this.distance;
+      if (gap < 420 && gap > 20) branch.distance += 9 * dt;
+      if (gap <= 20 && gap > -30) {
+        this.junctionHit = true;
+        this.addPenalty(200, 'Struck the train at the junction', true);
+        this.speed = 0;
+      }
+    }
+
     if (!guard) {
       ahead.standing = false;
       ahead.guard = null;
@@ -1374,7 +1398,7 @@ export class DriveScene extends Scene {
       return;
     }
 
-    for (const car of [ahead, ...traffic.passers]) {
+    for (const car of [ahead, traffic.branch, ...traffic.passers]) {
       const gap = Math.abs(car.distance - this.distance);
       car.model.group.visible = gap < 720;
 
@@ -1394,6 +1418,36 @@ export class DriveScene extends Scene {
     }
   }
 
+  /// The day's disruption, set up with the line: one thing is thrown in, and
+  /// the next-stop card names it.
+  setupDisruption() {
+    if (this.disruption === 'esr') {
+      // An emergency restriction put up in the middle of a section, in the
+      // same orange boards a temporary one is marked with.
+      const from = Math.random() < 0.5 ? 1450 : 2530;
+      const to = from + 130;
+      buildEmergencyRestriction(this.root, from, to, 20);
+      this.restrictions.push({
+        from,
+        to,
+        limit: 20,
+        entered: false,
+        exceeded: false
+      });
+      this.disruptionAt = from;
+    } else if (this.disruption === 'junction') {
+      // A late-running train, already off the branch and drawing away down
+      // the road ahead.
+      this.traffic.branch.distance = 1075;
+      this.traffic.branch.standing = false;
+      this.disruptionAt = 1010;
+    } else {
+      // The signaller puts the second signal back to danger once it is off.
+      this.putBackSignal = this.signals[1];
+      this.disruptionAt = this.signals[1].at;
+    }
+  }
+
   updateRoute(dt) {
     for (const signal of this.signals) {
       const remaining = signal.at - this.distance;
@@ -1410,7 +1464,7 @@ export class DriveScene extends Scene {
         }
       }
 
-      if (signal.red && !signal.passed) {
+      if (signal.red && !signal.passed && !signal.putBack) {
         if (remaining < SIGNAL_CLEAR_RANGE && this.speed <= SIGNAL_CLEAR_SPEED) {
           signal.clearTimer += dt;
           if (signal.clearTimer > 1.1) {
@@ -1436,6 +1490,30 @@ export class DriveScene extends Scene {
         distant.passed = true;
         if (caution && this.speed > DISTANT_APPROACH_MAX) {
           this.addPenalty(DISTANT_PENALTY, 'Passed a distant at caution at speed', true);
+        }
+      }
+    }
+
+    // The signaller putting a signal back: it drops to danger again once the
+    // driver has already seen it come off, and it is a few seconds before it
+    // can be cleared a second time.
+    const putBack = this.putBackSignal;
+    if (putBack) {
+      if (!this.putBackDone) {
+        const remaining = putBack.at - this.distance;
+        if (!putBack.red && remaining < 300 && remaining > 40) {
+          this.setSignal(putBack, true);
+          putBack.putBack = true;
+          this.putBackDone = true;
+          this.putBackHold = 5;
+          this.flash('Signal put back to danger', 'warn');
+          haptic('awsAlert');
+        }
+      } else if (this.putBackHold > 0) {
+        this.putBackHold -= dt;
+        if (this.putBackHold <= 0) {
+          putBack.putBack = false;
+          this.flash('The signal is working again', 'good');
         }
       }
     }
@@ -1736,6 +1814,30 @@ export class DriveScene extends Scene {
       distantShown && distantCaution
     );
     ui.lamps.distant.chip.style.display = distantShown ? '' : 'none';
+
+    // What the day has thrown in, named while it still matters.
+    let disruptionNote = '';
+    if (this.state === 'running') {
+      if (this.disruption === 'esr' && this.distance < this.disruptionAt - 20) {
+        disruptionNote = 'Emergency restriction 20 mph ahead';
+      } else if (
+        this.disruption === 'junction' &&
+        this.distance < this.disruptionAt + 40
+      ) {
+        disruptionNote = 'Late-running train at the junction';
+      } else if (
+        this.disruption === 'signal' &&
+        this.putBackSignal &&
+        !this.putBackSignal.passed
+      ) {
+        const remaining = this.putBackSignal.at - this.distance;
+        if (remaining > 0 && remaining < 700) {
+          disruptionNote = 'Signal put back to danger';
+        }
+      }
+    }
+    ui.nextDisruption.textContent = disruptionNote;
+    ui.nextDisruption.classList.toggle('sr-shown', disruptionNote !== '');
 
     const station = STATIONS[this.stationIndex];
     ui.nextWeather.textContent =

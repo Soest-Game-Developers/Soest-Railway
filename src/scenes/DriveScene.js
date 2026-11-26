@@ -257,7 +257,7 @@ export class DriveScene extends Scene {
     this.root.add(this.beam);
     this.root.add(this.beam.target);
 
-    const world = buildWorld(this.root);
+    const world = buildWorld(this.root, this.timeOfDay);
     this.sky = world.sky;
     // The sky is the time of day's own: pale in the morning, amber at dusk
     // and almost gone at night.

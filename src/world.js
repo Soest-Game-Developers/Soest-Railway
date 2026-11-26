@@ -241,24 +241,170 @@ function speckle({ base, spots, density, repeatX, repeatY, size = 256 }) {
 
 function signTexture(lines, { background = '#0d2a63', foreground = '#ffffff' } = {}) {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
+  canvas.width = 1024;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = background;
-  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillRect(0, 0, 1024, 512);
   ctx.strokeStyle = foreground;
-  ctx.lineWidth = 6;
-  ctx.strokeRect(14, 14, 484, 228);
+  ctx.lineWidth = 10;
+  ctx.strokeRect(24, 24, 976, 464);
   ctx.fillStyle = foreground;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   lines.forEach((line, index) => {
-    ctx.font = `bold ${index === 0 ? 62 : 40}px -apple-system, system-ui, sans-serif`;
-    ctx.fillText(line, 256, 128 + (index - (lines.length - 1) / 2) * 72);
+    ctx.font = `bold ${index === 0 ? 132 : 84}px -apple-system, system-ui, sans-serif`;
+    ctx.fillText(line, 512, 256 + (index - (lines.length - 1) / 2) * 150);
   });
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+/// The colour a palette entry is painted in, as a canvas string.
+function hexOf(value) {
+  return `#${value.toString(16).padStart(6, '0')}`;
+}
+
+/// Platform paving: slabs with joints between them, and the wear of a
+/// platform that has been walked on for a century.
+function pavingTexture(base) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = hexOf(base);
+  ctx.fillRect(0, 0, 512, 512);
+
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= 8; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * 64, 0);
+    ctx.lineTo(i * 64, 512);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i * 64);
+    ctx.lineTo(512, i * 64);
+    ctx.stroke();
+  }
+
+  for (let i = 0; i < 2400; i++) {
+    ctx.fillStyle = Math.random() < 0.5
+      ? 'rgba(0, 0, 0, 0.07)'
+      : 'rgba(255, 255, 255, 0.06)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(2, 26);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+/// Brickwork: courses of brick with mortar between them, in the station's
+/// own colour.
+function brickTexture(base) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = hexOf(base);
+  ctx.fillRect(0, 0, 512, 512);
+
+  const course = 32;
+  const brick = 128;
+  for (let row = 0; row < 512 / course; row++) {
+    const offset = row % 2 === 0 ? 0 : brick / 2;
+    for (let column = -1; column < 512 / brick + 1; column++) {
+      const x = column * brick + offset;
+      const shade = 0.82 + Math.random() * 0.3;
+      const colour = new THREE.Color(base).multiplyScalar(shade);
+      ctx.fillStyle = `#${colour.getHexString()}`;
+      ctx.fillRect(x + 3, row * course + 3, brick - 6, course - 6);
+    }
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(2, 1);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+/// Glass: a pane that throws a soft sheen, so a window is not a flat dark
+/// rectangle when the chase camera comes close to it.
+function glassTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#121c26';
+  ctx.fillRect(0, 0, 256, 256);
+
+  const sheen = ctx.createLinearGradient(0, 256, 256, 0);
+  sheen.addColorStop(0, 'rgba(190, 220, 245, 0)');
+  sheen.addColorStop(0.45, 'rgba(190, 220, 245, 0.22)');
+  sheen.addColorStop(0.52, 'rgba(220, 240, 255, 0.34)');
+  sheen.addColorStop(0.6, 'rgba(190, 220, 245, 0.1)');
+  sheen.addColorStop(1, 'rgba(190, 220, 245, 0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, 256, 256);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
+  return texture;
+}
+
+/// Weathered ballast: grey stone with rust and oil where the rail head runs.
+function ballastTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#7d766a';
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let i = 0; i < 4200; i++) {
+    const shade = 88 + Math.random() * 74;
+    ctx.fillStyle = `rgb(${Math.round(shade)}, ${Math.round(shade - 7)}, ${Math.round(shade - 18)})`;
+    const size = 2 + Math.random() * 6;
+    ctx.beginPath();
+    ctx.ellipse(
+      Math.random() * 512,
+      Math.random() * 512,
+      size,
+      size * 0.7,
+      Math.random() * 3,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+  }
+
+  // The oil and the rust that soak the four-foot of a worked line.
+  ctx.fillStyle = 'rgba(38, 32, 26, 0.24)';
+  ctx.fillRect(0, 200, 512, 112);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(2, 3);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
   return texture;
 }
 
@@ -288,51 +434,94 @@ function speedBoardTexture(limit) {
   return texture;
 }
 
-function drawCloud(ctx, cx, cy, radius) {
+/// One cloud, its puffs shaded by how near the sun they stand: the side
+/// towards the sun is nearly white and the far side is grey.
+function drawCloud(ctx, cx, cy, radius, sunX, sunY) {
   ctx.save();
-  ctx.globalAlpha = 0.9;
-  ctx.fillStyle = '#ffffff';
-  for (let i = 0; i < 7; i++) {
-    const angle = (i / 7) * Math.PI * 2;
-    const r = radius * (0.45 + Math.random() * 0.4);
+  for (let i = 0; i < 9; i++) {
+    const angle = (i / 9) * Math.PI * 2;
+    const px = cx + Math.cos(angle) * radius * 0.7;
+    const py = cy + Math.sin(angle) * radius * 0.3;
+    const r = radius * (0.42 + Math.random() * 0.36);
+
+    const distance = Math.hypot(px - sunX, py - sunY);
+    const lit = Math.max(0, 1 - distance / 900);
+    const grey = Math.round(232 - (1 - lit) * 62);
+
+    ctx.fillStyle = `rgb(${grey + 16}, ${grey + 12}, ${grey + 8})`;
+    ctx.globalAlpha = 0.5 + lit * 0.44;
     ctx.beginPath();
-    ctx.arc(
-      cx + Math.cos(angle) * radius * 0.6,
-      cy + Math.sin(angle) * radius * 0.28,
-      r,
-      0,
-      Math.PI * 2
-    );
+    ctx.arc(px, py, r, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
 }
 
-function buildSky() {
+/// The sky: a wide gradient, three layers of cloud lit from where the sun
+/// stands at this time of day, and a haze along the horizon in the colour
+/// the time of day gives it.
+function buildSky(time) {
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 512;
+  canvas.width = 2048;
+  canvas.height = 1024;
   const ctx = canvas.getContext('2d');
 
-  const gradient = ctx.createLinearGradient(0, 0, 0, 512);
-  gradient.addColorStop(0, '#1c66b8');
-  gradient.addColorStop(0.34, '#3f8fd4');
-  gradient.addColorStop(0.48, '#9ecfef');
-  gradient.addColorStop(0.56, '#dcecf7');
-  gradient.addColorStop(1, '#e8f2f8');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, 1024, 512);
+  const sun = time && time.sunOffset ? time.sunOffset : [-70, 130, 60];
+  const haze = new THREE.Color(time && time.background ? time.background : 0xd8e9f5);
 
-  for (let i = 0; i < 22; i++) {
-    drawCloud(ctx, Math.random() * 1024, 50 + Math.random() * 170, 26 + Math.random() * 52);
+  const gradient = ctx.createLinearGradient(0, 0, 0, 1024);
+  gradient.addColorStop(0, '#0e3a7d');
+  gradient.addColorStop(0.28, '#2c6fb2');
+  gradient.addColorStop(0.44, '#79b7e0');
+  gradient.addColorStop(0.5, `#${haze.getHexString()}`);
+  gradient.addColorStop(0.78, `#${haze.getHexString()}`);
+  gradient.addColorStop(1, `#${haze.clone().multiplyScalar(0.82).getHexString()}`);
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 2048, 1024);
+
+  // The sun or the moon, and the light it throws over the cloud.
+  const azimuth = Math.atan2(sun[0], Math.max(0.001, -sun[2]));
+  const height = Math.atan2(sun[1], Math.hypot(sun[0], sun[2]));
+  const sunX = (0.5 + azimuth / (Math.PI * 2)) * 2048;
+  const sunY = 512 - height * 300;
+
+  const halo = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, 420);
+  halo.addColorStop(0, 'rgba(255, 250, 225, 0.95)');
+  halo.addColorStop(0.18, 'rgba(255, 240, 195, 0.45)');
+  halo.addColorStop(1, 'rgba(255, 236, 190, 0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, 2048, 1024);
+
+  for (let layer = 0; layer < 3; layer++) {
+    const count = 14 + layer * 8;
+    const band = 120 + layer * 110;
+    const scale = 82 - layer * 20;
+    for (let i = 0; i < count; i++) {
+      drawCloud(
+        ctx,
+        Math.random() * 2048,
+        band + Math.random() * 130,
+        scale * (0.6 + Math.random() * 0.9),
+        sunX,
+        sunY
+      );
+    }
   }
+
+  // The haze along the horizon.
+  const horizon = ctx.createLinearGradient(0, 430, 0, 600);
+  horizon.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  horizon.addColorStop(0.55, 'rgba(255, 255, 255, 0.22)');
+  horizon.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = horizon;
+  ctx.fillRect(0, 430, 2048, 170);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
 
   const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(1500, 32, 20),
+    new THREE.SphereGeometry(1500, 40, 24),
     new THREE.MeshBasicMaterial({
       map: texture,
       side: THREE.BackSide,
@@ -463,13 +652,23 @@ function stationMaterials(palette) {
     new THREE.MeshStandardMaterial({ color: value, roughness, metalness });
 
   return {
-    paving: colour(palette.paving, 0.96),
+    paving: new THREE.MeshStandardMaterial({
+      map: pavingTexture(palette.paving),
+      roughness: 0.96
+    }),
     stripe: colour(palette.stripe, 0.8),
-    structure: colour(palette.structure),
+    structure: new THREE.MeshStandardMaterial({
+      map: brickTexture(palette.structure),
+      roughness: 0.9
+    }),
     roof: colour(palette.roof, 0.9),
     trim: colour(palette.trim, 0.55, 0.3),
     pale: colour(0xdfe3e0, 0.85),
-    glass: colour(0x121c26, 0.25, 0.5),
+    glass: new THREE.MeshStandardMaterial({
+      map: glassTexture(),
+      roughness: 0.18,
+      metalness: 0.45
+    }),
     foliage: colour(0x3f6b39, 1)
   };
 }
@@ -979,6 +1178,28 @@ function buildLineside(parent) {
   arms.instanceMatrix.needsUpdate = true;
   group.add(poles, arms);
 
+  // A treeline far out across the fields, which is what closes the country
+  // off at the horizon instead of leaving it empty.
+  const lineCount = 240;
+  const distant = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(1, 0),
+    new THREE.MeshStandardMaterial({ color: 0x2c4a33, roughness: 1, flatShading: true }),
+    lineCount
+  );
+  for (let i = 0; i < lineCount; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const lateral = side * (120 + Math.random() * 170);
+    const point = routePoint(Math.random() * ROUTE_LENGTH, lateral);
+    const size = 9 + Math.random() * 9;
+    dummy.position.set(point.x, size * 0.5, point.z);
+    dummy.rotation.set(0, Math.random() * Math.PI, 0);
+    dummy.scale.set(size, size * (0.9 + Math.random() * 0.6), size);
+    dummy.updateMatrix();
+    distant.setMatrixAt(i, dummy.matrix);
+  }
+  distant.instanceMatrix.needsUpdate = true;
+  group.add(distant);
+
   // A few farms and sheds out in the fields, so the country is not empty.
   const farmMat = new THREE.MeshStandardMaterial({ color: 0x8f7b63, roughness: 0.95 });
   const farmRoofMat = new THREE.MeshStandardMaterial({ color: 0x4a4a4a, roughness: 0.9 });
@@ -1256,12 +1477,9 @@ function buildPermanentWay(parent) {
   parent.add(group);
   const dummy = new THREE.Object3D();
 
-  const ballastTexture = speckle({
-    base: '#7a736a',
-    spots: ['#8b8378', '#665f57', '#9a9287', '#57514a'],
-    density: 1800,
-    repeatX: 3,
-    repeatY: 6
+  const ballastMaterial = new THREE.MeshStandardMaterial({
+    map: ballastTexture(),
+    roughness: 1
   });
 
   // The earthwork the line is carried on, which is what makes the climb read
@@ -1273,10 +1491,15 @@ function buildPermanentWay(parent) {
     new THREE.MeshStandardMaterial({ color: 0x5f7f42, roughness: 1 }),
     count
   );
-  const ballast = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(15, 0.5, step + 0.5),
-    new THREE.MeshStandardMaterial({ map: ballastTexture, roughness: 1 }),
+  const ballastTop = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(11.2, 0.5, step + 0.5),
+    ballastMaterial,
     count
+  );
+  const ballastShoulder = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(4.6, 0.5, step + 0.5),
+    ballastMaterial,
+    count * 2
   );
   const rails = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.075, 0.17, step + 0.3),
@@ -1285,6 +1508,7 @@ function buildPermanentWay(parent) {
   );
 
   let railIndex = 0;
+  let shoulderIndex = 0;
   for (let i = 0; i < count; i++) {
     const distance = i * step + step / 2;
     const point = routePoint(distance);
@@ -1300,11 +1524,21 @@ function buildPermanentWay(parent) {
     dummy.updateMatrix();
     earth.setMatrixAt(i, dummy.matrix);
 
+    // The ballast: a level bed, and a shoulder falling away on either side.
     dummy.position.set(point.x, point.y - 0.28, point.z);
     dummy.rotation.set(0, yaw, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
-    ballast.setMatrixAt(i, dummy.matrix);
+    ballastTop.setMatrixAt(i, dummy.matrix);
+
+    for (const side of [-1, 1]) {
+      const edge = routePoint(distance, side * 7.0);
+      dummy.position.set(edge.x, point.y - 0.42, edge.z);
+      dummy.rotation.set(0, yaw, -side * 0.5);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      ballastShoulder.setMatrixAt(shoulderIndex++, dummy.matrix);
+    }
 
     for (const trackX of TRACK_X) {
       for (const side of [-1, 1]) {
@@ -1345,10 +1579,91 @@ function buildPermanentWay(parent) {
   }
 
   earth.instanceMatrix.needsUpdate = true;
-  ballast.instanceMatrix.needsUpdate = true;
+  ballastTop.instanceMatrix.needsUpdate = true;
+  ballastShoulder.instanceMatrix.needsUpdate = true;
   rails.instanceMatrix.needsUpdate = true;
   sleepers.instanceMatrix.needsUpdate = true;
-  group.add(earth, ballast, rails, sleepers);
+  group.add(earth, ballastTop, ballastShoulder, rails, sleepers);
+
+  buildPointwork(group);
+}
+
+// ---------------------------------------------------------------------------
+// check rails and pointwork
+// ---------------------------------------------------------------------------
+
+/// Where the line has check rails in the four-foot, and where a road trails
+/// in from the middle of the formation.
+const CHECK_RAILS = [[700, 780], [1500, 1580], [2300, 2380]];
+const POINTWORK = { from: 980, to: 1040, lateral: 4.2 };
+
+function buildPointwork(parent) {
+  const group = new THREE.Group();
+  parent.add(group);
+  const dummy = new THREE.Object3D();
+
+  const railMaterial = new THREE.MeshStandardMaterial({
+    color: 0x9aa3ad,
+    roughness: 0.32,
+    metalness: 0.8
+  });
+
+  // Check rails: a pair laid inside the running rails, which is what stops a
+  // derailed wheel from making for the wrong road.
+  const checkCount = CHECK_RAILS.reduce(
+    (total, [from, to]) => total + Math.ceil((to - from) / 2.2) * 2,
+    0
+  );
+  const checks = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.06, 0.12, 2.2),
+    railMaterial,
+    checkCount
+  );
+
+  let checkIndex = 0;
+  for (const [from, to] of CHECK_RAILS) {
+    for (let at = from; at < to; at += 2.2) {
+      for (const side of [-1, 1]) {
+        const spot = routePoint(at, side * 0.34);
+        dummy.position.set(spot.x, spot.y + 0.2, spot.z);
+        dummy.rotation.set(0, -spot.theta, 0);
+        dummy.updateMatrix();
+        checks.setMatrixAt(checkIndex++, dummy.matrix);
+      }
+    }
+  }
+  checks.instanceMatrix.needsUpdate = true;
+  group.add(checks);
+
+  // The pointwork: a road swinging across from the middle of the formation
+  // onto the running line, laid in short lengths so it follows the curve it
+  // swings through.
+  const steps = 22;
+  const points = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.075, 0.17, 3.2),
+    railMaterial,
+    steps * 2
+  );
+
+  let pointIndex = 0;
+  for (let i = 0; i < steps; i++) {
+    const t = i / (steps - 1);
+    const ease = t * t * (3 - 2 * t);
+    const distance = POINTWORK.from + (POINTWORK.to - POINTWORK.from) * t;
+    const lateral = POINTWORK.lateral * (1 - ease);
+    const slope =
+      (-POINTWORK.lateral * 6 * t * (1 - t)) / (POINTWORK.to - POINTWORK.from);
+
+    for (const side of [-1, 1]) {
+      const spot = routePoint(distance, lateral + side * GAUGE_HALF);
+      dummy.position.set(spot.x, spot.y + 0.225, spot.z);
+      dummy.rotation.set(0, -spot.theta + Math.atan(slope), 0);
+      dummy.updateMatrix();
+      points.setMatrixAt(pointIndex++, dummy.matrix);
+    }
+  }
+  points.instanceMatrix.needsUpdate = true;
+  group.add(points);
 }
 
 // ---------------------------------------------------------------------------
@@ -1459,11 +1774,11 @@ function buildCatenary(parent) {
 // the world
 // ---------------------------------------------------------------------------
 
-export function buildWorld(root) {
+export function buildWorld(root, time) {
   const world = new THREE.Group();
   root.add(world);
 
-  const sky = buildSky();
+  const sky = buildSky(time);
   root.add(sky);
 
   const middle = routeAt(ROUTE_LENGTH / 2);

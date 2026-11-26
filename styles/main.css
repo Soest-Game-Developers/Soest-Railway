@@ -749,13 +749,19 @@ html, body {
 
 .sr-trains {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   width: min(430px, 92%);
+  /* The historical pack makes the list long: it wraps, and it scrolls rather
+     than running off the bottom of the card. */
+  max-height: 168px;
+  overflow-y: auto;
   margin: 4px 0 6px;
 }
 
 .sr-train {
-  flex: 1;
+  flex: 1 1 118px;
+  min-width: 118px;
   display: flex;
   flex-direction: column;
   gap: 3px;

@@ -155,6 +155,75 @@ export function buildTrain(unit) {
   group.add(roof);
   roof.castShadow = true;
 
+  // The pantograph: the train is electric, so it draws its power from the
+  // contact wire overhead, and there has to be a real one on the roof
+  // reaching up to it — the wire stands a little over five metres above the
+  // rail datum, which is what the collector head is set at.
+  const panMaterial = new THREE.MeshStandardMaterial({
+    color: 0x5b626b,
+    roughness: 0.45,
+    metalness: 0.6
+  });
+  const insulatorMaterial = new THREE.MeshStandardMaterial({
+    color: 0xd8d2c4,
+    roughness: 0.6
+  });
+  const panZ = tailZ - Math.min(7, length * 0.24);
+  const roofY = bodyTop + 0.34;
+  const wireY = 5.02;
+  const kneeY = roofY + (wireY - roofY) * 0.55;
+
+  // A strut from one point to another in the roof's own frame.
+  const strut = (from, to, thickness) => {
+    const dy = to.y - from.y;
+    const dz = to.z - from.z;
+    const span = Math.hypot(dy, dz);
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(thickness, thickness, span),
+      panMaterial
+    );
+    mesh.position.set(from.x, (from.y + to.y) / 2, (from.z + to.z) / 2);
+    mesh.rotation.x = Math.atan2(-dy, dz);
+    group.add(mesh);
+  };
+
+  // The insulators, the frame they carry, and the arms folded over it.
+  for (const x of [-0.5, 0.5]) {
+    const insulator = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.09, 0.09, 0.24, 8),
+      insulatorMaterial
+    );
+    insulator.position.set(x, roofY + 0.12, panZ);
+    group.add(insulator);
+  }
+  group.add(
+    meshFrom(new THREE.BoxGeometry(1.5, 0.1, 0.5), panMaterial, 0, roofY + 0.28, panZ)
+  );
+
+  for (const x of [-0.45, 0.45]) {
+    strut(
+      { x, y: roofY + 0.32, z: panZ },
+      { x, y: kneeY, z: panZ + 0.9 },
+      0.06
+    );
+    strut(
+      { x, y: kneeY, z: panZ + 0.9 },
+      { x, y: wireY, z: panZ },
+      0.05
+    );
+  }
+
+  // The collector head on the wire, with a horn turned up at either end.
+  const head = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.05, 0.12), panMaterial);
+  head.position.set(0, wireY, panZ);
+  group.add(head);
+  for (const side of [-1, 1]) {
+    const horn = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.06), panMaterial);
+    horn.position.set(side * 1.04, wireY, panZ + 0.1);
+    horn.rotation.y = side * 0.5;
+    group.add(horn);
+  }
+
   // Underframe.
   group.add(
     meshFrom(new THREE.BoxGeometry(2.6, 0.34, length - 1.4), underMaterial, 0, 1.14, midZ)

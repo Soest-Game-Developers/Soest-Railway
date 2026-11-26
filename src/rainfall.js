@@ -44,6 +44,10 @@ export function buildRainfall() {
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  // The cloud is drawn all around the camera and is never culled, so its
+  // bounds are given rather than measured: measuring a cloud of drops that
+  // has not moved yet is wasted work, and a bad reading would hide it.
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 4000);
 
   const material = new THREE.PointsMaterial({
     map: streakTexture(),

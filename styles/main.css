@@ -642,7 +642,52 @@ html, body {
   color: #7f97b4;
 }
 
-/* --- the service picker: the opening screen ----------------------------- */
+/* --- the three units to take, and what each can do --------------------- */
+
+.sr-trains {
+  display: flex;
+  gap: 8px;
+  width: min(430px, 92%);
+  margin: 4px 0 6px;
+}
+
+.sr-train {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 8px;
+  border: 1px solid rgba(120, 172, 226, 0.25);
+  border-radius: 10px;
+  background: rgba(12, 22, 36, 0.7);
+  font: 600 12px/1.2 -apple-system, system-ui, sans-serif;
+  color: #dfeaf6;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, transform 90ms ease;
+}
+
+.sr-train:active { transform: scale(0.98); }
+
+.sr-train-name {
+  font-size: 12px;
+  font-weight: 800;
+  color: #eaf6ff;
+}
+
+.sr-train-stat {
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  color: #8fd0ff;
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-train.sr-train-chosen {
+  background: rgba(63, 143, 212, 0.3);
+  border-color: #6cc0ff;
+  box-shadow: 0 0 0 1px rgba(108, 192, 255, 0.5);
+}
+
+.sr-train.sr-train-chosen .sr-train-stat { color: #cdedff; }
 
 .sr-picker-kicker {
   font-size: 10px;

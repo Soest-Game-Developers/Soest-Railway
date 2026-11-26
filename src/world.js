@@ -80,12 +80,12 @@ export const STATIONS = [
 export const SERVICE_START = 9 * 3600;
 
 /// The day's working: the departures the driver can take charge of. Each one
-/// has its own hour on the clock, its own time of day and weather, and its
-/// own unit — which is why two runs of the same line do not drive alike.
+/// has its own hour on the clock, its own time of day and its own unit. The
+/// weather is not booked with the departure: every run draws its own.
 export const DEPARTURES = [
-  { start: 9 * 3600, weather: 'clear', time: 'morning', unit: 'sprinter' },
-  { start: 17 * 3600 + 40 * 60, weather: 'rain', time: 'dusk', unit: 'virm' },
-  { start: 21 * 3600 + 5 * 60, weather: 'fog', time: 'night', unit: 'flirt' }
+  { start: 9 * 3600, time: 'morning', unit: 'sprinter' },
+  { start: 17 * 3600 + 40 * 60, time: 'dusk', unit: 'virm' },
+  { start: 21 * 3600 + 5 * 60, time: 'night', unit: 'flirt' }
 ];
 
 /// Where the colour-light signals stand, in route metres. Each one sits out

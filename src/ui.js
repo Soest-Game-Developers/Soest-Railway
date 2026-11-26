@@ -5,7 +5,8 @@
 // what lets a tap fall through to the canvas and reach a control in the cab.
 
 import { registerIcons } from './icons.js';
-import { WEATHERS, TIMES } from './world.js';
+import { TIMES } from './world.js';
+import { UNITS, unitById } from './units.js';
 
 /// A time on the clock, from seconds after midnight: 09:00.
 function clockFace(seconds) {
@@ -14,8 +15,6 @@ function clockFace(seconds) {
   return `${pad(Math.floor(total / 3600))}:${pad(Math.floor((total % 3600) / 60))}`;
 }
 
-const weatherName = (id) =>
-  (WEATHERS.find((entry) => entry.id === id) || WEATHERS[0]).name;
 const timeName = (id) =>
   (TIMES.find((entry) => entry.id === id) || TIMES[0]).name;
 
@@ -149,14 +148,30 @@ export function buildHUD(stations, lines) {
   make('h1', 'sr-card-heading', titleCard, 'Soest Railway');
 
   const departureList = make('div', 'sr-departures', titleCard);
+  // A departure is the hour and the time of day. The weather is not listed:
+  // every run draws its own, so there is nothing to promise on the card.
   const departureRows = lines.map((entry) => {
     const row = make('button', 'sr-departure', departureList);
     row.type = 'button';
     row.setAttribute('aria-pressed', 'false');
     const time = make('span', 'sr-departure-time', row, clockFace(entry.start));
-    const weather = make('span', 'sr-departure-weather', row, weatherName(entry.weather));
+    make('span', 'sr-departure-weather', row, 'to Baarn');
     make('span', 'sr-departure-day', row, timeName(entry.time));
-    return { row, time, weather };
+    return { row, time };
+  });
+
+  // The units to take charge of, and what each can do: how fast it goes and
+  // how many it carries.
+  make('div', 'sr-picker-kicker', titleCard, 'The train');
+  const trains = make('div', 'sr-trains', titleCard);
+  const unitRows = UNITS.map((unit) => {
+    const row = make('button', 'sr-train', trains);
+    row.type = 'button';
+    row.setAttribute('aria-pressed', 'false');
+    make('span', 'sr-train-name', row, unit.name);
+    make('span', 'sr-train-stat', row, `${unit.topSpeed} mph`);
+    make('span', 'sr-train-stat', row, `${unit.seats} passengers`);
+    return { row };
   });
 
   const startButton = make('button', 'sr-button', titleCard, 'Take charge of the train');
@@ -165,7 +180,7 @@ export function buildHUD(stations, lines) {
     'p',
     'sr-card-hint',
     titleCard,
-    'Arrow keys choose the departure · Enter takes charge'
+    'Arrow keys choose the departure · left and right choose the train · Enter takes charge'
   );
   make(
     'p',
@@ -241,6 +256,7 @@ export function buildHUD(stations, lines) {
     titleCard,
     startButton,
     departureRows,
+    unitRows,
     pauseCard,
     resumeButton,
     resultCard,

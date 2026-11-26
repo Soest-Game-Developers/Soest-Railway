@@ -21,7 +21,7 @@ import { buildPassengers } from '../passenger.js';
 import { buildRainfall } from '../rainfall.js';
 import { recordRun } from '../scores.js';
 import { routePoint, routeCurvature, routeGrade } from '../route.js';
-import { unitById } from '../units.js';
+import { unitById, UNITS } from '../units.js';
 import { buildHUD } from '../ui.js';
 import {
   unlockAudio,
@@ -125,12 +125,13 @@ function punctualityState(deviation) {
 }
 
 export class DriveScene extends Scene {
-  /// `departureIndex` is the departure chosen on the picker. `autoStart` is
-  /// set when the line has just been built for that departure: the picker has
-  /// been answered, so the run begins at once.
-  constructor(game, departureIndex = 0, autoStart = false) {
+  /// `departureIndex` is the departure chosen on the picker and `unitIndex`
+  /// the unit taken for it. `autoStart` is set when the line has just been
+  /// built for that pair: the picker has been answered, so the run begins.
+  constructor(game, departureIndex = 0, unitIndex = null, autoStart = false) {
     super(game);
     this.departureIndex = departureIndex;
+    this.unitIndex = unitIndex;
     this.autoStart = autoStart;
   }
 
@@ -164,16 +165,23 @@ export class DriveScene extends Scene {
     this.dragState = null;
     this.keys = new Set();
 
-    // The departure chosen on the picker decides the light and the weather of
-    // the whole run, and the hour the timetable is worked to.
+    // The departure brings the hour and the time of day; the weather is the
+    // day's own and is drawn afresh for every run, so it cannot be chosen.
     const departure = DEPARTURES[this.departureIndex] || DEPARTURES[0];
     this.serviceStart = departure.start;
     this.chosen = this.departureIndex;
-    // Each departure is worked by its own unit, so two runs of the line do
-    // not drive alike.
-    this.unit = unitById(departure.unit);
-    this.weather =
-      WEATHERS.find((entry) => entry.id === departure.weather) || WEATHERS[0];
+
+    // The driver takes the unit they want. Until they choose one, each
+    // departure starts with its own.
+    if (this.unitIndex === null || this.unitIndex === undefined) {
+      const own = UNITS.findIndex((unit) => unit.id === departure.unit);
+      this.unitIndex = own < 0 ? 0 : own;
+    }
+    this.unitIndex = clamp(this.unitIndex, 0, UNITS.length - 1);
+    this.chosenUnit = this.unitIndex;
+    this.unit = UNITS[this.unitIndex];
+
+    this.weather = WEATHERS[Math.floor(Math.random() * WEATHERS.length)];
 
     this.waiting = 0;
     this.boarded = 0;
@@ -315,6 +323,10 @@ export class DriveScene extends Scene {
       entry.row.addEventListener('click', () => this.chooseDeparture(index));
     });
     this.chooseDeparture(this.departureIndex, true);
+    this.ui.unitRows.forEach((entry, index) => {
+      entry.row.addEventListener('click', () => this.chooseUnit(index));
+    });
+    this.chooseUnit(this.unitIndex, true);
     this.ui.resumeButton.addEventListener('click', () => this.resetView());
     this.ui.restartButton.addEventListener('click', () => this.restart());
     this.ui.resultBoardButton.addEventListener('click', () => this.openBoard());
@@ -466,6 +478,8 @@ export class DriveScene extends Scene {
       if (this.state === 'title') {
         if (code === 'ArrowUp' || code === 'KeyW') this.chooseDeparture(this.chosen - 1);
         else if (code === 'ArrowDown' || code === 'KeyS') this.chooseDeparture(this.chosen + 1);
+        else if (code === 'ArrowLeft' || code === 'KeyA') this.chooseUnit(this.chosenUnit - 1);
+        else if (code === 'ArrowRight' || code === 'KeyD') this.chooseUnit(this.chosenUnit + 1);
         else if (code === 'Enter' || code === 'Space') this.begin();
         return;
       }
@@ -654,6 +668,20 @@ export class DriveScene extends Scene {
     this.flash(isMuted() ? 'Sound off' : 'Sound on', 'info');
   }
 
+  /// Chooses one of the three units to take charge of on the opening screen.
+  chooseUnit(index, silent = false) {
+    const count = UNITS.length;
+    if (!this.ui.unitRows.length) return;
+
+    this.chosenUnit = ((index % count) + count) % count;
+    this.ui.unitRows.forEach((entry, row) => {
+      const picked = row === this.chosenUnit;
+      entry.row.classList.toggle('sr-train-chosen', picked);
+      entry.row.setAttribute('aria-pressed', picked ? 'true' : 'false');
+    });
+    if (!silent) click();
+  }
+
   /// Swaps the camera between the driving cab and a chase view behind and
   /// above the train. Nothing is paused: the service clock keeps running.
   toggleView() {
@@ -790,11 +818,13 @@ export class DriveScene extends Scene {
     unlockAudio();
     if (this.state === 'running') return;
 
-    // The departure decides the light and the weather of the whole run, so a
-    // run taken for a different one is built again for it, and starts as soon
-    // as it is up.
-    if (this.departureIndex !== this.chosen) {
-      this.game.start(DriveScene, this.chosen, true);
+    // The departure and the unit are the run: a change of either means the
+    // line is built again, and starts as soon as it is up.
+    if (
+      this.departureIndex !== this.chosen ||
+      this.unitIndex !== this.chosenUnit
+    ) {
+      this.game.start(DriveScene, this.chosen, this.chosenUnit, true);
       return;
     }
 
@@ -844,7 +874,7 @@ export class DriveScene extends Scene {
   }
 
   restart() {
-    this.game.start(DriveScene, this.departureIndex);
+    this.game.start(DriveScene, this.departureIndex, this.unitIndex);
   }
 
   finish() {
@@ -1164,7 +1194,9 @@ export class DriveScene extends Scene {
     } else if (!moving && Math.abs(accel) < 0.06) {
       this.speed = 0;
     } else {
-      this.speed = clamp(next, -MAX_SPEED, MAX_SPEED);
+      // No unit runs faster than the one the driver took on.
+      const ceiling = Math.min(MAX_SPEED, this.unit.topSpeed / 2.23694);
+      this.speed = clamp(next, -ceiling, ceiling);
     }
 
     this.distance += this.speed * dt;

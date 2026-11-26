@@ -2298,6 +2298,154 @@ export function buildEmergencyRestriction(parent, from, to, limit) {
 }
 
 // ---------------------------------------------------------------------------
+// the depot past Baarn
+// ---------------------------------------------------------------------------
+
+/// Where the depot stands, in route metres, and the marks the shunt is made
+/// against.
+export const DEPOT = {
+  bufferAt: 2794,
+  markAt: 2815,
+  shedFrom: 2800,
+  shedTo: 2848,
+  boardAt: 2860,
+  turnAt: 2888
+};
+
+function buildDepot(parent) {
+  const group = new THREE.Group();
+  parent.add(group);
+
+  const brick = new THREE.MeshStandardMaterial({ color: 0x7d4a3a, roughness: 0.95 });
+  const slate = new THREE.MeshStandardMaterial({ color: 0x39424c, roughness: 0.9 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x6e7780, roughness: 0.6, metalness: 0.4 });
+  const concrete = new THREE.MeshStandardMaterial({ color: 0x8f918c, roughness: 1 });
+  const railMaterial = new THREE.MeshStandardMaterial({
+    color: 0x9aa3ad,
+    roughness: 0.32,
+    metalness: 0.8
+  });
+  const dummy = new THREE.Object3D();
+
+  // The shed: brick walls down both sides of the shed road, open at each end,
+  // with a slate roof over it.
+  const shedLength = DEPOT.shedTo - DEPOT.shedFrom;
+  const shedMid = (DEPOT.shedFrom + DEPOT.shedTo) / 2;
+  const shed = new THREE.Group();
+  const shedPoint = routeAt(shedMid);
+  shed.position.set(shedPoint.x, shedPoint.y, shedPoint.z);
+  shed.rotation.y = -shedPoint.theta;
+  group.add(shed);
+
+  for (const side of [-1, 1]) {
+    place(shed, 0.8, 6.2, shedLength, side * 6.4, 3.1, 0, brick).castShadow = true;
+    place(shed, 6.4, 0.7, shedLength, side * 3.6, 6.55, 0, slate).castShadow = true;
+  }
+  place(shed, 1.6, 6.2, 0.8, 0, 3.1, shedLength / 2, brick);
+
+  // The two roads beside the shed road, in their own rails.
+  const siding = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.075, 0.17, 2.2),
+    railMaterial,
+    4 * 22
+  );
+  let sidingIndex = 0;
+  for (const lateral of [-4.2, 4.2]) {
+    for (let i = 0; i < 22; i++) {
+      const distance = DEPOT.shedFrom + i * 2.2 + 1;
+      for (const side of [-1, 1]) {
+        const spot = routePoint(distance, lateral + side * GAUGE_HALF);
+        dummy.position.set(spot.x, spot.y + 0.225, spot.z);
+        dummy.rotation.set(0, -spot.theta, 0);
+        dummy.updateMatrix();
+        siding.setMatrixAt(sidingIndex++, dummy.matrix);
+      }
+    }
+  }
+  siding.instanceMatrix.needsUpdate = true;
+  group.add(siding);
+
+  // The fuelling point, under a small canopy of its own beside the shed road.
+  const fuelPoint = routePoint(2832, -3.6);
+  const fuel = new THREE.Group();
+  fuel.position.set(fuelPoint.x, fuelPoint.y, fuelPoint.z);
+  fuel.rotation.y = -fuelPoint.theta;
+  group.add(fuel);
+  place(fuel, 0.9, 0.35, 0.9, 0, 0.17, 0, concrete);
+  place(fuel, 0.55, 1.9, 0.55, 0, 1.1, 0, steel).castShadow = true;
+  place(fuel, 2.6, 0.2, 2.6, 0, 3.1, 0, slate).castShadow = true;
+  place(fuel, 0.22, 1.6, 0.22, 0, 1.6, -1.1, steel);
+  place(fuel, 0.22, 1.6, 0.22, 0, 1.6, 1.1, steel);
+
+  // The turntable at the end of the road, in its pit.
+  const turnPoint = routeAt(DEPOT.turnAt);
+  const pit = new THREE.Mesh(
+    new THREE.CylinderGeometry(9, 9, 0.5, 28),
+    new THREE.MeshStandardMaterial({ color: 0x2f3438, roughness: 1 })
+  );
+  pit.position.set(turnPoint.x, turnPoint.y - 0.15, turnPoint.z);
+  group.add(pit);
+
+  const deck = new THREE.Mesh(
+    new THREE.CylinderGeometry(8.4, 8.4, 0.2, 28),
+    concrete
+  );
+  deck.position.set(turnPoint.x, turnPoint.y + 0.02, turnPoint.z);
+  group.add(deck);
+
+  const deckRails = new THREE.Mesh(
+    new THREE.BoxGeometry(2 * GAUGE_HALF, 0.17, 16),
+    railMaterial
+  );
+  deckRails.position.set(turnPoint.x, turnPoint.y + 0.2, turnPoint.z);
+  deckRails.rotation.y = -turnPoint.theta;
+  group.add(deckRails);
+
+  // The buffer stop at the back of the shed road, and the stop mark the unit
+  // is put away against.
+  const bufferPoint = routePoint(DEPOT.bufferAt);
+  const buffer = new THREE.Group();
+  buffer.position.set(bufferPoint.x, bufferPoint.y, bufferPoint.z);
+  buffer.rotation.y = -bufferPoint.theta;
+  group.add(buffer);
+  place(buffer, 2.6, 1.2, 1.4, 0, 0.9, 0, steel).castShadow = true;
+  place(buffer, 2.8, 0.34, 0.2, 0, 1.55, -0.65, new THREE.MeshStandardMaterial({
+    color: 0xcc2b1f,
+    roughness: 0.7
+  }));
+
+  const mark = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.6, 2.6),
+    new THREE.MeshBasicMaterial({
+      map: signTexture(['STOP'], { background: '#b3261e' }),
+      side: THREE.DoubleSide
+    })
+  );
+  const markPoint = routePoint(DEPOT.markAt, -0.9);
+  mark.position.set(markPoint.x, markPoint.y + 0.02, markPoint.z);
+  mark.rotation.x = -Math.PI / 2;
+  mark.rotation.z = -markPoint.theta + Math.PI / 2;
+  group.add(mark);
+
+  // The shunt board where the driver has to draw forward and stop.
+  const boardPoint = routePoint(DEPOT.boardAt, -3.6);
+  const board = new THREE.Group();
+  board.position.set(boardPoint.x, boardPoint.y, boardPoint.z);
+  board.rotation.y = -boardPoint.theta;
+  group.add(board);
+  place(board, 0.14, 1.8, 0.14, 0, 0.9, 0, steel).castShadow = true;
+  const face = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.0, 1.0),
+    new THREE.MeshBasicMaterial({
+      map: signTexture(['SHUNT'], { background: '#f2f4f5', foreground: '#1b2029' }),
+      side: THREE.DoubleSide
+    })
+  );
+  face.position.set(0, 2.1, 0);
+  board.add(face);
+}
+
+// ---------------------------------------------------------------------------
 // the world
 // ---------------------------------------------------------------------------
 
@@ -2445,6 +2593,9 @@ export function buildWorld(root, time, weather) {
   // Snow settles over the whole line when the day turns to it.
   if (weather && weather.id === 'snow') buildSnowCover(world);
 
+  // Past the terminus the line trails into the depot.
+  buildDepot(world);
+
   // The river the viaduct crosses, running across the line under it, with
   // the meadows either side of the water.
   const riverPoint = routeAt((LANDMARKS.viaduct.from + LANDMARKS.viaduct.to) / 2);
@@ -2509,5 +2660,13 @@ export function buildWorld(root, time, weather) {
   bufferBar.position.set(0, 1.55, 0.65);
   bufferGroup.add(bufferBar);
 
-  return { sky, signals, distants, restrictions, lampGlow, landmarks: LANDMARKS };
+  return {
+    sky,
+    signals,
+    distants,
+    restrictions,
+    lampGlow,
+    landmarks: LANDMARKS,
+    depot: DEPOT
+  };
 }

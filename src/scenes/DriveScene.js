@@ -310,6 +310,8 @@ export class DriveScene extends Scene {
     const world = buildWorld(this.root, this.timeOfDay, this.weather);
     this.sky = world.sky;
     this.landmarks = world.landmarks;
+    this.depot = world.depot;
+    this.shuntStep = null;
     this.tunnelFade = 0;
     // The sky is the time of day's own: pale in the morning, amber at dusk
     // and almost gone at night.
@@ -1317,7 +1319,10 @@ export class DriveScene extends Scene {
     this.arrivalKind = 'none';
 
     if (this.stationIndex >= STATIONS.length) {
-      this.finish();
+      // Every platform has been worked: in a service the unit is put away in
+      // the depot, and the run is over only when that is done.
+      if (this.mode === 'service') this.beginShunt();
+      else this.finish();
       return;
     }
     this.flash(`Next stop ${STATIONS[this.stationIndex].name}`, 'info');
@@ -1475,6 +1480,25 @@ export class DriveScene extends Scene {
         this.unit.rail *
         (1 - 0.62 * this.tunnelFade)
     );
+  }
+
+  /// The depot shunt at Baarn: draw forward off the platform to the shunt
+  /// board, then set back into the shed road and stop at the mark.
+  beginShunt() {
+    this.stopPhase = 'shunt';
+    this.shuntStep = 'draw';
+    this.flash('Put the unit away — draw forward to the shunt board', 'info');
+    chime();
+  }
+
+  finishShunt() {
+    this.stopPhase = 'done';
+    this.score += 150;
+    this.log.push({ label: 'Put away at Baarn', points: 150 });
+    this.flash('Put away at Baarn · +150', 'good');
+    successTone();
+    haptic('stationStop');
+    this.finish();
   }
 
   /// The speed restriction the train is running through, if any.
@@ -1746,6 +1770,35 @@ export class DriveScene extends Scene {
         this.departStation();
         return;
       }
+    }
+
+    // The shunt at Baarn: forward to the board, then back into the shed.
+    if (this.stopPhase === 'shunt') {
+      const depot = this.depot;
+      const standing = Math.abs(this.speed) < 0.08;
+
+      if (this.shuntStep === 'draw') {
+        if (standing && Math.abs(this.distance - depot.boardAt) <= 6) {
+          this.shuntStep = 'setback';
+          this.flash('Now set back into the shed and stop at the mark', 'info');
+          chime();
+        }
+      } else if (standing && Math.abs(this.distance - depot.markAt) <= 6) {
+        this.finishShunt();
+        return;
+      }
+
+      // The buffer stops at the back of the shed road are left alone.
+      if (this.distance < depot.bufferAt + 5) {
+        this.distance = depot.bufferAt + 5;
+        if (this.speed < -1.5) {
+          this.speed = 0;
+          this.addPenalty(150, 'Struck the depot buffer stops', true);
+        } else {
+          this.speed = 0;
+        }
+      }
+      return;
     }
 
     const station = STATIONS[this.stationIndex];
@@ -2046,7 +2099,19 @@ export class DriveScene extends Scene {
     ui.nextWeather.textContent =
       `${this.unit.name} · ${this.weather.name} · ${this.timeOfDay.name}`;
     ui.nextWeather.className = `sr-next-weather sr-${this.weather.id}`;
-    if (station) {
+    if (this.stopPhase === 'shunt') {
+      const depot = this.depot;
+      const target = this.shuntStep === 'draw' ? depot.boardAt : depot.markAt;
+      ui.nextName.textContent = 'Baarn depot';
+      ui.nextPlatform.textContent =
+        this.shuntStep === 'draw' ? 'Shunt board' : 'Shed road';
+      ui.nextDistance.textContent = `in ${formatDistance(Math.abs(target - this.distance))}`;
+      ui.nextDue.textContent =
+        this.shuntStep === 'draw'
+          ? 'Draw forward and come to a stand'
+          : 'Set back and stop at the mark';
+      ui.nextDue.className = 'sr-next-due sr-early';
+    } else if (station) {
       ui.nextName.textContent = station.name;
       ui.nextPlatform.textContent = `Platform ${station.platform}`;
       ui.nextDistance.textContent =

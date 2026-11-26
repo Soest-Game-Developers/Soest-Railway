@@ -1861,6 +1861,10 @@ export class DriveScene extends Scene {
   }
 
   arriveAtStation(station, remaining) {
+    if (this.working === 'freight') {
+      this.arriveAtYard(station, remaining);
+      return;
+    }
     this.stopPhase = 'stopped';
 
     // The crowd on the platform, waiting to be taken on.
@@ -1938,6 +1942,29 @@ export class DriveScene extends Scene {
       }
     }
     return false;
+  }
+
+  /// The freight comes to a stand at the dock: the cargo is handed over
+  /// where the wagon is put right alongside it, and it is what the stop was
+  /// for.
+  arriveAtYard(station, remaining) {
+    this.stopPhase = 'stopped';
+    this.waiting = 0;
+    this.boarded = 0;
+    this.whistle = false;
+    this.whistlePending = false;
+    this.dispatchLeft = 0;
+
+    const accuracy = Math.max(0, 1 - Math.abs(remaining) / this.stopTolerance());
+    const points = 180 + Math.round(120 * accuracy);
+    this.score += points;
+    this.onTimeCount += 1;
+
+    const cargo = station.cargo === 'coal' ? 'Coal' : 'Containers';
+    this.log.push({ label: `${cargo} dropped at ${station.name}`, points });
+    this.flash(`${cargo} dropped at ${station.name} · +${points}`, 'good');
+    successTone();
+    haptic('stationStop');
   }
 
   departStation() {
@@ -2738,15 +2765,25 @@ export class DriveScene extends Scene {
       this.speed < 0.08 &&
       // A stand anywhere beside the platform is a stop: the tighter marks
       // only change the score, and one door at the platform is enough to
-      // work the station.
+      // work the station. A freight has to be put at the dock itself, since
+      // stopping short leaves the load on the wagon.
       (Math.abs(remaining) <= STOP_TOLERANCE ||
-        this.doorsOnPlatform(station))
+        (this.working !== 'freight' && this.doorsOnPlatform(station)))
     ) {
       this.arriveAtStation(station, remaining);
     } else if (this.stopPhase === 'approach' && remaining < -14) {
       // The platform has gone by without a stand being made, so it is down as
-      // missed and the service goes on to the next one.
-      this.addPenalty(120, `Missed ${station.name}`, true);
+      // missed and the service goes on to the next one. A yard run past
+      // leaves the load on the wagon and is down as it is.
+      if (this.working === 'freight') {
+        this.addPenalty(
+          120,
+          `Ran past ${station.name} — load left on the wagon`,
+          true
+        );
+      } else {
+        this.addPenalty(120, `Missed ${station.name}`, true);
+      }
       this.departStation();
     }
   }

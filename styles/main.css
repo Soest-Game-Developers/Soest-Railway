@@ -761,6 +761,139 @@ html, body {
 
 .sr-train.sr-train-chosen .sr-train-stat { color: #cdedff; }
 
+/* --- free drive: a corner panel, with no score anywhere ----------------- */
+
+.sr-hud .sr-free {
+  display: none;
+  position: absolute;
+  bottom: 14px;
+  right: 14px;
+  min-width: 150px;
+  padding: 10px 14px;
+  border: 1px solid rgba(120, 172, 226, 0.24);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(14, 25, 41, 0.82), rgba(7, 14, 25, 0.88));
+  text-align: right;
+}
+
+.sr-hud.sr-free-mode .sr-free { display: block; }
+
+/* No timetable and no score while the line is to itself. */
+.sr-hud.sr-free-mode .sr-score,
+.sr-hud.sr-free-mode .sr-next,
+.sr-hud.sr-free-mode .sr-brand-clock { display: none; }
+
+.sr-free-kicker {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #7f97b4;
+}
+
+.sr-free-value {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #d9ecff;
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-free-speed {
+  font-size: 13px;
+  font-weight: 700;
+  color: #8fd0ff;
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-free-where {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #96b2d0;
+}
+
+/* --- the tutorial: one line, a key cap and five dots ------------------- */
+
+.sr-hud .sr-tutorial {
+  display: none;
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(430px, 88%);
+  padding: 12px 16px;
+  border: 1px solid rgba(120, 172, 226, 0.3);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(14, 25, 41, 0.88), rgba(7, 14, 25, 0.92));
+  text-align: center;
+}
+
+.sr-hud .sr-tutorial.sr-shown { display: block; }
+
+.sr-tutorial-kicker {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #7f97b4;
+}
+
+.sr-tutorial-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 5px;
+}
+
+.sr-tutorial-line {
+  font-size: 14px;
+  font-weight: 700;
+  color: #eaf6ff;
+  text-align: left;
+}
+
+.sr-tutorial-key {
+  flex: none;
+  min-width: 30px;
+  padding: 4px 8px;
+  border: 1px solid rgba(140, 190, 240, 0.4);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.09);
+  font-size: 11px;
+  font-weight: 800;
+  color: #dbeeff;
+  text-align: center;
+}
+
+.sr-tutorial-dots {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 9px;
+}
+
+.sr-tutorial-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  transition: background 160ms ease, box-shadow 160ms ease;
+}
+
+.sr-tutorial-dot.sr-done {
+  background: #7fe0b0;
+  box-shadow: 0 0 8px rgba(127, 224, 176, 0.9);
+}
+
+@media (max-height: 560px) {
+  .sr-tutorial { bottom: 8px; padding: 8px 12px; }
+  .sr-tutorial-line { font-size: 12px; }
+  .sr-free { bottom: 8px; right: 8px; min-width: 126px; padding: 8px 10px; }
+  .sr-free-value { font-size: 18px; }
+}
+
 .sr-picker-kicker {
   font-size: 10px;
   font-weight: 800;

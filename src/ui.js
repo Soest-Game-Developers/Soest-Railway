@@ -165,6 +165,25 @@ export function buildHUD(stations, lines) {
   }
   const brakeButton = driveButton('BRAKE', 'sr-drive-brake');
 
+  // --- the free drive: a corner panel with the run, the speed and the place
+  const free = make('div', 'sr-free', root);
+  make('div', 'sr-free-kicker', free, 'Free drive');
+  const freeDistance = make('div', 'sr-free-value', free, '0 m');
+  const freeSpeed = make('div', 'sr-free-speed', free, '0 mph');
+  const freeWhere = make('div', 'sr-free-where', free, '');
+
+  // --- the tutorial: one line at a time across the lower third -----------
+  const tutorial = make('div', 'sr-tutorial', root);
+  make('div', 'sr-tutorial-kicker', tutorial, 'Learning the desk');
+  const tutorialRow = make('div', 'sr-tutorial-row', tutorial);
+  const tutorialLine = make('div', 'sr-tutorial-line', tutorialRow, '');
+  const tutorialKey = make('span', 'sr-tutorial-key', tutorialRow, '');
+  const tutorialDots = make('div', 'sr-tutorial-dots', tutorial);
+  const tutorialPips = [];
+  for (let i = 0; i < 5; i++) {
+    tutorialPips.push(make('span', 'sr-tutorial-dot', tutorialDots));
+  }
+
   // --- full screen cards --------------------------------------------------
   const card = (className) => {
     const element = make('div', `sr-card ${className}`);
@@ -207,6 +226,15 @@ export function buildHUD(stations, lines) {
 
   const startButton = make('button', 'sr-button', titleCard, 'Take charge of the train');
   startButton.type = 'button';
+  const tutorialButton = make(
+    'button',
+    'sr-button sr-button-quiet',
+    titleCard,
+    'Learn the desk'
+  );
+  tutorialButton.type = 'button';
+  const freeButton = make('button', 'sr-button sr-button-quiet', titleCard, 'Free drive');
+  freeButton.type = 'button';
   make(
     'p',
     'sr-card-hint',
@@ -291,6 +319,16 @@ export function buildHUD(stations, lines) {
     powerButton,
     brakeButton,
     driveButtons,
+    tutorialButton,
+    freeButton,
+    free,
+    freeDistance,
+    freeSpeed,
+    freeWhere,
+    tutorial,
+    tutorialLine,
+    tutorialKey,
+    tutorialPips,
     titleCard,
     startButton,
     departureRows,

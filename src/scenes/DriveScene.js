@@ -94,6 +94,26 @@ const CONTROL_LABELS = {
   controller: 'Power and brake — drag up or down'
 };
 
+const TUTORIAL_STEPS = [
+  { text: 'Open the power with the controller', key: 'W', done: (run) => run.controller > 0.35 },
+  {
+    text: 'Bring it back to a stand on the brake',
+    key: 'S',
+    done: (run) => run.controller < -0.2 && Math.abs(run.speed) < 0.2
+  },
+  { text: 'Open the doors at the platform', key: 'E', done: (run) => run.doorsOpen },
+  {
+    text: 'Let the passengers aboard, then close the doors',
+    key: 'E',
+    done: (run) => run.tutorialDoorsClosed
+  },
+  {
+    text: 'Ease off for the red signal to clear it',
+    key: 'S',
+    done: (run) => run.tutorialSignalCleared
+  }
+];
+
 /// Keeps a value between two limits.
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -131,11 +151,12 @@ export class DriveScene extends Scene {
   /// `departureIndex` is the departure chosen on the picker and `unitIndex`
   /// the unit taken for it. `autoStart` is set when the line has just been
   /// built for that pair: the picker has been answered, so the run begins.
-  constructor(game, departureIndex = 0, unitIndex = null, autoStart = false) {
+  constructor(game, departureIndex = 0, unitIndex = null, autoStart = false, mode = 'service') {
     super(game);
     this.departureIndex = departureIndex;
     this.unitIndex = unitIndex;
     this.autoStart = autoStart;
+    this.mode = mode;
   }
 
   create() {
@@ -194,6 +215,13 @@ export class DriveScene extends Scene {
     this.putBackSignal = null;
     this.putBackDone = false;
     this.putBackHold = 0;
+
+    // Which way the run is taken: a service keeps the book and the score, a
+    // lesson teaches the desk, and a free drive has the line to itself.
+    this.chosenMode = this.mode;
+    this.tutorialStep = 0;
+    this.tutorialDoorsClosed = false;
+    this.tutorialSignalCleared = false;
 
     this.waiting = 0;
     this.boarded = 0;
@@ -335,9 +363,15 @@ export class DriveScene extends Scene {
 
     // The other trains on the line: two passing the other way down the far
     // road, and one standing beyond the next signal on our own road.
-    this.traffic = buildTraffic();
-    this.root.add(this.traffic.group);
-    this.setupDisruption();
+    // The other trains and the day's disruption belong to a service: a free
+    // drive has the line to itself, and a lesson has nothing thrown at it.
+    if (this.mode === 'service') {
+      this.traffic = buildTraffic();
+      this.root.add(this.traffic.group);
+      this.setupDisruption();
+    } else {
+      this.traffic = null;
+    }
 
     // The crowd waiting on every platform.
     this.crowd = buildPassengers(STATIONS);
@@ -353,17 +387,29 @@ export class DriveScene extends Scene {
 
     this.ui = buildHUD(STATIONS, DEPARTURES);
     this.ui.startButton.addEventListener('click', () => this.begin());
+    this.ui.tutorialButton.addEventListener('click', () => this.startMode('tutorial'));
+    this.ui.freeButton.addEventListener('click', () => this.startMode('drive'));
     // A departure is chosen by tapping it, and the one button takes the train.
     this.ui.departureRows.forEach((entry, index) => {
       entry.row.addEventListener('click', () => this.chooseDeparture(index));
     });
-    this.chooseDeparture(this.departureIndex, true);
-    this.ui.unitRows.forEach((entry, index) => {
+    this.chooseDeparture(this.departureIndex, true);    this.ui.unitRows.forEach((entry, index) => {
       entry.row.addEventListener('click', () => this.chooseUnit(index));
     });
     this.chooseUnit(this.unitIndex, true);
     this.ui.resumeButton.addEventListener('click', () => this.resetView());
     this.ui.restartButton.addEventListener('click', () => this.restart());
+
+    // A free drive has no timetable at all: there is no platform to work and
+    // no score anywhere on the screen. A lesson says what to try next.
+    if (this.mode === 'drive') {
+      this.stopPhase = 'free';
+      this.ui.root.classList.add('sr-free-mode');
+    }
+    if (this.mode === 'tutorial') {
+      this.ui.tutorial.classList.add('sr-shown');
+      this.renderTutorial();
+    }
     this.ui.resultBoardButton.addEventListener('click', () => this.openBoard());
     this.ui.boardBackButton.addEventListener('click', () => this.closeBoard());
     this.ui.viewButton.addEventListener('click', () => this.toggleView());
@@ -781,6 +827,57 @@ export class DriveScene extends Scene {
     this.flash('Guard’s whistle — close the doors', 'info');
   }
 
+  /// Takes the run in another way: a service, a lesson at the desk, or a free
+  /// drive with the line to itself.
+  startMode(mode) {
+    unlockAudio();
+    if (this.state === 'running') return;
+    this.game.start(DriveScene, this.chosen, this.chosenUnit, true, mode);
+  }
+
+  /// The tutorial: one thing at a time, and the dots fill as each is done.
+  updateTutorial() {
+    if (this.mode !== 'tutorial') return;
+    if (this.tutorialStep >= TUTORIAL_STEPS.length) return;
+
+    const step = TUTORIAL_STEPS[this.tutorialStep];
+    if (!step.done(this)) return;
+
+    this.tutorialStep += 1;
+    click();
+
+    if (this.tutorialStep >= TUTORIAL_STEPS.length) {
+      this.ui.tutorial.classList.remove('sr-shown');
+      this.flash('That is the desk — the line is yours', 'good');
+    } else {
+      this.renderTutorial();
+    }
+  }
+
+  renderTutorial() {
+    const step = TUTORIAL_STEPS[this.tutorialStep];
+    if (!step) return;
+
+    this.ui.tutorialLine.textContent = step.text;
+    this.ui.tutorialKey.textContent = step.key;
+    this.ui.tutorialPips.forEach((pip, index) => {
+      pip.classList.toggle('sr-done', index < this.tutorialStep);
+    });
+  }
+
+  /// Where the train stands on the line, for the free drive's panel.
+  whereOnTheLine() {
+    let previous = null;
+    let next = null;
+    for (const station of STATIONS) {
+      if (station.at <= this.distance) previous = station;
+      else if (!next) next = station;
+    }
+    if (!previous) return next ? `Before ${next.name}` : 'Utrecht Centraal';
+    if (!next) return `Past ${previous.name}`;
+    return `Between ${previous.name} and ${next.name}`;
+  }
+
   /// Chooses one of the three units to take charge of on the opening screen.
   chooseUnit(index, silent = false) {
     const count = UNITS.length;
@@ -873,6 +970,7 @@ export class DriveScene extends Scene {
       const station = STATIONS[this.stationIndex];
       const aboard = this.waiting;
       const left = stopped ? Math.max(0, aboard - this.boarded) : 0;
+      this.tutorialDoorsClosed = true;
 
       if (stopped && left > 0) {
         // The doors went shut with people still on the platform.
@@ -919,7 +1017,9 @@ export class DriveScene extends Scene {
       this.addPenalty(10, 'Doors released on the move', true);
       return;
     }
-    if (this.stopPhase !== 'stopped') {
+    // A free drive has no platform to work, so the doors go wherever the
+    // driver happens to be.
+    if (this.stopPhase !== 'stopped' && this.mode !== 'drive') {
       click();
       this.flash('No platform here', 'warn');
       return;
@@ -944,9 +1044,10 @@ export class DriveScene extends Scene {
     // line is built again, and starts as soon as it is up.
     if (
       this.departureIndex !== this.chosen ||
-      this.unitIndex !== this.chosenUnit
+      this.unitIndex !== this.chosenUnit ||
+      this.mode !== this.chosenMode
     ) {
-      this.game.start(DriveScene, this.chosen, this.chosenUnit, true);
+      this.game.start(DriveScene, this.chosen, this.chosenUnit, true, this.chosenMode);
       return;
     }
 
@@ -996,7 +1097,7 @@ export class DriveScene extends Scene {
   }
 
   restart() {
-    this.game.start(DriveScene, this.departureIndex, this.unitIndex);
+    this.game.start(DriveScene, this.departureIndex, this.unitIndex, false, this.mode);
   }
 
   finish() {
@@ -1103,6 +1204,14 @@ export class DriveScene extends Scene {
   }
 
   addPenalty(points, reason, sound) {
+    // A free drive is not scored: nothing is taken off it, and nothing goes
+    // on the record either.
+    if (this.mode === 'drive') {
+      if (sound) failTone();
+      haptic('spad');
+      return;
+    }
+
     // A bad enough run can put the score under nothing: it is what the
     // railway thinks of the driving, not a count that stops at zero.
     this.score -= points;
@@ -1236,8 +1345,9 @@ export class DriveScene extends Scene {
       this.clock += dt;
       this.readHeldKeys(dt);
       this.stepTrain(dt);
-      this.updateTraffic(dt);
+      if (this.traffic) this.updateTraffic(dt);
       this.updateRoute(dt);
+      this.updateTutorial();
     }
 
     this.positionCamera(dt);
@@ -1354,7 +1464,7 @@ export class DriveScene extends Scene {
       if (this.speed > 1.5) {
         this.speed = 0;
         this.addPenalty(150, 'Struck the buffer stops', true);
-        this.finish();
+        if (this.mode !== 'drive') this.finish();
       } else {
         this.speed = 0;
       }
@@ -1507,6 +1617,7 @@ export class DriveScene extends Scene {
           signal.clearTimer += dt;
           if (signal.clearTimer > 1.1) {
             this.setSignal(signal, false);
+            this.tutorialSignalCleared = true;
             this.flash('Signal cleared — proceed', 'good');
           }
         } else {
@@ -1850,6 +1961,14 @@ export class DriveScene extends Scene {
 
     ui.powerLabel.textContent = pull > 0.005 ? `POWER ${pull.toFixed(1)}` : 'POWER';
     ui.brakeLabel.textContent = hold > 0.005 ? `BRAKE ${hold.toFixed(1)}` : 'BRAKE';
+
+    // The free drive's own panel: the run, the speed, and where the line has
+    // taken the train.
+    if (this.mode === 'drive') {
+      ui.freeDistance.textContent = `${(this.distance / 1000).toFixed(2)} km`;
+      ui.freeSpeed.textContent = `${Math.round(Math.abs(this.speed) * 2.23694)} mph`;
+      ui.freeWhere.textContent = this.whereOnTheLine();
+    }
 
     ui.limitValue.textContent = limitMph > 0 ? `${limitMph} mph` : '—';
     ui.limit.classList.toggle('sr-limit-active', limitMph > 0);

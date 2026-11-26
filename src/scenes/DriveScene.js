@@ -1310,7 +1310,8 @@ export class DriveScene extends Scene {
     this.train.sync(dt, {
       speed: this.speed,
       headlights: this.headlights,
-      glow: this.timeOfDay.headlightGlow
+      glow: this.timeOfDay.headlightGlow,
+      doorsOpen: this.doorsOpen
     });
 
     // The sun and the headlight beam ride with the train, so the shadows and

@@ -1,5 +1,5 @@
-// The train as it is seen from outside: body, cab front, windows, bogies and
-// wheels.
+// The train as it is seen from outside: body, cab front, windows, doors,
+// bogies and wheels.
 //
 // Only the chase view ever draws this. From the driving seat the camera sits
 // inside the vehicle, and the cab the driver works in is built separately in
@@ -7,8 +7,8 @@
 //
 // Positions are metres from the rail datum, with the cab's nose ahead of the
 // driving position at z = NOSE_Z — the train runs towards -z in its own frame
-// — and the vehicle stretching back towards +z. `unit` says how long it is
-// and what it is painted in, because the three units are not the same car.
+// — and the vehicle stretching back towards +z. `unit` says how long it is,
+// how many decks, what it is painted in, and what its saloon looks like.
 
 import * as THREE from 'three';
 import { RAIL_TOP } from './world.js';
@@ -16,23 +16,33 @@ import { RAIL_TOP } from './world.js';
 const NOSE_Z = -2.8;
 
 const BODY_BOTTOM = 1.25;
-const BODY_TOP = 3.75;
 const BODY_HALF = 1.45;
 
 const WHEEL_RADIUS = 0.45;
 const WHEEL_Y = RAIL_TOP + WHEEL_RADIUS;
 
+// Where the doors are, as a fraction of the unit's length from the nose.
+const DOOR_FRACTIONS = [0.3, 0.68];
+const DOOR_HALF = 0.56;
+
 const DEFAULT_LIVERY = {
-  body: '#e9edf0',
-  band: '#1b5e7a',
-  doors: '#2a4d66',
-  skirt: '#39434e'
+  body: '#f0c00d',
+  band: '#1f3576',
+  skirt: '#1f3576',
+  doors: '#f0c00d',
+  roof: 0x8d949c
 };
 
-/// The flank of the vehicle: a light body, a window band and two pairs of
-/// doors, in the unit's own colours. It is symmetrical along its length, so
-/// the same texture serves both sides however the faces are wound.
-function sideTexture(livery) {
+const DEFAULT_SALOON = {
+  light: '#f4e6bd',
+  seat: '#2f4f8f',
+  floor: '#6a6155'
+};
+
+/// The flank of the vehicle: its body colour, its window band and the skirt
+/// along the bottom. The doors are not painted here — they are real leaves
+/// that slide, so the flank itself is what shows between them.
+function sideTexture(livery, decks) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 256;
@@ -41,34 +51,53 @@ function sideTexture(livery) {
   ctx.fillStyle = livery.body;
   ctx.fillRect(0, 0, 1024, 256);
 
-  // Waist band and skirt.
-  ctx.fillStyle = livery.band;
-  ctx.fillRect(0, 146, 1024, 16);
+  // The blue skirt along the bottom of the flank.
   ctx.fillStyle = livery.skirt;
   ctx.fillRect(0, 226, 1024, 30);
 
-  // The window band, and the panes within it.
-  const bandTop = 54;
-  const bandHeight = 78;
-  ctx.fillStyle = '#121a24';
-  ctx.fillRect(0, bandTop, 1024, bandHeight);
-  ctx.fillStyle = '#2c485d';
-  for (let i = 0; i < 8; i++) {
-    ctx.fillRect(20 + i * 126, bandTop + 7, 100, bandHeight - 14);
-  }
+  // One window band on a single-decker, two on the double-decker.
+  const bands = decks === 2
+    ? [{ top: 24, height: 58 }, { top: 118, height: 66 }]
+    : [{ top: 54, height: 78 }];
 
-  // Two pairs of doors, with their own glazing.
-  for (const x of [238, 664]) {
-    ctx.fillStyle = livery.doors;
-    ctx.fillRect(x, 0, 118, 256);
-    ctx.fillStyle = '#0e161f';
-    ctx.fillRect(x + 15, bandTop + 8, 40, 54);
-    ctx.fillRect(x + 63, bandTop + 8, 40, 54);
+  for (const band of bands) {
+    ctx.fillStyle = '#121a24';
+    ctx.fillRect(0, band.top, 1024, band.height);
+    ctx.fillStyle = '#2c485d';
+    for (let i = 0; i < 10; i++) {
+      ctx.fillRect(14 + i * 101, band.top + 6, 78, band.height - 12);
+    }
   }
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
+  return texture;
+}
+
+/// What is seen through an open door: a lit saloon with two seat backs.
+function saloonTexture(saloon) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = saloon.floor;
+  ctx.fillRect(0, 0, 128, 256);
+
+  const glow = ctx.createLinearGradient(0, 0, 0, 256);
+  glow.addColorStop(0, saloon.light);
+  glow.addColorStop(0.55, 'rgba(255, 255, 255, 0.22)');
+  glow.addColorStop(1, 'rgba(0, 0, 0, 0.5)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 128, 256);
+
+  ctx.fillStyle = saloon.seat;
+  ctx.fillRect(10, 150, 44, 74);
+  ctx.fillRect(74, 150, 44, 74);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
 
@@ -80,7 +109,10 @@ function meshFrom(geometry, material, x, y, z) {
 
 export function buildTrain(unit) {
   const livery = (unit && unit.livery) || DEFAULT_LIVERY;
+  const saloon = (unit && unit.saloon) || DEFAULT_SALOON;
   const length = (unit && unit.length) || 24;
+  const decks = (unit && unit.decks) || 1;
+  const bodyTop = decks === 2 ? 4.55 : 3.75;
   const tailZ = NOSE_Z + length;
   const midZ = (NOSE_Z + tailZ) / 2;
 
@@ -88,11 +120,14 @@ export function buildTrain(unit) {
   group.visible = false;
 
   const sideMaterial = new THREE.MeshStandardMaterial({
-    map: sideTexture(livery),
+    map: sideTexture(livery, decks),
     roughness: 0.6,
     metalness: 0.12
   });
-  const roofMaterial = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.8 });
+  const roofMaterial = new THREE.MeshStandardMaterial({
+    color: livery.roof || 0x9aa3ad,
+    roughness: 0.8
+  });
   const underMaterial = new THREE.MeshStandardMaterial({ color: 0x2a3038, roughness: 0.9 });
   const endMaterial = new THREE.MeshStandardMaterial({ color: 0xe7ebee, roughness: 0.6 });
   const glassMaterial = new THREE.MeshStandardMaterial({
@@ -103,10 +138,10 @@ export function buildTrain(unit) {
 
   // The body: a textured flank either side, plain roof, floor and ends.
   const body = new THREE.Mesh(
-    new THREE.BoxGeometry(BODY_HALF * 2, BODY_TOP - BODY_BOTTOM, length),
+    new THREE.BoxGeometry(BODY_HALF * 2, bodyTop - BODY_BOTTOM, length),
     [sideMaterial, sideMaterial, roofMaterial, underMaterial, endMaterial, endMaterial]
   );
-  body.position.set(0, (BODY_BOTTOM + BODY_TOP) / 2, midZ);
+  body.position.set(0, (BODY_BOTTOM + bodyTop) / 2, midZ);
   group.add(body);
   body.castShadow = true;
   body.receiveShadow = true;
@@ -115,7 +150,7 @@ export function buildTrain(unit) {
   const roofGeometry = new THREE.CylinderGeometry(1, 1, length - 0.6, 20);
   roofGeometry.rotateX(Math.PI / 2);
   const roof = new THREE.Mesh(roofGeometry, roofMaterial);
-  roof.position.set(0, BODY_TOP, midZ);
+  roof.position.set(0, bodyTop, midZ);
   roof.scale.set(BODY_HALF * 0.98, 0.3, 1);
   group.add(roof);
   roof.castShadow = true;
@@ -126,12 +161,16 @@ export function buildTrain(unit) {
   );
 
   // The cab end: yellow front, dark surround, and the windscreen in it.
+  const frontMaterial = new THREE.MeshStandardMaterial({
+    color: livery.face || 0xf2c40f,
+    roughness: 0.55
+  });
   group.add(
     meshFrom(
-      new THREE.BoxGeometry(BODY_HALF * 2 - 0.06, 1.3, 0.12),
-      new THREE.MeshStandardMaterial({ color: 0xf2c40f, roughness: 0.55 }),
+      new THREE.BoxGeometry(BODY_HALF * 2 - 0.06, bodyTop - BODY_BOTTOM - 1.2, 0.12),
+      frontMaterial,
       0,
-      1.98,
+      BODY_BOTTOM + (bodyTop - BODY_BOTTOM - 1.2) / 2,
       NOSE_Z - 0.04
     )
   );
@@ -140,7 +179,7 @@ export function buildTrain(unit) {
       new THREE.BoxGeometry(BODY_HALF * 2 - 0.06, 0.92, 0.12),
       new THREE.MeshStandardMaterial({ color: 0x1b2530, roughness: 0.7 }),
       0,
-      2.9,
+      bodyTop - 0.85,
       NOSE_Z - 0.04
     )
   );
@@ -149,7 +188,7 @@ export function buildTrain(unit) {
       new THREE.BoxGeometry(BODY_HALF * 2 - 0.62, 0.64, 0.08),
       glassMaterial,
       0,
-      2.95,
+      bodyTop - 0.8,
       NOSE_Z - 0.1
     )
   );
@@ -184,6 +223,44 @@ export function buildTrain(unit) {
     )
   );
 
+  // The doors: a lit saloon behind each one, and two leaves that slide apart
+  // when the doors are released and come back together when they are shut.
+  const doorTop = Math.min(bodyTop - 0.35, 3.3);
+  const doorCentre = doorTop - 1.03;
+  const doorFace = new THREE.MeshBasicMaterial({
+    map: saloonTexture(saloon),
+    side: THREE.DoubleSide
+  });
+  const leafMaterial = new THREE.MeshStandardMaterial({
+    color: livery.doors || 0xf0c00d,
+    roughness: 0.6
+  });
+
+  const doorway = new THREE.PlaneGeometry(DOOR_HALF * 2, 2.06);
+  const leafGeometry = new THREE.BoxGeometry(0.05, 2.06, DOOR_HALF);
+
+  const leaves = [];
+  for (const fraction of DOOR_FRACTIONS) {
+    const at = NOSE_Z + fraction * length;
+    for (const side of [-1, 1]) {
+      const face = new THREE.Mesh(doorway, doorFace);
+      face.position.set(side * (BODY_HALF + 0.02), doorCentre, at);
+      face.rotation.y = (side * Math.PI) / 2;
+      group.add(face);
+
+      for (const edge of [-1, 1]) {
+        const leaf = new THREE.Mesh(leafGeometry, leafMaterial);
+        leaf.position.set(
+          side * (BODY_HALF + 0.06),
+          doorCentre,
+          at + edge * DOOR_HALF * 0.5
+        );
+        group.add(leaf);
+        leaves.push({ mesh: leaf, at, edge });
+      }
+    }
+  }
+
   // Bogies, and the wheels that turn with the train: a bogie sits five metres
   // in from either end, however long the unit is.
   const wheelGeometry = new THREE.CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.16, 18);
@@ -214,17 +291,28 @@ export function buildTrain(unit) {
     }
   }
 
+  let doorSlide = 0;
+
   return {
     group,
 
     /// Reflects the game's state onto the train: the wheels roll with the
-    /// speed and the headlights show while they are switched on, as brightly
-    /// as the time of day calls for.
+    /// speed, the headlights show while they are on, and the doors slide.
     sync(dt, state) {
       const spin = (state.speed * dt) / WHEEL_RADIUS;
       for (let i = 0; i < wheels.length; i++) wheels[i].rotation.x -= spin;
+
       const glow = state.glow || 1.8;
       headlightMaterial.emissiveIntensity = state.headlights ? glow : 0.12;
+
+      // The doors work: the leaves slide apart while they are released and
+      // come back together on the chime.
+      const target = state.doorsOpen ? 1 : 0;
+      doorSlide += (target - doorSlide) * Math.min(1, dt * 2.2);
+      for (const leaf of leaves) {
+        leaf.mesh.position.z =
+          leaf.at + leaf.edge * (DOOR_HALF * 0.5 + doorSlide * 0.62);
+      }
     }
   };
 }

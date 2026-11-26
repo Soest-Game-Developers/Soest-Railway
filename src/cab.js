@@ -51,8 +51,18 @@ const DEFAULT_DESK = {
 function makeMaterials(unit) {
   const desk = (unit && unit.desk) || DEFAULT_DESK;
   return {
-    wall: new THREE.MeshStandardMaterial({ color: 0x222c3d, roughness: 0.85 }),
-    wallLight: new THREE.MeshStandardMaterial({ color: 0x2e3a4f, roughness: 0.8 }),
+    wall: new THREE.MeshStandardMaterial({
+      color: desk.wall === undefined ? 0x222c3d : desk.wall,
+      roughness: 0.85
+    }),
+    wallLight: new THREE.MeshStandardMaterial({
+      color: desk.wallLight === undefined ? 0x2e3a4f : desk.wallLight,
+      roughness: 0.8
+    }),
+    ceiling: new THREE.MeshStandardMaterial({
+      color: desk.ceiling === undefined ? 0x2f3a49 : desk.ceiling,
+      roughness: 0.9
+    }),
     desk: new THREE.MeshStandardMaterial({ color: desk.desk, roughness: 0.75 }),
     deskTop: new THREE.MeshStandardMaterial({ color: desk.deskTop, roughness: 0.9 }),
     panel: new THREE.MeshStandardMaterial({ color: desk.panel, roughness: 0.6 }),
@@ -151,7 +161,7 @@ function buildShell(group) {
   const centreZ = (REAR_Z + FRONT_Z) / 2;
 
   box(shell, HALF_W * 2, 0.12, depth, 0, -0.06, centreZ, MATERIALS.wallLight);
-  box(shell, HALF_W * 2, 0.12, depth, 0, CEIL + 0.06, centreZ, MATERIALS.wall);
+  box(shell, HALF_W * 2, 0.12, depth, 0, CEIL + 0.06, centreZ, MATERIALS.ceiling);
   box(shell, HALF_W * 2, CEIL, 0.14, 0, CEIL / 2, REAR_Z, MATERIALS.wall);
 
   for (const side of [-1, 1]) {

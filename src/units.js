@@ -1,10 +1,12 @@
-// The three units the service is worked by.
+// The three units the service is worked by — the Dutch ones on this line.
 //
-// They are not the same train: one gets away from a stop smartly, one starts
-// slowly but pulls up hard, and the long one is heavy and steady with a brake
-// that takes its time. `power` and `brake` scale the train's own rates, `rail`
+// They are not the same train: the Sprinter gets away from a stop smartly, the
+// double-decker VIRM is heavy and steady with a long brake, and the FLIRT is
+// light and quick. `power` and `brake` scale the train's own rates, `rail`
 // scales how loud its wheels are, `length` is how many metres of train there
-// are, and `livery` is what the chase view paints it in.
+// are, `decks` is whether it is a double-decker, `livery` is what the chase
+// view paints it in, `desk` is the cab the driver sits in and `saloon` is the
+// interior seen through an open door.
 
 export const UNITS = [
   {
@@ -12,65 +14,95 @@ export const UNITS = [
     name: 'Sprinter',
     note: 'brisk away from every stop',
     power: 1.15,
-    brake: 1,
+    brake: 1.05,
     rail: 0.95,
-    length: 24,
+    length: 50,
+    decks: 1,
     livery: {
-      body: '#e9edf0',
-      band: '#1b5e7a',
-      doors: '#2a4d66',
-      skirt: '#39434e'
+      body: '#f0c00d',
+      band: '#1f3576',
+      skirt: '#1f3576',
+      doors: '#f0c00d',
+      roof: 0x8d949c
     },
     desk: {
+      wall: 0x2b3440,
+      wallLight: 0x374253,
+      ceiling: 0xd7d9d4,
       desk: 0x39455c,
       deskTop: 0x28313f,
       panel: 0x121823,
-      trim: 0x8e97a6,
+      trim: 0xd9c25a,
       dialX: 0
-    }
-  },
-  {
-    id: 'diesel',
-    name: 'Two-car diesel',
-    note: 'slow away, sharp brakes',
-    power: 0.78,
-    brake: 1.35,
-    rail: 1.35,
-    length: 46,
-    livery: {
-      body: '#dfe3e6',
-      band: '#8c2f2a',
-      doors: '#7a2723',
-      skirt: '#3b3a37'
     },
-    desk: {
-      desk: 0x4a4038,
-      deskTop: 0x2f2823,
-      panel: 0x1a1512,
-      trim: 0xb59a6f,
-      dialX: -0.34
+    saloon: {
+      light: '#f4e6bd',
+      seat: '#2f4f8f',
+      floor: '#6a6155'
     }
   },
   {
-    id: 'electric',
-    name: 'Long electric',
+    id: 'virm',
+    name: 'VIRM Intercity',
     note: 'heavy and steady, long brake',
     power: 0.95,
-    brake: 0.8,
-    rail: 0.85,
-    length: 60,
+    brake: 0.82,
+    rail: 0.92,
+    length: 62,
+    decks: 2,
     livery: {
-      body: '#e6e9ec',
-      band: '#26476b',
-      doors: '#1e3a58',
-      skirt: '#2f3a45'
+      body: '#f0c00d',
+      band: '#1f3576',
+      skirt: '#1f3576',
+      doors: '#f0c00d',
+      roof: 0x7f868f
     },
     desk: {
-      desk: 0x2f3a3f,
-      deskTop: 0x222a2e,
-      panel: 0x101618,
-      trim: 0x93a6a8,
+      wall: 0x1f2a3c,
+      wallLight: 0x2a3648,
+      ceiling: 0xcfd3d0,
+      desk: 0x2e3a4a,
+      deskTop: 0x222a36,
+      panel: 0x101620,
+      trim: 0xc8b76a,
+      dialX: -0.3
+    },
+    saloon: {
+      light: '#ffe9b0',
+      seat: '#8c2f3a',
+      floor: '#59524a'
+    }
+  },
+  {
+    id: 'flirt',
+    name: 'FLIRT',
+    note: 'light and quick on the stops',
+    power: 1.05,
+    brake: 1.1,
+    rail: 0.88,
+    length: 47,
+    decks: 1,
+    livery: {
+      body: '#e9edf0',
+      band: '#1f4f8a',
+      skirt: '#1f4f8a',
+      doors: '#f0c00d',
+      roof: 0x9aa3ad
+    },
+    desk: {
+      wall: 0x35414b,
+      wallLight: 0x42505c,
+      ceiling: 0xdfe3e2,
+      desk: 0x3c4a55,
+      deskTop: 0x2b3740,
+      panel: 0x131b21,
+      trim: 0x9fb6c4,
       dialX: 0.3
+    },
+    saloon: {
+      light: '#eaf4ff',
+      seat: '#2a5aa0',
+      floor: '#6c6f70'
     }
   }
 ];

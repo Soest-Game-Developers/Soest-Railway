@@ -84,8 +84,8 @@ export const SERVICE_START = 9 * 3600;
 /// own unit — which is why two runs of the same line do not drive alike.
 export const DEPARTURES = [
   { start: 9 * 3600, weather: 'clear', time: 'morning', unit: 'sprinter' },
-  { start: 17 * 3600 + 40 * 60, weather: 'rain', time: 'dusk', unit: 'diesel' },
-  { start: 21 * 3600 + 5 * 60, weather: 'fog', time: 'night', unit: 'electric' }
+  { start: 17 * 3600 + 40 * 60, weather: 'rain', time: 'dusk', unit: 'virm' },
+  { start: 21 * 3600 + 5 * 60, weather: 'fog', time: 'night', unit: 'flirt' }
 ];
 
 /// Where the colour-light signals stand, in route metres. Each one sits out

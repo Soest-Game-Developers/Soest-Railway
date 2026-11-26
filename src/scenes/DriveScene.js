@@ -18,6 +18,7 @@ import {
   setWorldLine,
   setWorking,
   setCalls,
+  setCrowdScale,
   LANDMARKS
 } from '../world.js';
 import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
@@ -407,6 +408,16 @@ export class DriveScene extends Scene {
     this.departureNumber = (DEPARTURES[this.departureIndex] || {}).number || '';
     this.callsKey = ((DEPARTURES[this.departureIndex] || {}).calls || []).join(',');
     setCalls((DEPARTURES[this.departureIndex] || {}).calls);
+
+    // The crowd turns out with the hour, the weekend and the day's festival:
+    // a busy morning, a quieter evening, a night platform almost empty, and a
+    // platform full of people when the old stock is out.
+    const booked = DEPARTURES[this.departureIndex] || {};
+    const hourFactor =
+      this.timeOfDay.id === 'morning' ? 1.35 : this.timeOfDay.id === 'night' ? 0.45 : 0.95;
+    const weekendFactor = booked.weekend ? 1.25 : 1;
+    const festivalFactor = booked.festival ? 1.5 : 1;
+    setCrowdScale(hourFactor * weekendFactor * festivalFactor);
     this.landmarks = world.landmarks;
     this.depot = world.depot;
     this.shuntStep = null;

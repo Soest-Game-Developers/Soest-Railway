@@ -22,7 +22,7 @@ import { blockSpecs, faceSpec, faceTexture } from './person.js';
 
 /// How many of the crowd are drawn on the busiest platform. The count in the
 /// HUD is the real one; this only limits what geometry is on the platform.
-const MAX_PER_PLATFORM = 16;
+const MAX_PER_PLATFORM = 22;
 
 /// How fast the walk to the doorway is, and how fast the crowd strolls about
 /// the platform: a stroll is slower, because nobody is in a hurry for a train.
@@ -58,13 +58,15 @@ export function buildPassengers(stations, options = {}) {
     for (let i = 0; i < count; i++) {
       const spread = count > 1 ? i / (count - 1) : 0.5;
       // They stand along the platform, which follows the line it serves.
-      const back = -16 + spread * 32 + (Math.random() - 0.5) * 3;
+      // They are spread the whole length of the platform, from the entrance
+      // and the footbridge steps to the far end, rather than in one knot.
+      const back = -32 + spread * 64 + (Math.random() - 0.5) * 5;
       const spotter = festival && Math.random() < 0.45;
       // A photographer works the platform edge; the rest are waiting, and one
       // in three of those is walking about instead of standing still.
       const lateral = spotter
         ? -2.1
-        : -2.55 - Math.random() * 1.6;
+        : -2.35 - Math.random() * 2.3;
       const point = routePoint(station.at - back, lateral);
 
       const person = {

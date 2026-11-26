@@ -87,8 +87,8 @@ export const SERVICE_START = 9 * 3600;
 /// weather is not booked with the departure: every run draws its own.
 export let DEPARTURES = [
   { start: 9 * 3600, time: 'morning', unit: 'sprinter' },
-  { start: 17 * 3600 + 40 * 60, time: 'dusk', unit: 'virm' },
-  { start: 21 * 3600 + 5 * 60, time: 'night', unit: 'flirt' },
+  { start: 17 * 3600 + 40 * 60, time: 'dusk', unit: 'virm', weekend: true },
+  { start: 21 * 3600 + 5 * 60, time: 'night', unit: 'flirt', weekend: true },
   // The goods working: its own running time and the cargo it carries, named
   // on the picker beside the passenger services.
   { start: 6 * 3600 + 40 * 60, time: 'morning', unit: 'freight', cargo: 'Containers for Baarn yard' },
@@ -2290,6 +2290,18 @@ export function setCalls(indexes) {
     .map((index) => full[index])
     .filter(Boolean)
     .sort((a, b) => a.at - b.at);
+}
+
+
+/// Scales the crowd waiting on the line. The hour, the weekend and the day's
+/// festival each turn out more people or fewer, and the figures on the next
+/// stop card are the ones on the platform, so both say the same number.
+export function setCrowdScale(scale) {
+  const factor = Math.max(0, scale);
+  STATIONS = STATIONS.map((station) => ({
+    ...station,
+    waiting: Math.max(0, Math.round((station.waiting || 0) * factor))
+  }));
 }
 
 

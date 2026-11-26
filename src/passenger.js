@@ -138,14 +138,16 @@ export function buildPassengers(stations) {
 
     /// The doors are released: the crowd walks to them, one passenger every
     /// `PACE` seconds, each turning for the doorway of the coach beside them.
-    openDoors(stationIndex) {
+    /// `offset` is how far the train stands from the stop mark, so the
+    /// doorways are found wherever the coach actually is.
+    openDoors(stationIndex, offset = 0) {
       let queue = 0;
       people.forEach((person) => {
         if (person.station !== stationIndex) return;
         if (person.state === 'aboard') return;
 
         const side = person.order % 2 === 0 ? -1 : 1;
-        const door = routePoint(person.at + side * DOOR_ALONG, DOOR_LATERAL);
+        const door = routePoint(person.at + offset + side * DOOR_ALONG, DOOR_LATERAL);
 
         person.state = 'walking';
         person.delay = queue * PACE;

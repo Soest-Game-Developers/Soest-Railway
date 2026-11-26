@@ -1343,8 +1343,15 @@ export class DriveScene extends Scene {
 
     this.doorsOpen = true;
     this.dwell = 0;
-    // The crowd walks to the open doorways and goes through them.
-    if (this.stopPhase === 'stopped') this.crowd.openDoors(this.stationIndex);
+    // The crowd walks to the open doorways and goes through them, wherever
+    // along the platform the train has come to a stand.
+    if (this.stopPhase === 'stopped') {
+      const station = STATIONS[this.stationIndex];
+      this.crowd.openDoors(
+        this.stationIndex,
+        station ? this.distance - station.at : 0
+      );
+    }
     chime();
     haptic('doorChime');
     this.flash('Doors open — close them to depart', 'info');
@@ -1631,6 +1638,28 @@ export class DriveScene extends Scene {
 
     successTone();
     haptic('stationStop');
+  }
+
+  /// Whether any door of the train is alongside the platform. One door at
+  /// the whole length of the platform is enough to work it, however short of
+  /// the mark the train has been stopped, so a platform reached early is
+  /// never missed.
+  doorsOnPlatform(station) {
+    const half = (station.length || 160) / 2;
+    const from = station.at - half;
+    const to = station.at + half;
+    const unit = this.unit.length;
+    const units = this.multiple ? 2 : 1;
+
+    for (let i = 0; i < units; i++) {
+      for (const fraction of [0.3, 0.68]) {
+        // The doors of each unit, measured back from its nose: the leading
+        // unit's nose stands just ahead of the driving position.
+        const door = this.distance + 2.8 - i * unit - fraction * unit;
+        if (door >= from && door <= to) return true;
+      }
+    }
+    return false;
   }
 
   departStation() {
@@ -2351,9 +2380,11 @@ export class DriveScene extends Scene {
       this.stopPhase === 'approach' &&
       this.speed >= 0 &&
       this.speed < 0.08 &&
-      // A stand anywhere beside the platform is a stop: a longer train is
-      // scored on the tighter marks, but it is still at the platform.
-      Math.abs(remaining) <= STOP_TOLERANCE
+      // A stand anywhere beside the platform is a stop: the tighter marks
+      // only change the score, and one door at the platform is enough to
+      // work the station.
+      (Math.abs(remaining) <= STOP_TOLERANCE ||
+        this.doorsOnPlatform(station))
     ) {
       this.arriveAtStation(station, remaining);
     } else if (this.stopPhase === 'approach' && remaining < -14) {

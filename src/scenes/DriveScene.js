@@ -480,6 +480,15 @@ export class DriveScene extends Scene {
     this.root.add(this.leaffall.points);
 
     this.ui = buildHUD(STATIONS, DEPARTURES);
+    // The line is picked first, on a card of its own, and the departures
+    // come after it.
+    this.screen = 'line';
+    this.ui.lineCard.style.display = 'flex';
+    this.ui.lineButton.addEventListener('click', () => this.takeLine());
+    for (const entry of this.ui.lineRows) {
+      if (!entry.open) continue;
+      entry.row.addEventListener('click', () => this.takeLine());
+    }
     this.ui.startButton.addEventListener('click', () => this.begin());
     this.ui.tutorialButton.addEventListener('click', () => this.startMode('tutorial'));
     this.ui.freeButton.addEventListener('click', () => this.startMode('drive'));
@@ -726,6 +735,10 @@ export class DriveScene extends Scene {
       unlockAudio();
 
       if (this.state === 'title') {
+        if (this.screen === 'line') {
+          if (code === 'Enter' || code === 'Space') this.takeLine();
+          return;
+        }
         if (this.walkOpen) {
           // The walk-round is worked down the list, and once it has been the
           // train is taken on. The arrows still walk the camera round it.
@@ -1433,6 +1446,10 @@ export class DriveScene extends Scene {
   begin() {
     unlockAudio();
     if (this.state === 'running') return;
+    if (this.screen === 'line') {
+      this.takeLine();
+      return;
+    }
 
     // The departure and the unit are the run: a change of either means the
     // line is built again, and starts as soon as it is up.
@@ -1452,6 +1469,17 @@ export class DriveScene extends Scene {
     this.ui.pauseCard.style.display = 'none';
     this.ui.resultCard.style.display = 'none';
     this.flash('Power on with W, or drag the controller in front of you', 'info');
+  }
+
+  /// Takes the service on the line picked: the line card gives way to the
+  /// departures.
+  takeLine() {
+    if (this.screen !== 'line') return;
+    this.screen = 'picker';
+    this.ui.lineCard.style.display = 'none';
+    this.ui.titleCard.style.display = 'flex';
+    unlockAudio();
+    click();
   }
 
   /// Chooses one of the day's departures on the opening screen.

@@ -228,6 +228,55 @@ export function buildHUD(stations, lines) {
 
   // The opening screen: the day's working, and the departure to take charge
   // of. One of the departures is chosen and one button takes the train.
+  // The line to work, a card of its own before the departures are picked.
+  const lineCard = card('sr-card-line');
+  make('div', 'sr-picker-kicker', lineCard, 'Soest Railway · the lines');
+  make('h1', 'sr-card-heading', lineCard, 'The line');
+  const lineList = make('div', 'sr-lines', lineCard);
+  const lineRows = [
+    {
+      ends: 'Utrecht Centraal – Baarn',
+      country: 'The Soest line through the polder',
+      open: true
+    },
+    {
+      ends: 'Amersfoort – Ede-Wageningen',
+      country: 'The Veluwe line over the heath',
+      open: false
+    },
+    {
+      ends: 'Amsterdam – Zandvoort',
+      country: 'The coast line through the dunes',
+      open: false
+    }
+  ].map((line, index) => {
+    const row = make('button', 'sr-line', lineList);
+    row.type = 'button';
+    row.setAttribute('aria-pressed', index === 0 ? 'true' : 'false');
+    make('span', 'sr-line-ends', row, line.ends);
+    make('span', 'sr-line-country', row, line.country);
+    if (!line.open) {
+      make('span', 'sr-line-note', row, 'No service yet');
+      row.disabled = true;
+    }
+    return { ...line, row };
+  });
+  if (lineRows[0]) lineRows[0].row.classList.add('sr-line-chosen');
+  const lineButton = make(
+    'button',
+    'sr-button',
+    lineCard,
+    'Take the service on this line'
+  );
+  lineButton.type = 'button';
+  make(
+    'p',
+    'sr-card-hint',
+    lineCard,
+    'Enter takes the service · the other lines are laid next'
+  );
+  lineCard.style.display = 'none';
+
   const titleCard = card('sr-card-title');
   make('div', 'sr-picker-kicker', titleCard, 'Utrecht Centraal · departures');
   make('h1', 'sr-card-heading', titleCard, 'Soest Railway');
@@ -470,6 +519,9 @@ export function buildHUD(stations, lines) {
     tutorialKey,
     tutorialPips,
     titleCard,
+    lineCard,
+    lineRows,
+    lineButton,
     startButton,
     departureRows,
     unitRows,

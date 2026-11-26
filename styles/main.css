@@ -1661,3 +1661,56 @@ html, body {
 }
 
 .sr-next-freight.sr-shown { display: block; }
+
+
+/* --- the line to work: the card that comes before the departures --------- */
+
+.sr-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(460px, 94%);
+  margin: 4px 0;
+}
+
+.sr-line {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 11px 14px;
+  border: 1px solid rgba(120, 172, 226, 0.25);
+  border-radius: 12px;
+  background: rgba(12, 22, 36, 0.72);
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, transform 90ms ease;
+}
+
+.sr-line:active { transform: scale(0.99); }
+
+.sr-line.chosen,
+.sr-line.sr-line-chosen {
+  background: rgba(63, 143, 212, 0.3);
+  border-color: #6cc0ff;
+  box-shadow: 0 0 0 1px rgba(108, 192, 255, 0.5);
+}
+
+.sr-line-ends {
+  font: 800 15px/1.2 -apple-system, system-ui, sans-serif;
+  color: #eaf6ff;
+}
+
+.sr-line-country {
+  font-size: 11px;
+  color: #9fc2e0;
+}
+
+.sr-line-note {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #7f97b4;
+}
+
+.sr-line:disabled { opacity: 0.62; cursor: default; }

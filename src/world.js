@@ -206,6 +206,16 @@ export const WEATHERS = [
     signalRange: 460,
     rain: 0,
     slip: 2.4
+  },
+  {
+    id: 'leaf',
+    name: 'Leaf fall',
+    fogNear: 150,
+    fogFar: 700,
+    brake: 0.5,
+    signalRange: 600,
+    rain: 0,
+    slip: 1.3
   }
 ];
 export const ROUTE_END = 2900;
@@ -2446,6 +2456,66 @@ function buildDepot(parent) {
 }
 
 // ---------------------------------------------------------------------------
+// leaf fall: the autumn rail
+// ---------------------------------------------------------------------------
+
+/// Leaves lie in the four-foot and gather in drifts along the cess, which is
+/// what makes the rail greasy under the wheels.
+function buildLeafCover(parent) {
+  const leafMaterial = new THREE.MeshStandardMaterial({ color: 0x9a6a2c, roughness: 1 });
+  const rustMaterial = new THREE.MeshStandardMaterial({ color: 0xb07a34, roughness: 1 });
+  const dummy = new THREE.Object3D();
+
+  // The four-foot, under a patchy cover rather than a carpet.
+  const patchCount = 900;
+  const patches = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.5, 0.02, 1.1),
+    leafMaterial,
+    patchCount
+  );
+  for (let i = 0; i < patchCount; i++) {
+    const spot = routePoint(
+      Math.random() * ROUTE_LENGTH,
+      (Math.random() - 0.5) * 2.4
+    );
+    dummy.position.set(spot.x, spot.y + 0.045, spot.z);
+    dummy.rotation.set(0, Math.random() * Math.PI, 0);
+    dummy.scale.set(0.5 + Math.random(), 1, 0.5 + Math.random());
+    dummy.updateMatrix();
+    patches.setMatrixAt(i, dummy.matrix);
+  }
+  patches.instanceMatrix.needsUpdate = true;
+  parent.add(patches);
+
+  // Drifts of them along both edges of the formation, where the wind leaves
+  // them.
+  const driftCount = 420;
+  const drifts = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(1, 0),
+    rustMaterial,
+    driftCount
+  );
+  for (let i = 0; i < driftCount; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const spot = routePoint(
+      Math.random() * ROUTE_LENGTH,
+      side * (4.6 + Math.random() * 3.2)
+    );
+    dummy.position.set(spot.x, spot.y + 0.08, spot.z);
+    dummy.rotation.set(0, Math.random() * Math.PI, 0);
+    dummy.scale.set(
+      0.9 + Math.random() * 1.6,
+      0.3 + Math.random() * 0.3,
+      0.9 + Math.random() * 1.6
+    );
+    dummy.updateMatrix();
+    drifts.setMatrixAt(i, dummy.matrix);
+  }
+  drifts.instanceMatrix.needsUpdate = true;
+  parent.add(drifts);
+}
+
+// ---------------------------------------------------------------------------
 // the world
 // ---------------------------------------------------------------------------
 
@@ -2590,8 +2660,10 @@ export function buildWorld(root, time, weather) {
   buildViaduct(world, LANDMARKS.viaduct.from, LANDMARKS.viaduct.to);
   buildCrossing(world, LANDMARKS.crossing.at);
 
-  // Snow settles over the whole line when the day turns to it.
+  // Snow settles over the whole line when the day turns to it, and the leaves
+  // of an autumn day blow across it.
   if (weather && weather.id === 'snow') buildSnowCover(world);
+  if (weather && weather.id === 'leaf') buildLeafCover(world);
 
   // Past the terminus the line trails into the depot.
   buildDepot(world);

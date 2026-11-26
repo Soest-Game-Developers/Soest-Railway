@@ -19,7 +19,7 @@ import {
 import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
 import { buildTrain } from '../train.js';
 import { buildPassengers } from '../passenger.js';
-import { buildRainfall, buildSnowfall } from '../rainfall.js';
+import { buildRainfall, buildSnowfall, buildLeaffall } from '../rainfall.js';
 import { recordRun } from '../scores.js';
 import { routePoint, routeCurvature, routeGrade, ROUTE_LENGTH } from '../route.js';
 import { unitById, UNITS } from '../units.js';
@@ -252,6 +252,10 @@ export class DriveScene extends Scene {
     if (this.weather.id === 'snow') {
       background.lerp(new THREE.Color(0xdfe7ee), 0.45);
     }
+    // An autumn afternoon turns the whole line a warm brown.
+    if (this.weather.id === 'leaf') {
+      background.lerp(new THREE.Color(0xd8b071), 0.25);
+    }
     this.root.background = background;
     this.root.fog = new THREE.Fog(
       background.clone(),
@@ -379,13 +383,16 @@ export class DriveScene extends Scene {
     this.crowd = buildPassengers(STATIONS);
     this.root.add(this.crowd.group);
 
-    // Rain or snow falling past the train, whichever the day is doing.
+    // Rain, snow or leaves falling past the train, whichever the day is doing.
     this.rainfall = buildRainfall();
     this.rainfall.points.visible = wet;
     this.snowfall = buildSnowfall();
     this.snowfall.points.visible = this.weather.id === 'snow';
+    this.leaffall = buildLeaffall();
+    this.leaffall.points.visible = this.weather.id === 'leaf';
     this.root.add(this.rainfall.points);
     this.root.add(this.snowfall.points);
+    this.root.add(this.leaffall.points);
 
     this.ui = buildHUD(STATIONS, DEPARTURES);
     this.ui.startButton.addEventListener('click', () => this.begin());
@@ -1953,6 +1960,9 @@ export class DriveScene extends Scene {
     }
     if (this.snowfall.points.visible) {
       this.snowfall.update(dt, this.game.camera, this.speed, near);
+    }
+    if (this.leaffall.points.visible) {
+      this.leaffall.update(dt, this.game.camera, this.speed, near);
     }
   }
 

@@ -1,10 +1,10 @@
-// What falls past the train: rain, and the snow of a cold day.
+// What falls past the train: rain, snow, and the leaves of an autumn day.
 //
 // Three has no particle system, so each is one Points cloud the game moves
-// itself: the drops live in a box just beyond the glass, and what they do
-// there is the difference between rain and snow — rain falls fast and
-// streams past the faster the train runs, snow drifts down slowly and swings
-// as it comes.
+// itself: they live in a box just beyond the glass, and what they do there is
+// the difference between the three — rain falls fast and streams past, snow
+// drifts down slowly and swings, and leaves tumble down and lift again in the
+// slipstream as the train comes through them.
 
 import * as THREE from 'three';
 
@@ -50,8 +50,70 @@ function flakeTexture() {
   return texture;
 }
 
-function buildFall(snow) {
-  const count = snow ? 900 : 1200;
+/// One leaf: an autumn leaf with its stem, tumbling down the windscreen.
+function leafTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 64, 64);
+
+  ctx.fillStyle = '#cf8f36';
+  ctx.beginPath();
+  ctx.ellipse(32, 32, 21, 12, Math.PI / 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(120, 70, 24, 0.9)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(15, 45);
+  ctx.lineTo(47, 17);
+  ctx.stroke();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+const FALLS = {
+  rain: {
+    count: 1200,
+    size: 0.85,
+    opacity: 0.5,
+    colour: 0xd7e9f8,
+    fall: [7, 14],
+    stream: 0.95,
+    sway: 0,
+    lift: 0,
+    texture: streakTexture
+  },
+  snow: {
+    count: 900,
+    size: 0.38,
+    opacity: 0.9,
+    colour: 0xffffff,
+    fall: [1.2, 2.8],
+    stream: 0.5,
+    sway: 0.9,
+    lift: 0,
+    texture: flakeTexture
+  },
+  leaf: {
+    count: 520,
+    size: 0.5,
+    opacity: 0.95,
+    colour: 0xe0a659,
+    fall: [2.2, 4.6],
+    stream: 0.4,
+    sway: 2.4,
+    lift: 0.5,
+    texture: leafTexture
+  }
+};
+
+function buildFall(kind) {
+  const config = FALLS[kind] || FALLS.rain;
+  const count = config.count;
   const positions = new Float32Array(count * 3);
   const local = new Float32Array(count * 3);
   const fall = new Float32Array(count);
@@ -60,7 +122,8 @@ function buildFall(snow) {
     local[i * 3] = (Math.random() - 0.5) * HALF_WIDTH * 2;
     local[i * 3 + 1] = Math.random() * HEIGHT - 6;
     local[i * 3 + 2] = Math.random() * DEPTH;
-    fall[i] = snow ? 1.2 + Math.random() * 1.6 : 7 + Math.random() * 7;
+    fall[i] =
+      config.fall[0] + Math.random() * (config.fall[1] - config.fall[0]);
   }
 
   const geometry = new THREE.BufferGeometry();
@@ -70,12 +133,12 @@ function buildFall(snow) {
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 4000);
 
   const material = new THREE.PointsMaterial({
-    map: snow ? flakeTexture() : streakTexture(),
-    size: snow ? 0.38 : 0.85,
+    map: config.texture(),
+    size: config.size,
     sizeAttenuation: true,
     transparent: true,
-    opacity: snow ? 0.9 : 0.5,
-    color: snow ? 0xffffff : 0xd7e9f8,
+    opacity: config.opacity,
+    color: config.colour,
     depthWrite: false
   });
 
@@ -89,15 +152,15 @@ function buildFall(snow) {
     /// `near` is how far in front of the camera the fall begins, so none of
     /// it is ever drawn inside the cab.
     update(dt, camera, speed, near) {
-      const stream = Math.min(speed, 55) * (snow ? 0.5 : 0.95);
+      const stream = Math.min(speed, 55) * config.stream;
 
       for (let i = 0; i < count; i++) {
-        const y = (local[i * 3 + 1] -= fall[i] * dt);
-        if (y < -6) local[i * 3 + 1] = y + HEIGHT + 6;
+        local[i * 3 + 1] -= fall[i] * dt;
 
-        // Snow swings as it comes down, where rain falls straight.
-        if (snow) {
-          local[i * 3] += Math.sin(local[i * 3 + 1] * 0.7 + i) * dt * 0.9;
+        // Snow and leaves swing as they come down; rain falls straight.
+        if (config.sway > 0) {
+          local[i * 3] +=
+            Math.sin(local[i * 3 + 1] * 0.7 + i) * dt * config.sway;
           if (local[i * 3] > HALF_WIDTH) local[i * 3] -= HALF_WIDTH * 2;
           if (local[i * 3] < -HALF_WIDTH) local[i * 3] += HALF_WIDTH * 2;
         }
@@ -109,6 +172,13 @@ function buildFall(snow) {
           local[i * 3] = (Math.random() - 0.5) * HALF_WIDTH * 2;
         }
 
+        // Leaves lift and swirl in the slipstream as the train comes through.
+        if (config.lift > 0 && speed > 4 && depth > DEPTH * 0.6) {
+          local[i * 3 + 1] = Math.min(12, local[i * 3 + 1] + speed * config.lift * dt);
+        }
+
+        if (local[i * 3 + 1] < -6) local[i * 3 + 1] += HEIGHT + 6;
+
         positions[i * 3] = camera.x + local[i * 3];
         positions[i * 3 + 1] = camera.y + local[i * 3 + 1];
         positions[i * 3 + 2] = camera.z - near - (DEPTH - depth);
@@ -119,6 +189,7 @@ function buildFall(snow) {
   };
 }
 
-export const buildRainfall = () => buildFall(false);
-export const buildSnowfall = () => buildFall(true);
+export const buildRainfall = () => buildFall('rain');
+export const buildSnowfall = () => buildFall('snow');
+export const buildLeaffall = () => buildFall('leaf');
 

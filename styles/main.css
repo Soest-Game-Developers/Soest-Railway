@@ -76,7 +76,7 @@ html, body {
 
 
 /* ------------------------------------------------------------------------
-   Soest Railway — the interface.
+   Soest Openbaar Vervoer — the interface.
    The cab's own controls are 3D objects in the scene, so this layer has to
    stay transparent to touch apart from the cards; anything that swallowed a
    tap would put a dead patch over the train.

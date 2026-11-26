@@ -39,7 +39,7 @@ export class BootScene extends Scene {
 
     const title = document.createElement('h1');
     title.className = 'sr-boot-title';
-    title.textContent = 'Soest Railway';
+    title.textContent = 'Soest Openbaar Vervoer';
     card.appendChild(title);
 
     // The picture of the line: the polder, the line curving away through it,

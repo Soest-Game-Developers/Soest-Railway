@@ -230,7 +230,7 @@ export function buildHUD(stations, lines) {
   // of. One of the departures is chosen and one button takes the train.
   // The line to work, a card of its own before the departures are picked.
   const lineCard = card('sr-card-line');
-  make('div', 'sr-picker-kicker', lineCard, 'Soest Railway · the lines');
+  make('div', 'sr-picker-kicker', lineCard, 'Soest Openbaar Vervoer · the lines');
   make('h1', 'sr-card-heading', lineCard, 'The line');
   const lineList = make('div', 'sr-lines', lineCard);
   const lineRows = [
@@ -279,7 +279,7 @@ export function buildHUD(stations, lines) {
 
   const titleCard = card('sr-card-title');
   make('div', 'sr-picker-kicker', titleCard, 'Utrecht Centraal · departures');
-  make('h1', 'sr-card-heading', titleCard, 'Soest Railway');
+  make('h1', 'sr-card-heading', titleCard, 'Soest Openbaar Vervoer');
 
   const departureList = make('div', 'sr-departures', titleCard);
   // A departure is the hour and the time of day. The weather is not listed:
@@ -418,7 +418,7 @@ export function buildHUD(stations, lines) {
   // The driver's record, a card of its own beside the log: the name at the
   // top, the line on the front, and the three figures under it.
   const recordCard = card('sr-card-record');
-  make('div', 'sr-picker-kicker', recordCard, 'Soest Railway · Utrecht – Baarn');
+  make('div', 'sr-picker-kicker', recordCard, 'Soest Openbaar Vervoer · Utrecht – Baarn');
   make('h2', 'sr-card-heading', recordCard, 'Driver');
   const record = make('div', 'sr-record', recordCard);
   const recordRuns = make('div', 'sr-record-line', record, '');

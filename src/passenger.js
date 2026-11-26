@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { PLATFORM_TOP } from './world.js';
+import { routePoint } from './route.js';
 
 /// How many of the crowd are drawn on the busiest platform. The count in the
 /// HUD is the real one; this only limits what geometry is on the platform.
@@ -36,20 +37,26 @@ function partSpecs() {
 
 export function buildPassengers(stations) {
   const group = new THREE.Group();
-  group.position.y = PLATFORM_TOP;
 
   const people = [];
   stations.forEach((station, stationIndex) => {
     const count = Math.min(station.waiting || 0, MAX_PER_PLATFORM);
     for (let i = 0; i < count; i++) {
       const spread = count > 1 ? i / (count - 1) : 0.5;
+      // They stand along the platform, which follows the line it serves.
+      const back = -16 + spread * 32 + (Math.random() - 0.5) * 3;
+      const point = routePoint(station.at - back, -2.55 - Math.random() * 1.6);
       people.push({
         station: stationIndex,
         order: i,
-        x: -2.55 - Math.random() * 1.6,
-        z: -station.at + (-16 + spread * 32 + (Math.random() - 0.5) * 3),
+        x: point.x,
+        y: point.y + PLATFORM_TOP,
+        z: point.z,
         // Most of them turn to the track; the rest face along the platform.
-        yaw: (Math.random() < 0.7 ? Math.PI / 2 : -Math.PI / 2) + (Math.random() - 0.5) * 0.5,
+        yaw:
+          -point.theta +
+          (Math.random() < 0.7 ? Math.PI / 2 : -Math.PI / 2) +
+          (Math.random() - 0.5) * 0.5,
         coat: pick(COATS),
         trousers: pick(TROUSERS),
         skin: pick(SKIN),
@@ -86,7 +93,7 @@ export function buildPassengers(stations) {
   const dummy = new THREE.Object3D();
   const write = (person, index, visible) => {
     for (const part of parts) {
-      dummy.position.set(person.x, part.y, person.z);
+      dummy.position.set(person.x, person.y + part.y, person.z);
       dummy.rotation.set(0, person.yaw, 0);
       dummy.scale.setScalar(visible ? 1 : 0.0001);
       dummy.updateMatrix();

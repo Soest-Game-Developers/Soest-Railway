@@ -5,6 +5,7 @@
 // from z = 0 towards -z, so a feature at route metre D sits at z = -D.
 
 import * as THREE from 'three';
+import { ROUTE_LENGTH, routeAt, routePoint } from './route.js';
 
 /// The service runs the Utrecht – Baarn line by way of Den Dolder, which is
 /// where Soest and its neighbours sit. Each station carries its own accent
@@ -354,7 +355,11 @@ function buildSky() {
 /// station's own.
 function buildStation(parent, station, shared) {
   const group = new THREE.Group();
-  group.position.set(0, 0, -station.at);
+  // Every station stands at its own route metre, turned to the line it
+  // serves, so the platform follows the curve it is laid on.
+  const point = routePoint(station.at);
+  group.position.set(point.x, point.y, point.z);
+  group.rotation.y = -point.theta;
   parent.add(group);
 
   const materials = stationMaterials(station.palette);
@@ -790,6 +795,11 @@ function buildCafe(group, m) {
 
 function buildUtrecht(parent, shared) {
   const group = new THREE.Group();
+  // The trainshed stands over the head of the line, where the service is
+  // taken over, and runs back along it behind the driver.
+  const point = routePoint(0);
+  group.position.set(point.x, point.y, point.z);
+  group.rotation.y = -point.theta;
   parent.add(group);
 
   const steel = new THREE.MeshStandardMaterial({
@@ -874,15 +884,10 @@ function buildUtrecht(parent, shared) {
 function buildLineside(parent) {
   const group = new THREE.Group();
   parent.add(group);
-
-  // Clear of the trainshed at the Utrecht end.
-  const near = -80;
-  const far = -(ROUTE_END + 220);
-  const span = near - far;
   const dummy = new THREE.Object3D();
 
   // Hedgerows either side of the formation, in broken runs of their own.
-  const hedgeCount = 110;
+  const hedgeCount = 130;
   const hedges = new THREE.InstancedMesh(
     new THREE.BoxGeometry(2.7, 2.1, 11),
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }),
@@ -891,12 +896,12 @@ function buildLineside(parent) {
   const hedgeColour = new THREE.Color();
   for (let i = 0; i < hedgeCount; i++) {
     const side = i % 2 === 0 ? -1 : 1;
-    dummy.position.set(
-      side < 0 ? -(7.6 + Math.random() * 2.6) : 12.6 + Math.random() * 2.6,
-      1.0,
-      near - Math.random() * span
-    );
-    dummy.rotation.set(0, (Math.random() - 0.5) * 0.5, 0);
+    const lateral = side < 0
+      ? -(16 + Math.random() * 3)
+      : 21 + Math.random() * 3;
+    const point = routePoint(Math.random() * ROUTE_LENGTH, lateral);
+    dummy.position.set(point.x, 1.0, point.z);
+    dummy.rotation.set(0, -point.theta + (Math.random() - 0.5) * 0.5, 0);
     dummy.scale.set(1, 0.8 + Math.random() * 0.5, 1 + Math.random() * 1.8);
     dummy.updateMatrix();
     hedges.setMatrixAt(i, dummy.matrix);
@@ -907,34 +912,36 @@ function buildLineside(parent) {
   if (hedges.instanceColor) hedges.instanceColor.needsUpdate = true;
   group.add(hedges);
 
-  // Post-and-wire fencing down the cess on both sides.
-  const perSide = Math.floor(span / 7);
+  // Post-and-wire fencing down both edges of the formation.
+  const fenceStep = 7;
+  const perSide = Math.floor(ROUTE_LENGTH / fenceStep);
   const posts = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.1, 1.1, 0.1),
     new THREE.MeshStandardMaterial({ color: 0x5a5148, roughness: 1 }),
     perSide * 2
   );
   const wires = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.03, 0.03, 7),
+    new THREE.BoxGeometry(0.03, 0.03, fenceStep + 0.2),
     new THREE.MeshStandardMaterial({ color: 0x3f3a34, roughness: 0.9 }),
     perSide * 4
   );
 
   let postIndex = 0;
   let wireIndex = 0;
-  for (let side = 0; side < 2; side++) {
-    const x = side === 0 ? -6.6 : 11.8;
+  for (const lateral of [-11.5, 14.5]) {
     for (let i = 0; i < perSide; i++) {
-      const z = near - i * 7;
+      const point = routePoint(i * fenceStep, lateral);
 
-      dummy.rotation.set(0, 0, 0);
+      dummy.rotation.set(0, -point.theta, 0);
       dummy.scale.set(1, 1, 1);
-      dummy.position.set(x, 0.55, z);
+      dummy.position.set(point.x, point.y + 0.55, point.z);
       dummy.updateMatrix();
       posts.setMatrixAt(postIndex++, dummy.matrix);
 
-      for (const y of [0.55, 0.95]) {
-        dummy.position.set(x, y, z - 3.5);
+      for (const height of [0.55, 0.95]) {
+        const span = routePoint(i * fenceStep + fenceStep / 2, lateral);
+        dummy.position.set(span.x, span.y + height, span.z);
+        dummy.rotation.set(0, -span.theta, 0);
         dummy.updateMatrix();
         wires.setMatrixAt(wireIndex++, dummy.matrix);
       }
@@ -945,7 +952,8 @@ function buildLineside(parent) {
   group.add(posts, wires);
 
   // Telegraph poles on the far side of the line.
-  const poleCount = Math.floor(span / 45);
+  const poleStep = 45;
+  const poleCount = Math.floor(ROUTE_LENGTH / poleStep);
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x56483a, roughness: 1 });
   const poles = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.12, 0.16, 6.4, 6),
@@ -958,12 +966,12 @@ function buildLineside(parent) {
     poleCount
   );
   for (let i = 0; i < poleCount; i++) {
-    const z = near - i * 45;
-    dummy.rotation.set(0, 0, 0);
-    dummy.position.set(13.6, 3.2, z);
+    const point = routePoint(i * poleStep, 17.5);
+    dummy.rotation.set(0, -point.theta, 0);
+    dummy.position.set(point.x, point.y + 3.2, point.z);
     dummy.updateMatrix();
     poles.setMatrixAt(i, dummy.matrix);
-    dummy.position.set(13.6, 5.9, z);
+    dummy.position.set(point.x, point.y + 5.9, point.z);
     dummy.updateMatrix();
     arms.setMatrixAt(i, dummy.matrix);
   }
@@ -976,14 +984,28 @@ function buildLineside(parent) {
   const farmRoofMat = new THREE.MeshStandardMaterial({ color: 0x4a4a4a, roughness: 0.9 });
   for (let i = 0; i < 9; i++) {
     const side = i % 2 === 0 ? -1 : 1;
-    const x = side < 0 ? -(32 + Math.random() * 70) : 36 + Math.random() * 70;
-    const z = near - (i / 9) * span - Math.random() * 120;
+    const lateral = side < 0
+      ? -(40 + Math.random() * 70)
+      : 44 + Math.random() * 70;
+    const point = routePoint(
+      (i / 9) * ROUTE_LENGTH + Math.random() * 120,
+      lateral
+    );
     const width = 6 + Math.random() * 6;
     const depth = 8 + Math.random() * 8;
     const height = 3 + Math.random() * 2.5;
-    place(group, width, height, depth, x, height / 2, z, farmMat).castShadow = true;
-    place(group, width + 0.8, 0.42, depth + 0.8, x, height + 0.21, z, farmRoofMat)
+    place(group, width, height, depth, point.x, height / 2, point.z, farmMat)
       .castShadow = true;
+    place(
+      group,
+      width + 0.8,
+      0.42,
+      depth + 0.8,
+      point.x,
+      height + 0.21,
+      point.z,
+      farmRoofMat
+    ).castShadow = true;
   }
 
   return group;
@@ -991,7 +1013,9 @@ function buildLineside(parent) {
 
 function buildFootbridge(parent, atZ, enclosed = false) {
   const group = new THREE.Group();
-  group.position.set(3.0, 0, atZ);
+  const point = routePoint(atZ, 3.0);
+  group.position.set(point.x, point.y, point.z);
+  group.rotation.y = -point.theta;
   parent.add(group);
 
   const steel = new THREE.MeshStandardMaterial({
@@ -1050,7 +1074,9 @@ function buildFootbridge(parent, atZ, enclosed = false) {
 
 function buildSignal(parent, at, shared) {
   const group = new THREE.Group();
-  group.position.set(-2.9, 0, -at);
+  const point = routePoint(at, -2.9);
+  group.position.set(point.x, point.y, point.z);
+  group.rotation.y = -point.theta;
   parent.add(group);
 
   const post = new THREE.Mesh(
@@ -1106,7 +1132,9 @@ function buildSignal(parent, at, shared) {
 function buildDistant(parent, signalAt, shared) {
   const at = signalAt - DISTANT_OFFSET;
   const group = new THREE.Group();
-  group.position.set(-3.15, 0, -at);
+  const point = routePoint(at, -3.15);
+  group.position.set(point.x, point.y, point.z);
+  group.rotation.y = -point.theta;
   parent.add(group);
 
   const post = new THREE.Mesh(
@@ -1160,9 +1188,6 @@ function buildDistant(parent, signalAt, shared) {
 // ---------------------------------------------------------------------------
 
 function buildSpeedRestriction(parent, restriction, shared) {
-  const group = new THREE.Group();
-  parent.add(group);
-
   const boardX = -3.55;
   const boardGeo = new THREE.PlaneGeometry(1.32, 1.32);
   const boardMat = new THREE.MeshBasicMaterial({
@@ -1174,30 +1199,260 @@ function buildSpeedRestriction(parent, restriction, shared) {
   // The board where the restriction begins, then a repeater a little way into
   // the section, so the limit is still legible once the first is behind you.
   for (const [at, scale] of [[restriction.from - 12, 1], [restriction.from + 55, 0.72]]) {
+    const group = new THREE.Group();
+    const point = routePoint(at, boardX);
+    group.position.set(point.x, point.y, point.z);
+    group.rotation.y = -point.theta;
+    parent.add(group);
+
     const post = new THREE.Mesh(postGeo, shared.postMat);
-    post.position.set(boardX, 1.15, -at);
+    post.position.y = 1.15;
     group.add(post);
+    post.castShadow = true;
 
     const board = new THREE.Mesh(boardGeo, boardMat);
-    board.position.set(boardX, 2.5, -at);
+    board.position.y = 2.5;
     board.scale.setScalar(scale);
     group.add(board);
   }
 
-  // The section itself, marked by a yellow edge along the cess.
-  const length = restriction.to - restriction.from;
-  const strip = new THREE.Mesh(
-    new THREE.BoxGeometry(0.18, 0.04, length),
-    new THREE.MeshStandardMaterial({ color: 0xf5c518, roughness: 0.7 })
+  // The section itself, marked by a yellow edge along the cess in short
+  // lengths, so it follows the curve the section is on.
+  const section = restriction.to - restriction.from;
+  const stripStep = 6;
+  const stripCount = Math.max(1, Math.ceil(section / stripStep));
+  const strip = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.18, 0.04, stripStep + 0.3),
+    new THREE.MeshStandardMaterial({ color: 0xf5c518, roughness: 0.7 }),
+    stripCount
   );
-  strip.position.set(-2.1, 0.02, -(restriction.from + restriction.to) / 2);
-  group.add(strip);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < stripCount; i++) {
+    const point = routePoint(
+      restriction.from + i * stripStep + stripStep / 2,
+      -2.1
+    );
+    dummy.position.set(point.x, point.y + 0.02, point.z);
+    dummy.rotation.set(0, -point.theta, 0);
+    dummy.updateMatrix();
+    strip.setMatrixAt(i, dummy.matrix);
+  }
+  strip.instanceMatrix.needsUpdate = true;
+  parent.add(strip);
 
   return {
     from: restriction.from,
     to: restriction.to,
     limit: restriction.limit
   };
+}
+
+// ---------------------------------------------------------------------------
+// permanent way: the earthwork, ballast, sleepers and rails
+// ---------------------------------------------------------------------------
+
+function buildPermanentWay(parent) {
+  const group = new THREE.Group();
+  parent.add(group);
+  const dummy = new THREE.Object3D();
+
+  const ballastTexture = speckle({
+    base: '#7a736a',
+    spots: ['#8b8378', '#665f57', '#9a9287', '#57514a'],
+    density: 1800,
+    repeatX: 3,
+    repeatY: 6
+  });
+
+  // The earthwork the line is carried on, which is what makes the climb read
+  // as an embankment rather than a track floating in the air.
+  const step = 6;
+  const count = Math.ceil((ROUTE_LENGTH + 60) / step);
+  const earth = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(26, 1, step + 0.6),
+    new THREE.MeshStandardMaterial({ color: 0x5f7f42, roughness: 1 }),
+    count
+  );
+  const ballast = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(15, 0.5, step + 0.5),
+    new THREE.MeshStandardMaterial({ map: ballastTexture, roughness: 1 }),
+    count
+  );
+  const rails = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.075, 0.17, step + 0.3),
+    new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.32, metalness: 0.8 }),
+    count * TRACK_X.length * 2
+  );
+
+  let railIndex = 0;
+  for (let i = 0; i < count; i++) {
+    const distance = i * step + step / 2;
+    const point = routePoint(distance);
+    const yaw = -point.theta;
+
+    // The embankment fills from the ground up to just under the ballast.
+    const top = point.y - 0.5;
+    const bottom = -0.06;
+    const height = Math.max(0.12, top - bottom);
+    dummy.position.set(point.x, bottom + height / 2, point.z);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(1, height, 1);
+    dummy.updateMatrix();
+    earth.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(point.x, point.y - 0.28, point.z);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    ballast.setMatrixAt(i, dummy.matrix);
+
+    for (const trackX of TRACK_X) {
+      for (const side of [-1, 1]) {
+        const spot = routePoint(distance, trackX + side * GAUGE_HALF);
+        dummy.position.set(spot.x, spot.y + 0.225, spot.z);
+        dummy.rotation.set(0, -spot.theta, 0);
+        dummy.updateMatrix();
+        rails.setMatrixAt(railIndex++, dummy.matrix);
+      }
+    }
+  }
+
+  // Sleepers, laid every eight-tenths of a metre under the three roads.
+  const sleeperStep = 0.8;
+  const sleeperCount = Math.floor(ROUTE_LENGTH / sleeperStep);
+  const sleepers = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(2.55, 0.15, 0.26),
+    new THREE.MeshStandardMaterial({ color: 0x594c40, roughness: 1 }),
+    sleeperCount * TRACK_X.length
+  );
+
+  let sleeperIndex = 0;
+  for (let i = 0; i < sleeperCount; i++) {
+    const point = routeAt(i * sleeperStep);
+    const cos = Math.cos(point.theta);
+    const sin = Math.sin(point.theta);
+
+    for (const trackX of TRACK_X) {
+      dummy.position.set(
+        point.x + cos * trackX,
+        point.y + 0.075,
+        point.z + sin * trackX
+      );
+      dummy.rotation.set(0, -point.theta, 0);
+      dummy.updateMatrix();
+      sleepers.setMatrixAt(sleeperIndex++, dummy.matrix);
+    }
+  }
+
+  earth.instanceMatrix.needsUpdate = true;
+  ballast.instanceMatrix.needsUpdate = true;
+  rails.instanceMatrix.needsUpdate = true;
+  sleepers.instanceMatrix.needsUpdate = true;
+  group.add(earth, ballast, rails, sleepers);
+}
+
+// ---------------------------------------------------------------------------
+// overhead line equipment: masts, beams and the wires
+// ---------------------------------------------------------------------------
+
+function buildCatenary(parent) {
+  const group = new THREE.Group();
+  parent.add(group);
+  const dummy = new THREE.Object3D();
+
+  const steel = new THREE.MeshStandardMaterial({
+    color: 0x9aa6b4,
+    roughness: 0.55,
+    metalness: 0.5
+  });
+  const wireMaterial = new THREE.MeshStandardMaterial({
+    color: 0x4a525c,
+    roughness: 0.5,
+    metalness: 0.6
+  });
+
+  const spanStep = 48;
+  const spanCount = Math.floor(ROUTE_LENGTH / spanStep) + 1;
+  const posts = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.34, 6.6, 0.34),
+    steel,
+    spanCount * 2
+  );
+  const beams = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(17.8, 0.3, 0.3),
+    steel,
+    spanCount
+  );
+  const drops = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.05, 1.3, 0.05),
+    steel,
+    spanCount * TRACK_X.length
+  );
+
+  let postIndex = 0;
+  let dropIndex = 0;
+  for (let i = 0; i < spanCount; i++) {
+    const distance = i * spanStep;
+    const point = routeAt(distance);
+    const yaw = -point.theta;
+    const cos = Math.cos(point.theta);
+    const sin = Math.sin(point.theta);
+
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(1, 1, 1);
+
+    for (const lateral of [-5.6, 12.2]) {
+      dummy.position.set(
+        point.x + cos * lateral,
+        point.y + 3.3,
+        point.z + sin * lateral
+      );
+      dummy.updateMatrix();
+      posts.setMatrixAt(postIndex++, dummy.matrix);
+    }
+
+    const middle = routePoint(distance, 3.3);
+    dummy.position.set(middle.x, point.y + 6.45, middle.z);
+    dummy.updateMatrix();
+    beams.setMatrixAt(i, dummy.matrix);
+
+    for (const trackX of TRACK_X) {
+      const spot = routePoint(distance, trackX);
+      dummy.position.set(spot.x, point.y + 5.75, spot.z);
+      dummy.updateMatrix();
+      drops.setMatrixAt(dropIndex++, dummy.matrix);
+    }
+  }
+
+  // The wires, run in twelve-metre lengths so they follow the curve and the
+  // climb instead of rising off the rails.
+  const wireStep = 12;
+  const wireCount = Math.ceil(ROUTE_LENGTH / wireStep);
+  const wires = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.035, 0.035, wireStep + 0.2),
+    wireMaterial,
+    wireCount * TRACK_X.length * 2
+  );
+
+  let wireIndex = 0;
+  for (let i = 0; i < wireCount; i++) {
+    const distance = i * wireStep + wireStep / 2;
+    for (const trackX of TRACK_X) {
+      for (const height of [5.05, 6.05]) {
+        const spot = routePoint(distance, trackX);
+        dummy.position.set(spot.x, spot.y + height, spot.z);
+        dummy.rotation.set(0, -spot.theta, 0);
+        dummy.updateMatrix();
+        wires.setMatrixAt(wireIndex++, dummy.matrix);
+      }
+    }
+  }
+
+  posts.instanceMatrix.needsUpdate = true;
+  beams.instanceMatrix.needsUpdate = true;
+  drops.instanceMatrix.needsUpdate = true;
+  wires.instanceMatrix.needsUpdate = true;
+  group.add(posts, beams, drops, wires);
 }
 
 // ---------------------------------------------------------------------------
@@ -1211,8 +1466,7 @@ export function buildWorld(root) {
   const sky = buildSky();
   root.add(sky);
 
-  const length = TRACK_NEAR + TRACK_FAR;
-  const midZ = (TRACK_NEAR - TRACK_FAR) / 2;
+  const middle = routeAt(ROUTE_LENGTH / 2);
 
   // --- ground -------------------------------------------------------------
   const grassTexture = speckle({
@@ -1227,136 +1481,16 @@ export function buildWorld(root) {
     new THREE.MeshStandardMaterial({ map: grassTexture, roughness: 1 })
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.set(0, -0.06, midZ);
+  ground.position.set(middle.x, -0.06, middle.z);
   world.add(ground);
   ground.receiveShadow = true;
 
-  // --- ballast ------------------------------------------------------------
-  const ballastTexture = speckle({
-    base: '#7a736a',
-    spots: ['#8b8378', '#665f57', '#9a9287', '#57514a'],
-    density: 1800,
-    repeatX: 5,
-    repeatY: 620
-  });
-  const ballast = new THREE.Mesh(
-    new THREE.PlaneGeometry(15, length),
-    new THREE.MeshStandardMaterial({ map: ballastTexture, roughness: 1 })
-  );
-  ballast.rotation.x = -Math.PI / 2;
-  ballast.position.set(3.3, 0, midZ);
-  world.add(ballast);
-  ballast.receiveShadow = true;
-
-  // --- rails --------------------------------------------------------------
-  const railMaterial = new THREE.MeshStandardMaterial({
-    color: 0x9aa3ad,
-    roughness: 0.32,
-    metalness: 0.8
-  });
-  const railGeometry = new THREE.BoxGeometry(0.075, 0.17, length);
-  for (const trackX of TRACK_X) {
-    for (const side of [-1, 1]) {
-      const rail = new THREE.Mesh(railGeometry, railMaterial);
-      rail.position.set(trackX + side * GAUGE_HALF, 0.225, midZ);
-      world.add(rail);
-    }
-  }
-
-  // --- sleepers -----------------------------------------------------------
-  const step = 0.7;
-  const sleeperCount = Math.floor(length / step);
-  const sleeperMesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(2.55, 0.15, 0.26),
-    new THREE.MeshStandardMaterial({ color: 0x594c40, roughness: 1 }),
-    sleeperCount * TRACK_X.length
-  );
-  const dummy = new THREE.Object3D();
-  let sleeperIndex = 0;
-  for (let i = 0; i < sleeperCount; i++) {
-    const z = TRACK_NEAR - i * step;
-    for (const trackX of TRACK_X) {
-      dummy.position.set(trackX, 0.075, z);
-      dummy.updateMatrix();
-      sleeperMesh.setMatrixAt(sleeperIndex++, dummy.matrix);
-    }
-  }
-  sleeperMesh.instanceMatrix.needsUpdate = true;
-  world.add(sleeperMesh);
-
-  // --- overhead line equipment -------------------------------------------
-  const steelMaterial = new THREE.MeshStandardMaterial({
-    color: 0x9aa6b4,
-    roughness: 0.55,
-    metalness: 0.5
-  });
-  const spanStep = 48;
-  const spanCount = Math.floor(length / spanStep) + 1;
-  const postMesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.34, 6.6, 0.34),
-    steelMaterial,
-    spanCount * 2
-  );
-  const beamMesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(17.8, 0.3, 0.3),
-    steelMaterial,
-    spanCount
-  );
-  const dropMesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.05, 1.3, 0.05),
-    steelMaterial,
-    spanCount * TRACK_X.length
-  );
-
-  const leftPost = -5.6;
-  const rightPost = 12.2;
-  let postIndex = 0;
-  let dropIndex = 0;
-  for (let i = 0; i < spanCount; i++) {
-    const z = TRACK_NEAR - i * spanStep;
-
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-
-    dummy.position.set(leftPost, 3.3, z);
-    dummy.updateMatrix();
-    postMesh.setMatrixAt(postIndex++, dummy.matrix);
-
-    dummy.position.set(rightPost, 3.3, z);
-    dummy.updateMatrix();
-    postMesh.setMatrixAt(postIndex++, dummy.matrix);
-
-    dummy.position.set((leftPost + rightPost) / 2, 6.45, z);
-    dummy.updateMatrix();
-    beamMesh.setMatrixAt(i, dummy.matrix);
-
-    for (const trackX of TRACK_X) {
-      dummy.position.set(trackX, 5.75, z);
-      dummy.updateMatrix();
-      dropMesh.setMatrixAt(dropIndex++, dummy.matrix);
-    }
-  }
-  postMesh.instanceMatrix.needsUpdate = true;
-  beamMesh.instanceMatrix.needsUpdate = true;
-  dropMesh.instanceMatrix.needsUpdate = true;
-  world.add(postMesh, beamMesh, dropMesh);
-
-  // Contact and catenary wires, running the length of the line.
-  const wireMaterial = new THREE.MeshStandardMaterial({
-    color: 0x4a525c,
-    roughness: 0.5,
-    metalness: 0.6
-  });
-  const wireGeometry = new THREE.BoxGeometry(0.035, 0.035, length);
-  for (const trackX of TRACK_X) {
-    for (const y of [5.05, 6.05]) {
-      const wire = new THREE.Mesh(wireGeometry, wireMaterial);
-      wire.position.set(trackX, y, midZ);
-      world.add(wire);
-    }
-  }
+  // --- permanent way and overhead line, laid along the curve --------------
+  buildPermanentWay(world);
+  buildCatenary(world);
 
   // --- trees --------------------------------------------------------------
+  const dummy = new THREE.Object3D();
   const treeCount = 560;
   const trunks = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.17, 0.26, 3, 6),
@@ -1371,19 +1505,19 @@ export function buildWorld(root) {
   const crownColour = new THREE.Color();
   for (let i = 0; i < treeCount; i++) {
     const leftSide = Math.random() < 0.5;
-    const x = leftSide
-      ? -(11 + Math.random() * 60)
-      : 15 + Math.random() * 60;
-    const z = TRACK_NEAR - Math.random() * length;
+    const lateral = leftSide
+      ? -(15 + Math.random() * 60)
+      : 19 + Math.random() * 60;
+    const point = routePoint(Math.random() * ROUTE_LENGTH, lateral);
     const radius = 1.7 + Math.random() * 1.5;
 
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(1, 1, 1);
-    dummy.position.set(x, 1.5, z);
+    dummy.position.set(point.x, 1.5, point.z);
     dummy.updateMatrix();
     trunks.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(x, 3 + radius * 0.6, z);
+    dummy.position.set(point.x, 3 + radius * 0.6, point.z);
     dummy.scale.set(radius, radius * 0.92, radius);
     dummy.updateMatrix();
     crowns.setMatrixAt(i, dummy.matrix);
@@ -1405,11 +1539,13 @@ export function buildWorld(root) {
   );
   for (let i = 0; i < hillCount; i++) {
     const leftSide = i % 2 === 0;
-    const x = leftSide ? -(160 + Math.random() * 220) : 190 + Math.random() * 220;
-    const z = TRACK_NEAR - (i / hillCount) * length - Math.random() * 90;
+    const lateral = leftSide
+      ? -(170 + Math.random() * 220)
+      : 200 + Math.random() * 220;
+    const point = routePoint((i / hillCount) * ROUTE_LENGTH + Math.random() * 90, lateral);
     const radius = 120 + Math.random() * 90;
     dummy.rotation.set(0, 0, 0);
-    dummy.position.set(x, -34, z);
+    dummy.position.set(point.x, -34, point.z);
     dummy.scale.set(radius, 42 + Math.random() * 34, radius);
     dummy.updateMatrix();
     hills.setMatrixAt(i, dummy.matrix);
@@ -1472,7 +1608,9 @@ export function buildWorld(root) {
 
   // --- buffer stop at the end of the line ---------------------------------
   const bufferGroup = new THREE.Group();
-  bufferGroup.position.set(0, 0, -BUFFER_STOP_AT);
+  const bufferPoint = routePoint(BUFFER_STOP_AT);
+  bufferGroup.position.set(bufferPoint.x, bufferPoint.y, bufferPoint.z);
+  bufferGroup.rotation.y = -bufferPoint.theta;
   world.add(bufferGroup);
   const bufferBody = new THREE.Mesh(
     new THREE.BoxGeometry(2.6, 1.2, 1.4),

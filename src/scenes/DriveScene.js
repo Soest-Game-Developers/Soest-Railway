@@ -20,6 +20,7 @@ import { buildTrain } from '../train.js';
 import { buildPassengers } from '../passenger.js';
 import { buildRainfall } from '../rainfall.js';
 import { recordRun } from '../scores.js';
+import { routePoint, routeCurvature } from '../route.js';
 import { buildHUD } from '../ui.js';
 import {
   unlockAudio,
@@ -176,6 +177,7 @@ export class DriveScene extends Scene {
     this.emergency = false;
     this.board = null;
     this.boardOpen = false;
+    this.lean = 0;
 
     // The time of day, which sets the sky, the colour and strength of the
     // light and how hard the headlights have to work.
@@ -1236,9 +1238,25 @@ export class DriveScene extends Scene {
 
   positionCamera(dt) {
     const camera = this.game.camera;
-    const trainZ = -this.distance;
 
-    this.train.group.position.z = trainZ;
+    // Where the train is on the line, and which way the line runs there.
+    const here = routePoint(this.distance);
+    const forwardX = Math.sin(here.theta);
+    const forwardZ = -Math.cos(here.theta);
+    const rightX = Math.cos(here.theta);
+    const rightZ = Math.sin(here.theta);
+
+    // The unit leans into the curve: cant is the speed squared over the
+    // radius, kept to a few degrees either way.
+    const cant = clamp(
+      (this.speed * this.speed * routeCurvature(this.distance)) / 9.81,
+      -0.075,
+      0.075
+    );
+    this.lean += (cant - this.lean) * Math.min(1, dt * 3);
+
+    this.train.group.position.set(here.x, here.y, here.z);
+    this.train.group.rotation.set(0, -here.theta, -this.lean);
     this.train.sync(dt, {
       speed: this.speed,
       headlights: this.headlights,
@@ -1247,19 +1265,32 @@ export class DriveScene extends Scene {
 
     // The sun and the headlight beam ride with the train, so the shadows and
     // the lit stretch of line stay where the driving is.
+    const ahead = routePoint(this.distance + 20);
     const offset = this.timeOfDay.sunOffset;
-    this.sunTarget.position.set(0, 0, trainZ - 20);
-    this.sun.position.set(offset[0], offset[1], trainZ - 20 + offset[2]);
+    this.sunTarget.position.set(ahead.x, ahead.y, ahead.z);
+    this.sun.position.set(
+      ahead.x + offset[0],
+      ahead.y + offset[1],
+      ahead.z + offset[2]
+    );
 
-    this.beam.position.set(0, 1.9, trainZ - 2.9);
-    this.beam.target.position.set(0, 0.2, trainZ - 80);
+    this.beam.position.set(
+      here.x + forwardX * 2.9,
+      here.y + 1.9,
+      here.z + forwardZ * 2.9
+    );
+    this.beam.target.position.set(
+      here.x + forwardX * 80,
+      here.y + 0.2,
+      here.z + forwardZ * 80
+    );
     this.beam.intensity = this.headlights ? this.timeOfDay.beam : 0;
 
     if (this.view === 'outside') {
       // Behind and above the train at first, looking along it: the line it is
-      // running and the platform it is standing at, with the cab out of the
-      // way. The driver can drag the camera anywhere round the train from
-      // here, and pull it in close or push it out for a long view.
+      // running away into its next curve, and the platform it is standing at,
+      // with the cab out of the way. The driver can drag the camera anywhere
+      // round the train from here, and pull it in close or push it out.
       this.train.group.visible = true;
       this.cab.group.visible = false;
       this.look = 0;
@@ -1269,14 +1300,19 @@ export class DriveScene extends Scene {
         (this.keys.has('ArrowRight') || this.keys.has('KeyD') ? 1 : 0);
       this.chase.yaw += orbit * dt * 1.3;
 
-      const focus = this.chaseFocus.set(0, 2.4, trainZ + 6);
+      const focus = routePoint(this.distance + 4);
+      this.chaseFocus.set(focus.x, focus.y + 2.4, focus.z);
+
+      // The orbit is measured from the train's own heading, so the camera
+      // stays behind it round every curve.
+      const yaw = this.chase.yaw - here.theta;
       const level = Math.cos(this.chase.pitch);
       camera.position.set(
-        focus.x + Math.sin(this.chase.yaw) * level * this.chase.distance,
-        focus.y + Math.sin(this.chase.pitch) * this.chase.distance,
-        focus.z + Math.cos(this.chase.yaw) * level * this.chase.distance
+        this.chaseFocus.x + Math.sin(yaw) * level * this.chase.distance,
+        this.chaseFocus.y + Math.sin(this.chase.pitch) * this.chase.distance,
+        this.chaseFocus.z + Math.cos(yaw) * level * this.chase.distance
       );
-      camera.lookAt(focus.x, focus.y, focus.z);
+      camera.lookAt(this.chaseFocus);
       this.updateRain(dt, 1.6);
       this.sky.position.copy(camera.position);
       return;
@@ -1285,6 +1321,9 @@ export class DriveScene extends Scene {
     this.train.group.visible = false;
     this.cab.group.visible = true;
 
+    this.cab.group.position.set(here.x, here.y + CAB_FLOOR_Y, here.z);
+    this.cab.group.rotation.set(0, -here.theta, -this.lean);
+
     this.look += (this.lookTarget - this.look) * Math.min(1, dt * 6);
 
     const speedRatio = Math.min(this.speed / 40, 1);
@@ -1292,12 +1331,17 @@ export class DriveScene extends Scene {
     const sway = Math.cos(this.time * 3.1) * 0.006 * speedRatio;
     const shudder = Math.sin(this.time * 47) * 0.0025 * Math.max(0, -this.controller);
 
-    camera.position.set(sway, CAB_FLOOR_Y + EYE_Y + bob + shudder, trainZ + EYE_Z);
-    camera.rotation.y = this.look;
+    // The driver's eye sits a little behind the route point under the cab,
+    // and rolls with the unit as it leans into the curve.
+    camera.position.set(
+      here.x + rightX * sway - forwardX * EYE_Z,
+      here.y + CAB_FLOOR_Y + EYE_Y + bob + shudder,
+      here.z + rightZ * sway - forwardZ * EYE_Z
+    );
+    camera.rotation.y = -here.theta + this.look;
     camera.rotation.x = EYE_PITCH;
-    camera.rotation.z = Math.sin(this.time * 5.3) * 0.0022 * speedRatio;
+    camera.rotation.z = Math.sin(this.time * 5.3) * 0.0022 * speedRatio - this.lean;
 
-    this.cab.group.position.z = trainZ;
     this.updateRain(dt, 3.2);
     this.sky.position.copy(camera.position);
   }

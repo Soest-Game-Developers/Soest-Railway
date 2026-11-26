@@ -30,6 +30,7 @@ import {
   click,
   awsAlert,
   chime,
+  radioCall,
   guardWhistle as guardWhistleSound,
   successTone,
   failTone,
@@ -73,6 +74,12 @@ const OVERSPEED_PENALTY = 45;
 const BOARD_SECONDS = 0.55;
 const LEFT_BEHIND_PENALTY = 10;
 const ALL_ABOARD_BONUS = 90;
+
+// The signaller calls once in every service with what is happening ahead, and
+// the call is answered on the radio. A call left unanswered is a few points off
+// the run, so the box is never left hanging on it.
+const RADIO_ANSWER_SECONDS = 12;
+const RADIO_UNANSWERED_PENALTY = 25;
 
 const HANDLED_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
@@ -367,6 +374,16 @@ export class DriveScene extends Scene {
     this.train = buildTrain(this.unit);
     this.root.add(this.train.group);
 
+    // The signaller's radio: one call in the run, with what is happening
+    // ahead. Which call it is and where it comes are the run's own, and it is
+    // answered on the radio in the cab.
+    this.radioKind = null;
+    this.radioAt = 0;
+    this.radio = null;
+    this.radioClock = 0;
+    this.radioMade = false;
+    this.radioPlatform = null;
+
     // The other trains on the line: two passing the other way down the far
     // road, and one standing beyond the next signal on our own road.
     // The other trains and the day's disruption belong to a service: a free
@@ -375,6 +392,7 @@ export class DriveScene extends Scene {
       this.traffic = buildTraffic();
       this.root.add(this.traffic.group);
       this.setupDisruption();
+      this.setupRadio();
     } else {
       this.traffic = null;
     }
@@ -422,6 +440,7 @@ export class DriveScene extends Scene {
     this.ui.resultBoardButton.addEventListener('click', () => this.openBoard());
     this.ui.boardBackButton.addEventListener('click', () => this.closeBoard());
     this.ui.viewButton.addEventListener('click', () => this.toggleView());
+    this.ui.radioButton.addEventListener('click', () => this.answerRadio());
 
     // The outside view's own controls, since its desk is out of reach: power
     // and brake while held, and every desk button on a tap — all of them but
@@ -663,6 +682,7 @@ export class DriveScene extends Scene {
         case 'KeyC': this.toggleCabLight(); break;
         case 'KeyQ': this.cycleReverser(); break;
         case 'KeyG': this.guardWhistle(); break;
+        case 'KeyR': this.answerRadio(); break;
         case 'KeyX': this.toggleEmergency(); break;
         case 'KeyT': this.toggleView(); break;
         case 'KeyM': this.toggleMute(); break;
@@ -1113,6 +1133,7 @@ export class DriveScene extends Scene {
     if (this.state === 'results') return;
     this.state = 'results';
     this.stopHorn();
+    this.radio = null;
     setRailNoise(0);
 
     this.ui.resultSummary.textContent =
@@ -1359,6 +1380,7 @@ export class DriveScene extends Scene {
       this.stepTrain(dt);
       if (this.traffic) this.updateTraffic(dt);
       this.updateRoute(dt);
+      this.updateRadio(dt);
       this.updateTutorial();
     }
 
@@ -1624,6 +1646,117 @@ export class DriveScene extends Scene {
       // The signaller puts the second signal back to danger once it is off.
       this.putBackSignal = this.signals[1];
       this.disruptionAt = this.signals[1].at;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // the signaller's radio
+  // -------------------------------------------------------------------------
+
+  /// Draws the one call the signaller makes in this run: which call it is and
+  /// where on the line it comes. Every service draws its own, so the box is
+  /// never saying the same thing twice.
+  setupRadio() {
+    this.radioKind = ['platform', 'path', 'signal', 'cross'][
+      Math.floor(Math.random() * 4)
+    ];
+    this.radioAt = 700 + Math.random() * 1500;
+  }
+
+  /// The stop ahead of the train: the platform it is standing at has already
+  /// been made, so the one after it is the one the signaller is talking about.
+  stopAhead() {
+    const index = this.stopPhase === 'stopped' ? this.stationIndex + 1 : this.stationIndex;
+    return index < STATIONS.length ? index : -1;
+  }
+
+  /// The platform a stop is worked from, which the signaller can change.
+  platformOf(index) {
+    const changed = this.radioPlatform;
+    if (changed && changed.index === index) return changed.platform;
+    return STATIONS[index].platform;
+  }
+
+  /// The signaller calls with what is happening ahead: a platform changed, a
+  /// later path, a signal to be held at, or a unit to be crossed over into
+  /// the depot road. The call stands on the HUD until it is answered.
+  ringSignaller() {
+    const ahead = this.stopAhead();
+    const station = ahead >= 0 ? STATIONS[ahead] : null;
+    let kind = this.radioKind;
+    let text = '';
+
+    if (kind === 'platform' && station) {
+      // The platform ahead has been changed: the train is worked from the
+      // other side of the island, which the next-stop card names too.
+      const platform = station.platform === 1 ? 2 : 1;
+      this.radioPlatform = { index: ahead, platform };
+      text = `${station.name} is working from platform ${platform} today`;
+    } else if (kind === 'path' && station) {
+      // A later path: another unit is booked away ahead of the train.
+      const hour = formatClock(this.serviceStart + Math.max(30, station.due - 120));
+      text = `You have a later path at ${station.name} — the ${hour} goes first`;
+    } else if (kind === 'signal') {
+      // The signal ahead: the signaller says the train is to be held at it.
+      const signal = this.signals.find((entry) => !entry.passed);
+      if (signal) {
+        const number = this.signals.indexOf(signal) + 1;
+        text = `You are to be held at signal ${number}`;
+      }
+    }
+
+    if (!text) {
+      // A unit is being crossed over into the depot road at Baarn.
+      kind = 'cross';
+      const hour = formatClock(this.serviceStart + (station ? station.due : 302) + 120);
+      text = `The ${hour} to Baarn is being crossed into the depot road`;
+    }
+
+    this.radio = { kind, text };
+    this.radioClock = 0;
+    radioCall();
+    haptic('tick');
+  }
+
+  /// Answers the signaller: the call is acknowledged on the radio, which is
+  /// what keeps it out of the run's record.
+  answerRadio() {
+    unlockAudio();
+    if (this.state !== 'running') return;
+    if (!this.radio) {
+      click();
+      this.flash('The signaller has not called', 'info');
+      return;
+    }
+
+    this.radio = null;
+    this.radioClock = 0;
+    click();
+    haptic('switchClick');
+    this.flash('Signaller answered', 'good');
+  }
+
+  /// The radio: the call comes once in the run, and a call that is still
+  /// waiting on an answer when the time is up is a few points off the run.
+  updateRadio(dt) {
+    if (!this.radioKind) return;
+
+    if (this.radio) {
+      this.radioClock += dt;
+      if (this.radioClock < RADIO_ANSWER_SECONDS) return;
+      this.radio = null;
+      this.radioClock = 0;
+      this.addPenalty(
+        RADIO_UNANSWERED_PENALTY,
+        'Signaller’s call left unanswered',
+        true
+      );
+      return;
+    }
+
+    if (!this.radioMade && this.distance >= this.radioAt) {
+      this.radioMade = true;
+      this.ringSignaller();
     }
   }
 
@@ -2105,6 +2238,11 @@ export class DriveScene extends Scene {
     ui.nextDisruption.textContent = disruptionNote;
     ui.nextDisruption.classList.toggle('sr-shown', disruptionNote !== '');
 
+    // The signaller's call, named on the radio until it has been answered.
+    const call = this.state === 'running' ? this.radio : null;
+    ui.radio.classList.toggle('sr-shown', !!call);
+    if (call) ui.radioCall.textContent = call.text;
+
     const station = STATIONS[this.stationIndex];
     ui.nextWeather.textContent =
       `${this.unit.name} · ${this.weather.name} · ${this.timeOfDay.name}`;
@@ -2123,7 +2261,7 @@ export class DriveScene extends Scene {
       ui.nextDue.className = 'sr-next-due sr-early';
     } else if (station) {
       ui.nextName.textContent = station.name;
-      ui.nextPlatform.textContent = `Platform ${station.platform}`;
+      ui.nextPlatform.textContent = `Platform ${this.platformOf(this.stationIndex)}`;
       ui.nextDistance.textContent =
         this.stopPhase === 'stopped'
           ? 'At the platform'

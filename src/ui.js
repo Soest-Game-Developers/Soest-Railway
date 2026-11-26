@@ -128,6 +128,16 @@ export function buildHUD(stations, lines) {
   // The waiting crowd, and how many of them are aboard.
   const nextPassengers = make('div', 'sr-next-passengers', next, '');
 
+  // --- the signaller's radio: a call from the box, answered on the radio ---
+  const radio = make('div', 'sr-radio', root);
+  make('div', 'sr-radio-kicker', radio, 'Signaller · radio');
+  const radioCall = make('div', 'sr-radio-call', radio, '');
+  const radioButton = make('button', 'sr-radio-button', radio, '');
+  radioButton.type = 'button';
+  radioButton.setAttribute('aria-label', 'Answer the signaller on the radio');
+  make('span', 'sr-radio-answer', radioButton, 'Answer');
+  make('span', 'sr-radio-key', radioButton, 'R');
+
   // --- centre: transient messages and the persistent warning -------------
   const message = make('div', 'sr-message', root, '');
   const warning = make('div', 'sr-warning', root, '');
@@ -245,7 +255,7 @@ export function buildHUD(stations, lines) {
     'p',
     'sr-card-hint',
     titleCard,
-    'W / S power and brake · A / D look · E doors · G guard’s whistle · T view · X emergency brake'
+    'W / S power and brake · A / D look · E doors · G guard’s whistle · R radio · T view · X emergency brake'
   );
   // The opening screen is the one card that is up before anything happens.
   titleCard.style.display = 'flex';
@@ -312,6 +322,9 @@ export function buildHUD(stations, lines) {
     nextWeather,
     viewButton,
     nextPassengers,
+    radio,
+    radioCall,
+    radioButton,
     message,
     warning,
     tooltip,

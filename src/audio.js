@@ -252,6 +252,14 @@ export function chime() {
   window.setTimeout(() => blip(784, 0.42, { type: 'sine', gain: 0.16 }), 240);
 }
 
+/// The signaller's radio: the squelch of the set opening, then a call tone.
+export function radioCall() {
+  if (!ctx) return;
+  blip(1400, 0.05, { type: 'square', gain: 0.09, sweep: -900 });
+  window.setTimeout(() => blip(1180, 0.09, { type: 'sine', gain: 0.17 }), 90);
+  window.setTimeout(() => blip(880, 0.12, { type: 'sine', gain: 0.17 }), 220);
+}
+
 /// The guard's whistle: two short, bright notes that carry down a platform.
 export function guardWhistle() {
   if (!ctx) return;

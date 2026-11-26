@@ -765,7 +765,7 @@ export class DriveScene extends Scene {
       return;
     }
 
-    if (this.speed > 0.25) {
+    if (Math.abs(this.speed) > 0.25) {
       this.addPenalty(10, 'Doors released on the move', true);
       return;
     }
@@ -951,7 +951,9 @@ export class DriveScene extends Scene {
   }
 
   addPenalty(points, reason, sound) {
-    this.score = Math.max(0, this.score - points);
+    // A bad enough run can put the score under nothing: it is what the
+    // railway thinks of the driving, not a count that stops at zero.
+    this.score -= points;
     this.log.push({ label: reason, points: -points });
     this.flash(`${reason} · −${points}`, 'bad');
     if (sound) failTone();
@@ -1024,7 +1026,7 @@ export class DriveScene extends Scene {
     }
 
     const points = stopPoints + timingPoints;
-    this.score = Math.max(0, this.score + points);
+    this.score += points;
 
     this.arrivalTiming = state.timing;
     this.arrivalKind = state.kind;
@@ -1094,7 +1096,7 @@ export class DriveScene extends Scene {
   stepTrain(dt) {
     const power = Math.max(0, this.controller);
     const brake = Math.max(0, -this.controller);
-    const canPower = this.reverser === 1;
+    const direction = this.reverser;
 
     // The gradient: a climb holds the train back and a falling grade runs it
     // away, so the same controller setting does not hold the same speed twice.
@@ -1107,8 +1109,8 @@ export class DriveScene extends Scene {
     this.slipping =
       wetRail &&
       !this.emergency &&
-      canPower &&
-      this.speed < 1.6 &&
+      direction !== 0 &&
+      Math.abs(this.speed) < 1.6 &&
       this.controller > 0.45;
     const wheelsGrip = this.slipping ? 0.26 : 1;
 
@@ -1132,25 +1134,47 @@ export class DriveScene extends Scene {
       this.unit.brake *
       (this.emergency ? 1.35 : 1) *
       fade;
-    let accel =
-      (canPower && !this.emergency
-        ? power * MAX_POWER_ACCEL * this.unit.power * wheelsGrip
-        : 0) -
-      brake * MAX_BRAKE_ACCEL * grip;
+
+    // The train rolls either way: the reverser says which way power takes it,
+    // and the brake and the rolling resistance always work against whichever
+    // way it is already going.
+    const moving = Math.abs(this.speed) > 0.01;
+    const rolling = this.speed >= 0 ? 1 : -1;
+
+    let accel = 0;
+    if (direction !== 0 && !this.emergency) {
+      accel += direction * power * MAX_POWER_ACCEL * this.unit.power * wheelsGrip;
+    }
+    if (moving) {
+      accel -= rolling * brake * MAX_BRAKE_ACCEL * grip;
+      accel -= rolling * (0.02 + 0.00034 * this.speed * this.speed);
+    }
 
     // A gradient is a real weight on a train, so it is counted for more than
     // the slope alone says.
     accel -= 9.81 * grade * 2.2;
-    accel -= 0.02 + 0.00034 * this.speed * this.speed;
 
-    if (this.speed <= 0.001 && accel <= 0) {
+    // A brake on a train standing still holds it, on a hill as on the level.
+    if (!moving && brake > 0.2) accel = 0;
+
+    const next = this.speed + accel * dt;
+    if (moving && brake > 0.05 && next * rolling <= 0) {
+      // It has been brought to a stand rather than rolling back through it.
+      this.speed = 0;
+    } else if (!moving && Math.abs(accel) < 0.06) {
       this.speed = 0;
     } else {
-      this.speed = Math.max(0, Math.min(MAX_SPEED, this.speed + accel * dt));
-      if (this.speed < 0.01 && accel <= 0) this.speed = 0;
+      this.speed = clamp(next, -MAX_SPEED, MAX_SPEED);
     }
 
     this.distance += this.speed * dt;
+
+    // The terminus stands behind the starting point, so the unit is held at
+    // it rather than running out past the buffer stops.
+    if (this.distance < 0) {
+      this.distance = 0;
+      if (this.speed < 0) this.speed = 0;
+    }
 
     if (this.distance > BUFFER_STOP_AT - 6) {
       this.distance = BUFFER_STOP_AT - 6;
@@ -1164,7 +1188,8 @@ export class DriveScene extends Scene {
     }
 
     setRailNoise(
-      ((this.speed / 50) * 0.22 + (this.speed > 0.2 ? 0.02 : 0)) * this.unit.rail
+      ((Math.abs(this.speed) / 50) * 0.22 + (Math.abs(this.speed) > 0.2 ? 0.02 : 0)) *
+        this.unit.rail
     );
   }
 
@@ -1281,7 +1306,12 @@ export class DriveScene extends Scene {
     if (!station) return;
 
     const remaining = station.at - this.distance;
-    if (this.stopPhase === 'approach' && this.speed < 0.08 && Math.abs(remaining) <= STOP_TOLERANCE) {
+    if (
+      this.stopPhase === 'approach' &&
+      this.speed >= 0 &&
+      this.speed < 0.08 &&
+      Math.abs(remaining) <= STOP_TOLERANCE
+    ) {
       this.arriveAtStation(station, remaining);
     }
   }
@@ -1453,7 +1483,7 @@ export class DriveScene extends Scene {
     const overLimit = running && this.overLimit;
     const limitMph = running ? this.limit : 0;
 
-    ui.speedValue.textContent = String(Math.round(this.speed * 2.23694));
+    ui.speedValue.textContent = String(Math.round(Math.abs(this.speed) * 2.23694));
     ui.speedValue.classList.toggle('sr-speed-over', overLimit);
     ui.scoreValue.textContent = String(Math.round(this.score));
     ui.powerFill.style.width = `${Math.max(0, this.controller) * 100}%`;
@@ -1597,8 +1627,8 @@ export class DriveScene extends Scene {
       if (!warning && this.doorsOpen && this.boarded >= this.waiting && this.stopPhase === 'stopped') {
         warning = 'CLOSE THE DOORS TO DEPART';
       }
-      if (!warning && this.reverser !== 1 && Math.max(0, this.controller) > 0.1) {
-        warning = 'REVERSER IS NOT IN FORWARD';
+      if (!warning && this.reverser === 0 && Math.max(0, this.controller) > 0.1) {
+        warning = 'REVERSER IS OFF';
       }
       // The driving wheels have let go of the rail.
       if (!warning && this.slipping) warning = 'WHEELSLIP';

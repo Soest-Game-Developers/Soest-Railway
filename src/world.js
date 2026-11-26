@@ -2514,6 +2514,275 @@ function buildLeafCover(parent) {
 }
 
 // ---------------------------------------------------------------------------
+// the polder: the country the line is cut through
+// ---------------------------------------------------------------------------
+
+/// The land either side of the line: strips of pasture and maize between the
+/// ditches, farmhouses with their roofs, windmills on the skyline, poplars and
+/// willows along the paths, and the verges green to the ballast shoulder in
+/// every season. It is what the line runs through, not a plain green field.
+function buildPolder(parent) {
+  const dummy = new THREE.Object3D();
+  const tint = new THREE.Color();
+
+  const steps = 26;
+  const step = ROUTE_LENGTH / steps;
+
+  // --- the verges, green to the ballast shoulder --------------------------
+  const vergeCount = 2 * 40;
+  const verges = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1, 0.02, 1),
+    new THREE.MeshStandardMaterial({ color: 0x6d9c4a, roughness: 1 }),
+    vergeCount
+  );
+  let verge = 0;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 40; i++) {
+      const along = (i + 0.5) * (ROUTE_LENGTH / 40);
+      const point = routePoint(along, side * 7.0);
+      dummy.position.set(point.x, 0.015, point.z);
+      dummy.rotation.set(0, -point.theta, 0);
+      dummy.scale.set(3.2, 1, ROUTE_LENGTH / 40 + 2);
+      dummy.updateMatrix();
+      verges.setMatrixAt(verge++, dummy.matrix);
+    }
+  }
+  verges.instanceMatrix.needsUpdate = true;
+  parent.add(verges);
+
+  // --- the cycle tracks along the line ------------------------------------
+  const trackCount = 2 * 40;
+  const tracks = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1, 0.02, 1),
+    new THREE.MeshStandardMaterial({ color: 0x7d7a70, roughness: 1 }),
+    trackCount
+  );
+  let track = 0;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 40; i++) {
+      const along = (i + 0.5) * (ROUTE_LENGTH / 40);
+      const point = routePoint(along, side * 10.4);
+      dummy.position.set(point.x, -0.02, point.z);
+      dummy.rotation.set(0, -point.theta, 0);
+      dummy.scale.set(1.6, 1, ROUTE_LENGTH / 40 + 2);
+      dummy.updateMatrix();
+      tracks.setMatrixAt(track++, dummy.matrix);
+    }
+  }
+  tracks.instanceMatrix.needsUpdate = true;
+  parent.add(tracks);
+
+  // --- the fields: strips of pasture and maize between the ditches ---------
+  const rows = [
+    { lateral: 40, width: 34, depth: step - 20 },
+    { lateral: 100, width: 56, depth: step - 14 },
+    { lateral: 176, width: 78, depth: step - 14 }
+  ];
+  const fieldCount = rows.length * 2 * steps;
+  const fields = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1, 0.04, 1),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }),
+    fieldCount
+  );
+  fields.receiveShadow = true;
+  const FIELDS = [
+    0x7fa353,
+    0x6f9346,
+    0x88ad5e,
+    0xb59a4d,
+    0xc2a75a,
+    0x7a5c3f,
+    0x93a95a,
+    0x9caf62
+  ];
+  let field = 0;
+  for (const side of [-1, 1]) {
+    for (const row of rows) {
+      for (let i = 0; i < steps; i++) {
+        const along = (i + 0.5) * step + (Math.random() - 0.5) * 8;
+        const lateral = side * (row.lateral + (Math.random() - 0.5) * 10);
+        const point = routePoint(along, lateral);
+        dummy.position.set(point.x, 0.01, point.z);
+        dummy.rotation.set(0, -point.theta + (Math.random() - 0.5) * 0.05, 0);
+        dummy.scale.set(row.width, 1, row.depth);
+        dummy.updateMatrix();
+        fields.setMatrixAt(field, dummy.matrix);
+        tint.setHex(FIELDS[Math.floor(Math.random() * FIELDS.length)]);
+        fields.setColorAt(field, tint);
+        field += 1;
+      }
+    }
+  }
+  fields.instanceMatrix.needsUpdate = true;
+  if (fields.instanceColor) fields.instanceColor.needsUpdate = true;
+  parent.add(fields);
+
+  // --- the ditches between them, which drain the polder --------------------
+  const ditchRows = [20, 62, 132];
+  const ditchCount = ditchRows.length * 2 * steps;
+  const ditches = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1, 0.02, 1),
+    new THREE.MeshStandardMaterial({
+      color: 0x3f625c,
+      roughness: 0.3,
+      metalness: 0.25
+    }),
+    ditchCount
+  );
+  let ditch = 0;
+  for (const side of [-1, 1]) {
+    for (const lateral of ditchRows) {
+      for (let i = 0; i < steps; i++) {
+        const along = (i + 0.5) * step;
+        const point = routePoint(along, side * lateral);
+        dummy.position.set(point.x, -0.035, point.z);
+        dummy.rotation.set(0, -point.theta, 0);
+        dummy.scale.set(1.4, 1, step - 2);
+        dummy.updateMatrix();
+        ditches.setMatrixAt(ditch++, dummy.matrix);
+      }
+    }
+  }
+  ditches.instanceMatrix.needsUpdate = true;
+  parent.add(ditches);
+
+  // --- farmhouses with their roofs, set back from the line -----------------
+  const farmWall = new THREE.MeshStandardMaterial({ color: 0xd6cbb4, roughness: 0.95 });
+  const barnWall = new THREE.MeshStandardMaterial({ color: 0x7d5a42, roughness: 1 });
+  const roofMaterial = new THREE.MeshStandardMaterial({ color: 0x4a3330, roughness: 0.9 });
+  for (const fraction of [0.12, 0.31, 0.53, 0.72, 0.89]) {
+    const side = fraction < 0.5 ? -1 : 1;
+    const lateral = side * (54 + Math.random() * 36);
+    const point = routePoint(fraction * ROUTE_LENGTH, lateral);
+    const farm = new THREE.Group();
+    farm.position.set(point.x, 0, point.z);
+    farm.rotation.y = -point.theta + (Math.random() - 0.5) * 0.3;
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(9.5, 3.4, 6.4), farmWall);
+    body.position.y = 1.7;
+    body.castShadow = true;
+    farm.add(body);
+    for (const slope of [-1, 1]) {
+      const roof = new THREE.Mesh(
+        new THREE.BoxGeometry(5.4, 0.22, 6.8),
+        roofMaterial
+      );
+      roof.position.set(slope * 2.2, 4.3, 0);
+      roof.rotation.z = slope * 0.62;
+      roof.castShadow = true;
+      farm.add(roof);
+    }
+
+    const barn = new THREE.Mesh(new THREE.BoxGeometry(6.5, 2.8, 10), barnWall);
+    barn.position.set(10, 1.4, 2);
+    barn.castShadow = true;
+    farm.add(barn);
+    const barnRoof = new THREE.Mesh(
+      new THREE.BoxGeometry(7.2, 0.24, 10.8),
+      roofMaterial
+    );
+    barnRoof.position.set(10, 3.1, 2);
+    barnRoof.rotation.z = 0.18;
+    barnRoof.castShadow = true;
+    farm.add(barnRoof);
+    parent.add(farm);
+  }
+
+  // --- windmills on the skyline -------------------------------------------
+  const towerMaterial = new THREE.MeshStandardMaterial({ color: 0xa89c86, roughness: 0.95 });
+  const sailMaterial = new THREE.MeshStandardMaterial({ color: 0x5b4a38, roughness: 0.9 });
+  const capMaterial = new THREE.MeshStandardMaterial({ color: 0x3f4a52, roughness: 0.8 });
+  for (const fraction of [0.17, 0.46, 0.78]) {
+    const side = fraction < 0.5 ? -1 : 1;
+    const point = routePoint(fraction * ROUTE_LENGTH, side * (300 + Math.random() * 80));
+    const mill = new THREE.Group();
+    mill.position.set(point.x, 0, point.z);
+    mill.rotation.y = Math.random() * Math.PI;
+
+    const tower = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.4, 4.0, 14, 10),
+      towerMaterial
+    );
+    tower.position.y = 7;
+    tower.castShadow = true;
+    mill.add(tower);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(3.2, 3.0, 10), capMaterial);
+    cap.position.y = 15.5;
+    mill.add(cap);
+
+    const sails = new THREE.Group();
+    sails.position.set(0, 12.4, 4.3);
+    for (let i = 0; i < 4; i++) {
+      const sail = new THREE.Mesh(new THREE.BoxGeometry(0.55, 9, 0.14), sailMaterial);
+      sail.position.set(Math.cos((i * Math.PI) / 2) * 4.4, Math.sin((i * Math.PI) / 2) * 4.4, 0);
+      sail.rotation.z = (i * Math.PI) / 2;
+      sails.add(sail);
+    }
+    mill.add(sails);
+    parent.add(mill);
+  }
+
+  // --- poplars along the paths, willows by the water ---------------------
+  const poplarCount = 80;
+  const poplarTrunks = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.2, 0.3, 9, 5),
+    new THREE.MeshStandardMaterial({ color: 0x5e5244, roughness: 1 }),
+    poplarCount
+  );
+  const poplarCrowns = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(1.5, 9.5, 7),
+    new THREE.MeshStandardMaterial({ color: 0x4f7136, roughness: 1, flatShading: true }),
+    poplarCount
+  );
+  for (let i = 0; i < poplarCount; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const along = (Math.floor(i / 2) + 0.5) * (ROUTE_LENGTH / (poplarCount / 2));
+    const point = routePoint(along, side * (13 + Math.random() * 1.6));
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.position.set(point.x, 4.5, point.z);
+    dummy.updateMatrix();
+    poplarTrunks.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(point.x, 13.2, point.z);
+    dummy.updateMatrix();
+    poplarCrowns.setMatrixAt(i, dummy.matrix);
+  }
+  poplarTrunks.instanceMatrix.needsUpdate = true;
+  poplarCrowns.instanceMatrix.needsUpdate = true;
+  parent.add(poplarTrunks, poplarCrowns);
+
+  const willowCount = 36;
+  const willowTrunks = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.28, 0.42, 5, 5),
+    new THREE.MeshStandardMaterial({ color: 0x584c3c, roughness: 1 }),
+    willowCount
+  );
+  const willowCrowns = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(1, 1),
+    new THREE.MeshStandardMaterial({ color: 0x7d9550, roughness: 1, flatShading: true }),
+    willowCount
+  );
+  for (let i = 0; i < willowCount; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const along = (Math.floor(i / 2) + 0.5) * (ROUTE_LENGTH / (willowCount / 2));
+    const point = routePoint(along, side * (20 + Math.random() * 4));
+    const radius = 3.2 + Math.random() * 1.6;
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.position.set(point.x, 2.5, point.z);
+    dummy.updateMatrix();
+    willowTrunks.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(point.x, 5.4, point.z);
+    dummy.scale.set(radius, radius * 0.8, radius);
+    dummy.updateMatrix();
+    willowCrowns.setMatrixAt(i, dummy.matrix);
+  }
+  willowTrunks.instanceMatrix.needsUpdate = true;
+  willowCrowns.instanceMatrix.needsUpdate = true;
+  parent.add(willowTrunks, willowCrowns);
+}
+
+// ---------------------------------------------------------------------------
 // the world
 // ---------------------------------------------------------------------------
 
@@ -2528,7 +2797,7 @@ export function buildWorld(root, time, weather) {
 
   // --- ground -------------------------------------------------------------
   const grassTexture = speckle({
-    base: '#5b8a3f',
+    base: '#5d8a41',
     spots: ['#6c9c4b', '#4d7834', '#7cab5c', '#456b2f'],
     density: 2400,
     repeatX: 150,
@@ -2543,13 +2812,16 @@ export function buildWorld(root, time, weather) {
   world.add(ground);
   ground.receiveShadow = true;
 
+  // --- the polder: fields, ditches, farms, mills and the paths -----------
+  buildPolder(world);
+
   // --- permanent way and overhead line, laid along the curve --------------
   buildPermanentWay(world);
   buildCatenary(world);
 
   // --- trees --------------------------------------------------------------
   const dummy = new THREE.Object3D();
-  const treeCount = 560;
+  const treeCount = 300;
   const trunks = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.17, 0.26, 3, 6),
     new THREE.MeshStandardMaterial({ color: 0x6b4f36, roughness: 1 }),
@@ -2564,8 +2836,8 @@ export function buildWorld(root, time, weather) {
   for (let i = 0; i < treeCount; i++) {
     const leftSide = Math.random() < 0.5;
     const lateral = leftSide
-      ? -(15 + Math.random() * 60)
-      : 19 + Math.random() * 60;
+      ? -(60 + Math.random() * 110)
+      : 62 + Math.random() * 110;
     const point = routePoint(Math.random() * ROUTE_LENGTH, lateral);
     const radius = 1.7 + Math.random() * 1.5;
 

@@ -1832,6 +1832,10 @@ export class DriveScene extends Scene {
     if (!guard) {
       ahead.standing = false;
       ahead.guard = null;
+    } else if (!guard.red) {
+      // The signal has come off, so the unit it was holding draws away: a
+      // green must never be left with a train standing beyond it.
+      ahead.standing = false;
     } else if (
       guard.red &&
       this.distance < guard.at - 20 &&

@@ -1548,3 +1548,69 @@ html, body {
   .sr-boot-title { font-size: 26px; }
   .sr-boot-picture { max-height: 118px; object-fit: cover; }
 }
+
+
+/* --- the log of the runs: ten rows, newest first ------------------------- */
+
+.sr-log {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: min(460px, 94%);
+}
+
+.sr-log-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 7px 11px;
+  border: 1px solid rgba(120, 172, 226, 0.18);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12px;
+  color: #b6cbe2;
+}
+
+.sr-log-what {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  text-align: left;
+  min-width: 0;
+}
+
+.sr-log-date {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: #7f97b4;
+}
+
+.sr-log-service {
+  font-weight: 700;
+  color: #dfeaf6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sr-log-cost {
+  font-size: 10px;
+  color: #9a7f6a;
+}
+
+.sr-log-score {
+  font-size: 14px;
+  font-weight: 800;
+  color: #eaf6ff;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The run just finished is outlined in the line's blue. */
+.sr-log-row.sr-log-mine {
+  border-color: #6cc0ff;
+  background: rgba(63, 143, 212, 0.24);
+  box-shadow: 0 0 0 1px rgba(108, 192, 255, 0.45);
+}
+
+.sr-log-row.sr-log-mine .sr-log-score { color: #d9ecff; }

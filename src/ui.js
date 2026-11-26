@@ -321,7 +321,14 @@ export function buildHUD(stations, lines) {
     'Best runs'
   );
   resultBoardButton.type = 'button';
-  make('p', 'sr-card-hint', resultCard, 'Enter drives again · B shows the best runs');
+  const resultLogButton = make(
+    'button',
+    'sr-button sr-button-quiet',
+    resultCard,
+    'Run log'
+  );
+  resultLogButton.type = 'button';
+  make('p', 'sr-card-hint', resultCard, 'Enter drives again · B shows the best runs · O shows the log');
 
   // The best runs kept on the device, a card of its own from the result.
   const boardCard = card('sr-card-board');
@@ -331,6 +338,14 @@ export function buildHUD(stations, lines) {
   const boardNote = make('p', 'sr-card-hint', boardCard, '');
   const boardBackButton = make('button', 'sr-button', boardCard, 'Back to the result');
   boardBackButton.type = 'button';
+
+  // The log of the last ten runs, a card of its own beside the best runs.
+  const logCard = card('sr-card-log');
+  make('h2', 'sr-card-heading', logCard, 'Run log');
+  make('p', 'sr-card-hint', logCard, 'The last ten runs on this device, newest first.');
+  const logRows = make('div', 'sr-log', logCard);
+  const logBackButton = make('button', 'sr-button', logCard, 'Back to the result');
+  logBackButton.type = 'button';
 
   // The walk-round: the unit checked over from the outside before the service
   // is taken. The unit behind the card is the one being looked at, so the card
@@ -443,6 +458,10 @@ export function buildHUD(stations, lines) {
     resultRows,
     restartButton,
     resultBoardButton,
+    resultLogButton,
+    logCard,
+    logRows,
+    logBackButton,
     boardCard,
     boardRows,
     boardNote,

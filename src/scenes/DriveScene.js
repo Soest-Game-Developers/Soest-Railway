@@ -21,6 +21,7 @@ import { buildTrain } from '../train.js';
 import { buildPassengers } from '../passenger.js';
 import { buildRainfall, buildSnowfall, buildLeaffall } from '../rainfall.js';
 import { recordRun } from '../scores.js';
+import { recordLog, readLog } from '../log.js';
 import { routePoint, routeCurvature, routeGrade, ROUTE_LENGTH } from '../route.js';
 import { unitById, UNITS } from '../units.js';
 import { buildTraffic } from '../traffic.js';
@@ -95,7 +96,7 @@ const HANDLED_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'Space', 'Enter', 'Escape', 'KeyP', 'KeyE', 'KeyF', 'KeyQ',
   'KeyL', 'KeyV', 'KeyC', 'KeyM', 'KeyR', 'KeyT', 'KeyX', 'KeyB', 'KeyG',
-  'KeyH', 'KeyN'
+  'KeyH', 'KeyN', 'KeyO'
 ]);
 
 /// What each control on the desk does, said beside the pointer on hover.
@@ -269,6 +270,9 @@ export class DriveScene extends Scene {
     this.emergency = false;
     this.board = null;
     this.boardOpen = false;
+    // The log of the last ten runs, and whether its card is up.
+    this.logOpen = false;
+    this.logBook = null;
     this.lean = 0;
     this.grade = 0;
     this.slipping = false;
@@ -495,6 +499,8 @@ export class DriveScene extends Scene {
       this.renderTutorial();
     }
     this.ui.resultBoardButton.addEventListener('click', () => this.openBoard());
+    this.ui.resultLogButton.addEventListener('click', () => this.openLog());
+    this.ui.logBackButton.addEventListener('click', () => this.closeLog());
     this.ui.boardBackButton.addEventListener('click', () => this.closeBoard());
     this.ui.viewButton.addEventListener('click', () => this.toggleView());
     this.ui.homeButton.addEventListener('click', () => this.goHome());
@@ -737,8 +743,23 @@ export class DriveScene extends Scene {
           }
           return;
         }
+        if (this.logOpen) {
+          if (
+            code === 'Escape' ||
+            code === 'Enter' ||
+            code === 'Space' ||
+            code === 'KeyO'
+          ) {
+            this.closeLog();
+          }
+          return;
+        }
         if (code === 'KeyB') {
           this.openBoard();
+          return;
+        }
+        if (code === 'KeyO') {
+          this.openLog();
           return;
         }
         if (code === 'Enter' || code === 'Space' || code === 'KeyR') this.restart();
@@ -1491,6 +1512,77 @@ export class DriveScene extends Scene {
     });
     this.boardOpen = false;
     this.ui.boardCard.style.display = 'none';
+
+    // The run goes into the log with what it cost: the worst thing that
+    // happened to it, or nothing at all on a clean one.
+    const worst = this.log.reduce(
+      (lowest, entry) => (entry.points < lowest.points ? entry : lowest),
+      { label: '', points: 0 }
+    );
+    const now = new Date();
+    const units = this.multiple ? `2 × ${this.unit.name}` : this.unit.name;
+    this.logBook = recordLog({
+      date: `${now.toLocaleDateString(undefined, { day: '2-digit', month: 'short' })} · ${now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`,
+      service: `${formatClock(this.serviceStart)} · ${units}`,
+      score: Math.round(this.score),
+      cost: worst.points < 0 ? `${worst.label} · ${worst.points}` : 'Nothing cost points'
+    });
+    this.logOpen = false;
+    this.ui.logCard.style.display = 'none';
+  }
+
+  /// The log card: the last ten runs, a card of its own reached from the
+  /// result beside the best runs.
+  openLog() {
+    if (this.logOpen) return;
+    this.logOpen = true;
+    this.renderLog();
+    this.ui.resultCard.style.display = 'none';
+    this.ui.logCard.style.display = 'flex';
+    click();
+  }
+
+  closeLog() {
+    if (!this.logOpen) return;
+    this.logOpen = false;
+    this.ui.logCard.style.display = 'none';
+    this.ui.resultCard.style.display = 'flex';
+    click();
+  }
+
+  /// Paints the last ten runs, newest first, with the run just finished
+  /// outlined in the line's blue.
+  renderLog() {
+    const book = this.logBook || { runs: readLog(), index: -1 };
+    this.ui.logRows.replaceChildren();
+
+    const runs = [...book.runs].reverse();
+    runs.forEach((run, position) => {
+      const row = document.createElement('div');
+      row.className = 'sr-log-row';
+      if (book.runs.length - 1 - position === book.index) {
+        row.classList.add('sr-log-mine');
+      }
+
+      const what = document.createElement('div');
+      what.className = 'sr-log-what';
+      const date = document.createElement('span');
+      date.className = 'sr-log-date';
+      date.textContent = run.date || '';
+      const service = document.createElement('span');
+      service.className = 'sr-log-service';
+      service.textContent = run.service || '';
+      const cost = document.createElement('span');
+      cost.className = 'sr-log-cost';
+      cost.textContent = run.cost || '';
+      what.append(date, service, cost);
+
+      const score = document.createElement('span');
+      score.className = 'sr-log-score';
+      score.textContent = String(run.score);
+      row.append(what, score);
+      this.ui.logRows.append(row);
+    });
   }
 
   /// The board of best runs, a card of its own reached from the result.

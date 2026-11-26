@@ -105,6 +105,11 @@ export function buildHUD(stations, lines) {
   make('span', 'sr-limit-kicker', gradient, 'GRADIENT');
   const gradientValue = make('span', 'sr-gradient-value', gradient, 'level');
 
+  // The traction current the unit is drawing from the line.
+  const current = make('div', 'sr-limit', speedo);
+  make('span', 'sr-limit-kicker', current, 'CURRENT');
+  const currentValue = make('span', 'sr-current-value', current, '0 A');
+
   // --- bottom right: the next stop ---------------------------------------
   const next = make('div', 'sr-next');
   make('div', 'sr-next-kicker', next, 'Next stop');
@@ -385,6 +390,7 @@ export function buildHUD(stations, lines) {
     limit,
     limitValue,
     gradientValue,
+    currentValue,
     overspeed,
     nextName,
     nextPlatform,

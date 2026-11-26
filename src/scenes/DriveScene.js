@@ -78,6 +78,11 @@ const OVERSPEED_PENALTY = 45;
 const LEFT_BEHIND_PENALTY = 10;
 const ALL_ABOARD_BONUS = 90;
 
+// The overhead line can give so much current; a unit that draws more than
+// that for too long has its power cut off until the handle is brought back.
+const TRACTION_LIMIT = 1150;
+const OVERLOAD_SECONDS = 6;
+
 // The signaller calls once in every service with what is happening ahead, and
 // the call is answered on the radio. A call left unanswered is a few points off
 // the run, so the box is never left hanging on it.
@@ -204,6 +209,10 @@ export class DriveScene extends Scene {
     this.keys = new Set();
     // The way the train is being worked: standard, speed, climbing or eco.
     this.driveMode = 'standard';
+    // The traction current drawn, and what the line makes of it.
+    this.amps = 0;
+    this.overload = 0;
+    this.powerCut = false;
 
     // The walk-round, which happens before the service is taken: the unit is
     // checked over from the outside, and the card is dark until it has been.
@@ -1748,7 +1757,7 @@ export class DriveScene extends Scene {
     const rolling = this.speed >= 0 ? 1 : -1;
 
     let accel = 0;
-    if (direction !== 0 && !this.emergency) {
+    if (direction !== 0 && !this.emergency && !this.powerCut) {
       // An empty train is a light one: with nobody aboard it gets away from
       // a stand quicker than a loaded one. The mode the train is being
       // worked in changes how hard it pulls and how far it will coast.
@@ -1830,6 +1839,35 @@ export class DriveScene extends Scene {
         this.unit.rail *
         (1 - 0.62 * this.tunnelFade)
     );
+
+    // The traction current: it climbs with the notch and the speed, and drops
+    // to next to nothing when coasting or on the brake. Drawing more than the
+    // overhead line can give for too long cuts the power off until the handle
+    // is brought back.
+    const draw =
+      Math.max(0, this.controller) *
+      this.unit.power *
+      (this.driveMode === 'eco' ? 760 : this.driveMode === 'speed' ? 1040 : 900) +
+      (this.controller > 0.02 ? Math.abs(this.speed) * 5 : 0);
+    this.amps += (draw - this.amps) * Math.min(1, dt * 3);
+
+    if (this.amps > TRACTION_LIMIT) {
+      this.overload += dt;
+    } else {
+      this.overload = Math.max(0, this.overload - dt * 1.5);
+    }
+
+    if (this.powerCut) {
+      if (this.controller < 0.05) {
+        this.powerCut = false;
+        this.flash('Traction current restored', 'good');
+      }
+    } else if (this.overload > OVERLOAD_SECONDS) {
+      this.overload = 0;
+      this.powerCut = true;
+      this.flash('Overload — power cut · bring the handle back', 'bad');
+      haptic('spad');
+    }
   }
 
   /// The depot shunt at Baarn: draw forward off the platform to the shunt
@@ -2580,6 +2618,13 @@ export class DriveScene extends Scene {
     ui.limitValue.textContent = limitMph > 0 ? `${limitMph} mph` : '—';
     ui.limit.classList.toggle('sr-limit-active', limitMph > 0);
     ui.limit.classList.toggle('sr-limit-over', overLimit);
+
+    // The current drawn, red once it is over what the line can give.
+    ui.currentValue.textContent = `${Math.round(running ? this.amps : 0)} A`;
+    ui.currentValue.classList.toggle(
+      'sr-current-over',
+      running && (this.amps > TRACTION_LIMIT || this.powerCut)
+    );
 
     // The gradient under the wheels, and which way it runs.
     const steep = Math.abs(this.grade) > 0.0012;

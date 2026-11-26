@@ -318,6 +318,17 @@ html, body {
   font-variant-numeric: tabular-nums;
 }
 
+/* The traction current drawn, in amps, and in red once it is over the line's
+   capacity. */
+.sr-current-value {
+  font-size: 12px;
+  font-weight: 800;
+  color: #b8cde3;
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-current-over { color: #ff6a52; }
+
 .sr-gradient-value.sr-level {
   font-weight: 700;
   color: #7f97b4;

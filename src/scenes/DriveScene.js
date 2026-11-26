@@ -14,7 +14,8 @@ import {
   BUFFER_STOP_AT,
   WEATHERS,
   TIMES,
-  buildEmergencyRestriction
+  buildEmergencyRestriction,
+  setWorldLine
 } from '../world.js';
 import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
 import { buildTrain } from '../train.js';
@@ -173,18 +174,24 @@ export class DriveScene extends Scene {
   /// `departureIndex` is the departure chosen on the picker and `unitIndex`
   /// the unit taken for it. `autoStart` is set when the line has just been
   /// built for that pair: the picker has been answered, so the run begins.
-  constructor(game, departureIndex = 0, unitIndex = null, autoStart = false, mode = 'service', multiple = false) {
+  constructor(game, departureIndex = 0, unitIndex = null, autoStart = false, mode = 'service', multiple = false, line = null) {
     super(game);
     this.departureIndex = departureIndex;
     this.unitIndex = unitIndex;
     this.autoStart = autoStart;
     this.mode = mode;
+    // The line the railway is laid along, once it has been picked.
+    this.line = line;
     // A second unit of the same class coupled behind the first: the two work
     // in multiple, and the train is twice as long and twice as heavy.
     this.multiple = multiple;
   }
 
   create() {
+    // A line already picked is the one the railway is laid along: its
+    // alignment, its stations and its working are what the world is built to.
+    if (this.line) setWorldLine(this.line);
+
     this.time = 0;
     this.state = 'title';
     this.distance = 0;
@@ -481,14 +488,15 @@ export class DriveScene extends Scene {
 
     this.ui = buildHUD(STATIONS, DEPARTURES);
     // The line is picked first, on a card of its own, and the departures
-    // come after it.
-    this.screen = 'line';
-    this.ui.lineCard.style.display = 'flex';
-    this.ui.lineButton.addEventListener('click', () => this.takeLine());
-    for (const entry of this.ui.lineRows) {
-      if (!entry.open) continue;
-      entry.row.addEventListener('click', () => this.takeLine());
-    }
+    // come after it; a line already picked goes straight to the departures.
+    this.screen = this.line ? 'picker' : 'line';
+    this.ui.lineCard.style.display = this.line ? 'none' : 'flex';
+    this.ui.lineButton.addEventListener('click', () => this.takeLine('soest'));
+    this.ui.lineRows.forEach((entry, index) => {
+      if (!entry.open) return;
+      const id = index === 1 ? 'veluwe' : 'soest';
+      entry.row.addEventListener('click', () => this.takeLine(id));
+    });
     this.ui.startButton.addEventListener('click', () => this.begin());
     this.ui.tutorialButton.addEventListener('click', () => this.startMode('tutorial'));
     this.ui.freeButton.addEventListener('click', () => this.startMode('drive'));
@@ -1024,7 +1032,8 @@ export class DriveScene extends Scene {
       this.chosenUnit,
       true,
       mode,
-      this.multiple
+      this.multiple,
+      this.line
     );
   }
 
@@ -1458,7 +1467,15 @@ export class DriveScene extends Scene {
       this.unitIndex !== this.chosenUnit ||
       this.mode !== this.chosenMode
     ) {
-      this.game.start(DriveScene, this.chosen, this.chosenUnit, true, this.chosenMode);
+      this.game.start(
+        DriveScene,
+        this.chosen,
+        this.chosenUnit,
+        true,
+        this.chosenMode,
+        this.multiple,
+        this.line
+      );
       return;
     }
 
@@ -1471,15 +1488,22 @@ export class DriveScene extends Scene {
     this.flash('Power on with W, or drag the controller in front of you', 'info');
   }
 
-  /// Takes the service on the line picked: the line card gives way to the
-  /// departures.
-  takeLine() {
+  /// Takes the service on the line picked: another line is laid afresh and the
+  /// railway is built to it, while the line already laid goes straight on to
+  /// the departures.
+  takeLine(id = 'soest') {
     if (this.screen !== 'line') return;
-    this.screen = 'picker';
-    this.ui.lineCard.style.display = 'none';
-    this.ui.titleCard.style.display = 'flex';
     unlockAudio();
     click();
+
+    if (id === this.line) {
+      this.screen = 'picker';
+      this.ui.lineCard.style.display = 'none';
+      this.ui.titleCard.style.display = 'flex';
+      return;
+    }
+
+    this.game.start(DriveScene, 0, null, false, this.mode, false, id);
   }
 
   /// Chooses one of the day's departures on the opening screen.

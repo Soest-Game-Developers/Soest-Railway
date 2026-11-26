@@ -242,7 +242,7 @@ export function buildHUD(stations, lines) {
     {
       ends: 'Amersfoort – Ede-Wageningen',
       country: 'The Veluwe line over the heath',
-      open: false
+      open: true
     },
     {
       ends: 'Amsterdam – Zandvoort',

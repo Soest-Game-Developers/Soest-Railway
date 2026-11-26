@@ -5,7 +5,7 @@
 // from z = 0 towards -z, so a feature at route metre D sits at z = -D.
 
 import * as THREE from 'three';
-import { ROUTE_LENGTH, routeAt, routePoint } from './route.js';
+import { ROUTE_LENGTH, routeAt, routePoint, setLine as setRouteLine } from './route.js';
 import { UNITS } from './units.js';
 import { buildPerson } from './person.js';
 
@@ -19,7 +19,7 @@ import { buildPerson } from './person.js';
 ///
 /// Each stop is its own place: `style` picks its building, canopy and
 /// furniture, `palette` its colours, and `length` how long its platform is.
-export const STATIONS = [
+export let STATIONS = [
   {
     name: 'Bilthoven',
     platform: 1,
@@ -85,7 +85,7 @@ export const SERVICE_START = 9 * 3600;
 /// The day's working: the departures the driver can take charge of. Each one
 /// has its own hour on the clock, its own time of day and its own unit. The
 /// weather is not booked with the departure: every run draws its own.
-export const DEPARTURES = [
+export let DEPARTURES = [
   { start: 9 * 3600, time: 'morning', unit: 'sprinter' },
   { start: 17 * 3600 + 40 * 60, time: 'dusk', unit: 'virm' },
   { start: 21 * 3600 + 5 * 60, time: 'night', unit: 'flirt' }
@@ -93,7 +93,7 @@ export const DEPARTURES = [
 
 /// Where the colour-light signals stand, in route metres. Each one sits out
 /// between two platforms, so there is room to get moving before it appears.
-export const SIGNAL_AT = [900, 1460, 2020, 2480];
+export let SIGNAL_AT = [900, 1460, 2020, 2480];
 
 /// How far before its signal a distant board stands, in route metres. It is
 /// what repeats the aspect of the signal ahead, so the driver reads the board
@@ -103,7 +103,7 @@ const DISTANT_OFFSET = 350;
 /// Lineside speed restrictions: a short section of line worked at a lower
 /// limit, marked by a yellow board and a painted edge along the ballast.
 /// `from` and `to` are route metres, `limit` is miles per hour.
-export const SPEED_RESTRICTIONS = [
+export let SPEED_RESTRICTIONS = [
   { from: 620, to: 750, limit: 40 },
   { from: 1180, to: 1310, limit: 20 },
   { from: 1740, to: 1870, limit: 40 },
@@ -2020,11 +2020,130 @@ function buildCatenary(parent) {
 // ---------------------------------------------------------------------------
 
 /// Where each landmark stands, in route metres.
-export const LANDMARKS = {
+export let LANDMARKS = {
   tunnel: { from: 1860, to: 2010 },
   viaduct: { from: 2290, to: 2410 },
   crossing: { at: 250 }
 };
+
+// ---------------------------------------------------------------------------
+// the second line: Amersfoort – Ede-Wageningen
+// ---------------------------------------------------------------------------
+
+// The Soest line as it stands: its own stations, its own working and its own
+// landmarks, kept so the railway can go back to it.
+const SOEST_LINE = {
+  stations: STATIONS,
+  departures: DEPARTURES,
+  signals: SIGNAL_AT,
+  restrictions: SPEED_RESTRICTIONS,
+  landmarks: LANDMARKS
+};
+
+/// The Veluwe line, laid on its own alignment: six stations of its own, its
+/// own working times and its own signals, boards and landmarks.
+const VELUWE_LINE = {
+  stations: [
+    {
+      name: 'Amersfoort Centraal',
+      platform: 4,
+      at: 520,
+      due: 60,
+      waiting: 16,
+      colour: '#3a2f4a',
+      style: 'grand',
+      length: 195,
+      palette: { paving: 0xa8a49c, stripe: 0xf2f4f5, structure: 0x8a5a46, roof: 0x394048, trim: 0xd9c9a3 }
+    },
+    {
+      name: 'Hoevelaken',
+      platform: 1,
+      at: 980,
+      due: 112,
+      waiting: 6,
+      colour: '#2f4a3a',
+      style: 'halt',
+      length: 125,
+      palette: { paving: 0xa8a59d, stripe: 0xf2f4f5, structure: 0x8f979c, roof: 0x5b646b, trim: 0x1f3f7a }
+    },
+    {
+      name: 'Barneveld Noord',
+      platform: 1,
+      at: 1420,
+      due: 158,
+      waiting: 8,
+      colour: '#4a3a2a',
+      style: 'brickhalt',
+      length: 118,
+      palette: { paving: 0x9d9b94, stripe: 0xf2f4f5, structure: 0xb9b4a8, roof: 0x6d7175, trim: 0x1f3f7a }
+    },
+    {
+      name: 'Barneveld Centrum',
+      platform: 2,
+      at: 1760,
+      due: 196,
+      waiting: 12,
+      colour: '#2b3a4a',
+      style: 'island',
+      length: 168,
+      palette: { paving: 0x8e4a3a, stripe: 0xf2f4f5, structure: 0x8b5a44, roof: 0x3f3a36, trim: 0x1f3f7a }
+    },
+    {
+      name: 'Lunteren',
+      platform: 1,
+      at: 2260,
+      due: 250,
+      waiting: 7,
+      colour: '#3a2f2a',
+      style: 'brickhalt',
+      length: 112,
+      palette: { paving: 0xa39b8c, stripe: 0xf2f4f5, structure: 0x7b4638, roof: 0x3b4046, trim: 0xd8c9a8 }
+    },
+    {
+      name: 'Ede-Wageningen',
+      platform: 2,
+      at: 2720,
+      due: 300,
+      waiting: 12,
+      colour: '#2a3444',
+      style: 'cafe',
+      length: 165,
+      palette: { paving: 0xa9a59c, stripe: 0xf2f4f5, structure: 0xd3cab8, roof: 0x2f3a49, trim: 0x1f3f7a }
+    }
+  ],
+  departures: [
+    { start: 9 * 3600, time: 'morning', unit: 'sprinter' },
+    { start: 17 * 3600 + 30 * 60, time: 'dusk', unit: 'virm' },
+    { start: 21 * 3600 + 20 * 60, time: 'night', unit: 'flirt' }
+  ],
+  signals: [860, 1520, 2140, 2640],
+  restrictions: [
+    { from: 620, to: 760, limit: 40 },
+    { from: 1180, to: 1320, limit: 20 },
+    { from: 1780, to: 1920, limit: 40 },
+    { from: 2500, to: 2620, limit: 20 }
+  ],
+  landmarks: {
+    tunnel: { from: 1880, to: 2030 },
+    viaduct: { from: 2320, to: 2440 },
+    crossing: { at: 260 }
+  }
+};
+
+const LINES = { soest: SOEST_LINE, veluwe: VELUWE_LINE };
+
+/// Picks the line the railway is laid along: its alignment, its stations,
+/// its working and its landmarks all become the ones the world is built to.
+export function setWorldLine(id) {
+  const line = LINES[id] || SOEST_LINE;
+  STATIONS = line.stations;
+  DEPARTURES = line.departures;
+  SIGNAL_AT = line.signals;
+  SPEED_RESTRICTIONS = line.restrictions;
+  LANDMARKS = line.landmarks;
+  setRouteLine(id === 'veluwe' ? 'veluwe' : 'soest');
+}
+
 
 function buildTunnel(parent, from, to) {
   const group = new THREE.Group();

@@ -613,6 +613,8 @@ function buildStation(parent, station, shared) {
     default: break;
   }
 
+  buildStationForecourt(group, station, materials);
+
   buildFurniture(group, station, materials);
   buildStationBoards(group, station, materials);
 
@@ -666,6 +668,151 @@ function buildStation(parent, station, shared) {
   }
 
   return group;
+}
+
+// ---------------------------------------------------------------------------
+// the ground around the stations: forecourts, car parks and cycle racks
+// ---------------------------------------------------------------------------
+
+/// What stands around each platform, as it is really laid out: at Bilthoven
+/// the big car park beyond the line with its rows of bays, the footpath across
+/// to the lifts and the works buildings on the far side of the road; at the
+/// others their own square, set-down, cycle racks and trees. It is what makes
+/// the station read from the ground it stands in.
+function buildStationForecourt(group, station, m) {
+  const tarmac = new THREE.MeshStandardMaterial({ color: 0x4b4f52, roughness: 0.95 });
+  const kerb = new THREE.MeshStandardMaterial({ color: 0xb9b6ad, roughness: 0.9 });
+  const line = new THREE.MeshBasicMaterial({ color: 0xe8e8e4 });
+  const carPaint = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.45,
+    metalness: 0.25
+  });
+  const trunk = new THREE.MeshStandardMaterial({ color: 0x5e4a34, roughness: 1 });
+  const crown = new THREE.MeshStandardMaterial({
+    color: 0x4f7136,
+    roughness: 1,
+    flatShading: true
+  });
+  const works = new THREE.MeshStandardMaterial({ color: 0x9aa3a8, roughness: 0.9 });
+
+  const tree = (x, z, size = 1) => {
+    const stem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16 * size, 0.24 * size, 4 * size, 6),
+      trunk
+    );
+    stem.position.set(x, 2 * size, z);
+    group.add(stem);
+    const head = new THREE.Mesh(new THREE.IcosahedronGeometry(1.6 * size, 1), crown);
+    head.position.set(x, 4.6 * size, z);
+    group.add(head);
+  };
+
+  const cars = (count, bays) => {
+    const mesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1.8, 1.1, 4.2),
+      carPaint,
+      count
+    );
+    const dummy = new THREE.Object3D();
+    const colour = new THREE.Color();
+    const paint = [0xb3402f, 0x2f5f8a, 0xdfe3e6, 0x3b3f44, 0x8a8f95, 0x6a7f4a];
+    for (let i = 0; i < count; i++) {
+      const [x, z] = bays[i % bays.length];
+      dummy.position.set(x + (Math.random() - 0.5) * 0.3, 0.6, z);
+      dummy.rotation.set(0, Math.random() < 0.5 ? 0 : Math.PI, 0);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      mesh.setColorAt(i, colour.setHex(paint[i % paint.length]));
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    group.add(mesh);
+  };
+
+  const cycleRack = (x, z, count = 6) => {
+    const hoop = new THREE.TorusGeometry(0.3, 0.035, 6, 12);
+    for (let i = 0; i < count; i++) {
+      const ring = new THREE.Mesh(hoop, m.trim);
+      ring.position.set(x, 0.34, z + i * 0.9);
+      ring.rotation.y = Math.PI / 2;
+      group.add(ring);
+    }
+    place(group, 0.7, 0.05, count * 0.9 + 0.4, x, 0.04, z + (count * 0.9) / 2, kerb);
+  };
+
+  if (station.style === 'halt') {
+    // The car park beyond the line, its rows of bays, and the cars in them.
+    place(group, 24, 0.04, 56, -30, 0.03, 20, tarmac);
+    for (let row = 0; row < 4; row++) {
+      for (let bay = 0; bay < 8; bay++) {
+        place(group, 2.3, 0.05, 0.1, -21 - row * 5.2, 0.06, -4 + bay * 6.2, line);
+      }
+    }
+    const bays = [];
+    for (let row = 0; row < 4; row++) {
+      for (let bay = 0; bay < 8; bay += 2) {
+        bays.push([-21 - row * 5.2, 0.6 + bay * 6.2]);
+      }
+    }
+    cars(10, bays);
+
+    // The footpath across from the car park to the lifts.
+    place(group, 3.2, 0.05, 22, -17, 0.05, 18, kerb);
+    // Trees round the car park.
+    for (const [x, z] of [[-40, -6], [-40, 46], [-19, 48], [-19, -8]]) {
+      tree(x, z, 1.1);
+    }
+
+    // The works across the road from the station.
+    place(group, 22, 6.2, 14, -48, 3.1, 12, works).castShadow = true;
+    place(group, 22.6, 0.3, 14.6, -48, 6.3, 12, m.roof);
+    place(group, 16, 5.2, 12, -46, 2.6, 34, works).castShadow = true;
+    place(group, 16.6, 0.3, 12.6, -46, 5.3, 34, m.roof);
+    place(group, 1.2, 8.0, 1.2, -40, 4.0, 36, m.trim);
+    return;
+  }
+
+  // The other stations: their own square in front of the building, with
+  // set-down, cycle racks and a few trees.
+  if (station.style === 'island') {
+    place(group, 16, 0.04, 22, -21, 0.03, 30, tarmac);
+    place(group, 0.9, 0.15, 22, -13.5, 0.1, 30, kerb);
+    cars(2, [[-20, 22], [-20, 38]]);
+    cycleRack(-16, 8, 7);
+    tree(-30, 20, 1.1);
+    tree(-30, 44, 1.0);
+    return;
+  }
+
+  if (station.style === 'brickhalt') {
+    place(group, 10, 0.04, 20, -14, 0.03, 0, tarmac);
+    place(group, 0.8, 0.15, 20, -9.5, 0.1, 0, kerb);
+    cars(2, [[-13, -4], [-13, 4]]);
+    cycleRack(-11, 10, 5);
+    tree(-18, -8, 0.9);
+    return;
+  }
+
+  if (station.style === 'grand') {
+    place(group, 20, 0.04, 20, -23, 0.03, 32, tarmac);
+    place(group, 0.9, 0.15, 20, -13.5, 0.1, 32, kerb);
+    cars(3, [[-19, 24], [-19, 32], [-19, 40]]);
+    cycleRack(-15, 44, 6);
+    tree(-34, 22, 1.2);
+    tree(-34, 42, 1.0);
+    tree(-25, 46, 0.9);
+    return;
+  }
+
+  if (station.style === 'cafe') {
+    place(group, 22, 0.04, 22, -25, 0.03, 24, tarmac);
+    place(group, 0.9, 0.15, 22, -14.5, 0.1, 24, kerb);
+    cars(3, [[-21, 12], [-21, 20], [-21, 28]]);
+    cycleRack(-17, 38, 8);
+    tree(-38, 10, 1.1);
+    tree(-38, 40, 1.0);
+  }
 }
 
 // ---------------------------------------------------------------------------

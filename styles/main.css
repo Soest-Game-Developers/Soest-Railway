@@ -1436,3 +1436,92 @@ html, body {
 }
 
 .sr-train-multiple-note.sr-shown { display: block; }
+
+
+/* --- the start screen: the name over the line, and the loading bar -------- */
+
+.sr-boot {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(ellipse at 50% 28%, #16283c, #070d15 72%);
+  color: #eaf6ff;
+  font: 500 14px/1.35 -apple-system, system-ui, sans-serif;
+  pointer-events: auto;
+}
+
+.sr-boot-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: min(560px, 94%);
+  text-align: center;
+}
+
+.sr-boot-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #7f97b4;
+}
+
+.sr-boot-title {
+  font-size: clamp(32px, 7vw, 52px);
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  color: #eaf6ff;
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.6);
+}
+
+/* The picture of the line, painted rather than rendered: nothing of the
+   railway itself is drawn while it is being laid. */
+.sr-boot-picture {
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+  border: 1px solid rgba(120, 172, 226, 0.28);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+.sr-boot-button { width: 100%; }
+
+.sr-boot-load {
+  display: none;
+  width: 100%;
+}
+
+.sr-boot-load.sr-shown { display: block; }
+
+.sr-boot-stage {
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #9fc2e0;
+}
+
+.sr-boot-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.sr-boot-fill {
+  width: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3f8fd4, #7fe0b0);
+  transition: width 90ms linear;
+}
+
+@media (max-height: 560px) {
+  .sr-boot { padding: 10px; }
+  .sr-boot-title { font-size: 26px; }
+  .sr-boot-picture { max-height: 118px; object-fit: cover; }
+}

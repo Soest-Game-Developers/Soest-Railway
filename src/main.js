@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { SceneManager } from './scene.js';
-import { DriveScene } from './scenes/DriveScene.js';
+import { BootScene } from './scenes/BootScene.js';
 import { themeColor } from './theme.js';
 
 const stage = document.getElementById('stage');
@@ -27,5 +27,5 @@ camera.position.set(0, 2.7, 0);
 
 // On window so the running game can be inspected from outside the module graph.
 window.game = new SceneManager(renderer, camera, stage);
-window.game.start(DriveScene);
+window.game.start(BootScene);
 window.game.run();

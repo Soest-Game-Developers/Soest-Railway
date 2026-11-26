@@ -2229,7 +2229,9 @@ export class DriveScene extends Scene {
       this.stopPhase === 'approach' &&
       this.speed >= 0 &&
       this.speed < 0.08 &&
-      Math.abs(remaining) <= this.stopTolerance()
+      // A stand anywhere beside the platform is a stop: a longer train is
+      // scored on the tighter marks, but it is still at the platform.
+      Math.abs(remaining) <= STOP_TOLERANCE
     ) {
       this.arriveAtStation(station, remaining);
     } else if (this.stopPhase === 'approach' && remaining < -14) {
@@ -2260,7 +2262,14 @@ export class DriveScene extends Scene {
     this.lean += (cant - this.lean) * Math.min(1, dt * 3);
 
     this.train.group.position.set(here.x, here.y, here.z);
-    this.train.group.rotation.set(0, -here.theta, -this.lean);
+    // The unit follows the grade as well as the curve, so a long body does
+    // not float off the rails on a climb.
+    this.train.group.rotation.order = 'YXZ';
+    this.train.group.rotation.set(
+      Math.atan(routeGrade(this.previewDistance())),
+      -here.theta,
+      -this.lean
+    );
     this.train.sync(dt, {
       speed: this.speed,
       headlights: this.headlights,
@@ -2278,7 +2287,12 @@ export class DriveScene extends Scene {
         const behind = routePoint(behindAt);
         trailer = this.trailerFor();
         trailer.group.position.set(behind.x, behind.y, behind.z);
-        trailer.group.rotation.set(0, -behind.theta, -this.lean);
+        trailer.group.rotation.order = 'YXZ';
+        trailer.group.rotation.set(
+          Math.atan(routeGrade(behindAt)),
+          -behind.theta,
+          -this.lean
+        );
         trailer.sync(dt, {
           speed: this.speed,
           headlights: this.headlights,

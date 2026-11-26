@@ -18,7 +18,7 @@ import {
 import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
 import { buildTrain } from '../train.js';
 import { buildPassengers } from '../passenger.js';
-import { buildRainfall } from '../rainfall.js';
+import { buildRainfall, buildSnowfall } from '../rainfall.js';
 import { recordRun } from '../scores.js';
 import { routePoint, routeCurvature, routeGrade, ROUTE_LENGTH } from '../route.js';
 import { unitById, UNITS } from '../units.js';
@@ -206,6 +206,10 @@ export class DriveScene extends Scene {
 
     const background = new THREE.Color(time.background);
     if (wet) background.multiplyScalar(0.82);
+    // A snowy day is a pale one, whatever the hour under the cloud.
+    if (this.weather.id === 'snow') {
+      background.lerp(new THREE.Color(0xdfe7ee), 0.45);
+    }
     this.root.background = background;
     this.root.fog = new THREE.Fog(
       background.clone(),
@@ -261,7 +265,7 @@ export class DriveScene extends Scene {
     this.root.add(this.beam);
     this.root.add(this.beam.target);
 
-    const world = buildWorld(this.root, this.timeOfDay);
+    const world = buildWorld(this.root, this.timeOfDay, this.weather);
     this.sky = world.sky;
     this.landmarks = world.landmarks;
     this.tunnelFade = 0;
@@ -324,10 +328,13 @@ export class DriveScene extends Scene {
     this.crowd = buildPassengers(STATIONS);
     this.root.add(this.crowd.group);
 
-    // Rain falling past the train, which only exists in the wet.
+    // Rain or snow falling past the train, whichever the day is doing.
     this.rainfall = buildRainfall();
     this.rainfall.points.visible = wet;
+    this.snowfall = buildSnowfall();
+    this.snowfall.points.visible = this.weather.id === 'snow';
     this.root.add(this.rainfall.points);
+    this.root.add(this.snowfall.points);
 
     this.ui = buildHUD(STATIONS, DEPARTURES);
     this.ui.startButton.addEventListener('click', () => this.begin());
@@ -1218,13 +1225,15 @@ export class DriveScene extends Scene {
 
     // Wheelslip: opening the power from walking pace scrubs the wheels, and
     // on a wet rail they lose their grip on it altogether.
-    const wetRail = this.weather.brake < 1;
+    // The rail is slippery in rain and iced over in snow, so the wheels let go
+    // of it sooner on a cold day than they do on a wet one.
+    const slip = this.weather.slip || 0;
     this.slipping =
-      wetRail &&
+      slip > 0 &&
       !this.emergency &&
       direction !== 0 &&
-      Math.abs(this.speed) < 1.6 &&
-      this.controller > 0.45;
+      Math.abs(this.speed) < 1.6 * slip &&
+      this.controller > 0.45 / slip;
     const wheelsGrip = this.slipping ? 0.26 : 1;
 
     // Brake fade: a brake left on down a falling grade heats up and fades, so
@@ -1631,8 +1640,12 @@ export class DriveScene extends Scene {
   /// The rain falling past the train, kept beyond the glass so no drop is ever
   /// drawn inside the cab.
   updateRain(dt, near) {
-    if (!this.rainfall.points.visible) return;
-    this.rainfall.update(dt, this.game.camera, this.speed, near);
+    if (this.rainfall.points.visible) {
+      this.rainfall.update(dt, this.game.camera, this.speed, near);
+    }
+    if (this.snowfall.points.visible) {
+      this.snowfall.update(dt, this.game.camera, this.speed, near);
+    }
   }
 
   cabState() {

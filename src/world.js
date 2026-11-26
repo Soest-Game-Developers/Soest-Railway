@@ -174,7 +174,8 @@ export const WEATHERS = [
     fogFar: 900,
     brake: 1,
     signalRange: 700,
-    rain: 0
+    rain: 0,
+    slip: 0
   },
   {
     id: 'rain',
@@ -183,7 +184,8 @@ export const WEATHERS = [
     fogFar: 620,
     brake: 0.58,
     signalRange: 520,
-    rain: 1
+    rain: 1,
+    slip: 1
   },
   {
     id: 'fog',
@@ -192,7 +194,18 @@ export const WEATHERS = [
     fogFar: 215,
     brake: 0.78,
     signalRange: 250,
-    rain: 0
+    rain: 0,
+    slip: 0
+  },
+  {
+    id: 'snow',
+    name: 'Snow',
+    fogNear: 80,
+    fogFar: 430,
+    brake: 0.34,
+    signalRange: 460,
+    rain: 0,
+    slip: 2.4
   }
 ];
 export const ROUTE_END = 2900;
@@ -1999,10 +2012,77 @@ function buildCrossing(parent, at) {
 }
 
 // ---------------------------------------------------------------------------
+// snow: what settles when the weather turns
+// ---------------------------------------------------------------------------
+
+/// Snow settles over the line: the ballast goes white and the platform beds
+/// are left under a layer of it.
+function buildSnowCover(parent) {
+  const white = new THREE.MeshStandardMaterial({ color: 0xe9eff5, roughness: 0.95 });
+  const dummy = new THREE.Object3D();
+
+  const step = 6;
+  const count = Math.ceil((ROUTE_LENGTH + 60) / step);
+  const top = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(11.2, 0.07, step + 0.5),
+    white,
+    count
+  );
+  const shoulder = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(4.6, 0.07, step + 0.5),
+    white,
+    count * 2
+  );
+
+  let shoulderIndex = 0;
+  for (let i = 0; i < count; i++) {
+    const distance = i * step + step / 2;
+    const point = routeAt(distance);
+
+    dummy.position.set(point.x, point.y + 0.03, point.z);
+    dummy.rotation.set(0, -point.theta, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    top.setMatrixAt(i, dummy.matrix);
+
+    for (const side of [-1, 1]) {
+      const edge = routePoint(distance, side * 7.0);
+      dummy.position.set(edge.x, point.y - 0.36, edge.z);
+      dummy.rotation.set(0, -point.theta, -side * 0.5);
+      dummy.updateMatrix();
+      shoulder.setMatrixAt(shoulderIndex++, dummy.matrix);
+    }
+  }
+  top.instanceMatrix.needsUpdate = true;
+  shoulder.instanceMatrix.needsUpdate = true;
+  parent.add(top, shoulder);
+
+  const width = Math.abs(PLATFORM_OUTER - PLATFORM_INNER);
+  for (const station of STATIONS) {
+    const point = routePoint(station.at);
+    const group = new THREE.Group();
+    group.position.set(point.x, point.y, point.z);
+    group.rotation.y = -point.theta;
+    parent.add(group);
+
+    place(
+      group,
+      width - 0.3,
+      0.05,
+      (station.length || 160) - 2,
+      (PLATFORM_INNER + PLATFORM_OUTER) / 2,
+      PLATFORM_TOP + 0.06,
+      0,
+      white
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 // the world
 // ---------------------------------------------------------------------------
 
-export function buildWorld(root, time) {
+export function buildWorld(root, time, weather) {
   const world = new THREE.Group();
   root.add(world);
 
@@ -2139,6 +2219,9 @@ export function buildWorld(root, time) {
   buildTunnel(world, LANDMARKS.tunnel.from, LANDMARKS.tunnel.to);
   buildViaduct(world, LANDMARKS.viaduct.from, LANDMARKS.viaduct.to);
   buildCrossing(world, LANDMARKS.crossing.at);
+
+  // Snow settles over the whole line when the day turns to it.
+  if (weather && weather.id === 'snow') buildSnowCover(world);
 
   // The river the viaduct crosses, running across the line under it, with
   // the meadows either side of the water.

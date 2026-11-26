@@ -782,11 +782,11 @@ html, body {
 .sr-trains {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   width: min(430px, 92%);
   /* The historical pack makes the list long: it wraps, and it scrolls rather
      than running off the bottom of the card. */
-  max-height: 168px;
+  max-height: 150px;
   overflow-y: auto;
   margin: 4px 0 6px;
 }
@@ -796,8 +796,8 @@ html, body {
   min-width: 118px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 10px 8px;
+  gap: 2px;
+  padding: 8px;
   border: 1px solid rgba(120, 172, 226, 0.25);
   border-radius: 10px;
   background: rgba(12, 22, 36, 0.7);
@@ -1361,6 +1361,12 @@ html, body {
 /* The picker is a dim over the outside view rather than a wall across it, so
    the train being picked is seen behind the card as well as named on it. */
 .sr-card-title {
+  /* The picker is taller than a laptop window, so it starts at the top and is
+     scrolled rather than centred: a centred card that overflows buries its own
+     head and the train list under it, out of reach. */
+  justify-content: flex-start;
+  padding-top: 22px;
+  padding-bottom: 30px;
   background: radial-gradient(
     ellipse at 50% 44%,
     rgba(6, 13, 24, 0.8) 0%,

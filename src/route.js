@@ -52,7 +52,12 @@ const LINES = {
       { at: 1200, y: 14 },
       { at: 1680, y: 22 },
       { at: 2150, y: 9 },
-      { at: 2600, y: 3 },
+      { at: 2380, y: 6 },
+      // The line comes down onto the level and runs level over the river it
+      // crosses on its girder bridge, before it drops into Ede-Wageningen.
+      { at: 2470, y: 4.2 },
+      { at: 2580, y: 4.2 },
+      { at: 2660, y: 3 },
       { at: 3000, y: 3 }
     ]
   }

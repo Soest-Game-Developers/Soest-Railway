@@ -16,7 +16,8 @@ import {
   TIMES,
   buildEmergencyRestriction,
   setWorldLine,
-  setWorking
+  setWorking,
+  LANDMARKS
 } from '../world.js';
 import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
 import { buildTrain } from '../train.js';
@@ -391,6 +392,9 @@ export class DriveScene extends Scene {
 
     const world = buildWorld(this.root, this.timeOfDay, this.weather);
     this.sky = world.sky;
+    // The river bridge on the line ahead, and the cars working its far bank.
+    this.bridgeInfo = LANDMARKS.bridge || null;
+    this.bridge = world.bridge || null;
     // The goods yards, and the load the crane works at each of them.
     this.yards = world.yards || [];
     this.cargoWork = null;
@@ -2149,6 +2153,8 @@ export class DriveScene extends Scene {
       this.updateSparks(dt);
       if (this.traffic) this.updateTraffic(dt);
       if (this.freight) this.updateFreight(dt);
+      // The cars on the far bank of the river work along under the bridge.
+      if (this.bridge) this.bridge.update(dt);
       this.life.update(dt, this.distance);
       // The bell rings at the crossing only as the train comes up to it,
       // and stops the moment the barriers are up.
@@ -3336,6 +3342,23 @@ export class DriveScene extends Scene {
           ? handover.done >= handover.loaded
           : crowd && this.boarded >= this.waiting
       );
+
+      // The river the line crosses on its girder bridge, named on the card as
+      // other work ahead is.
+      const bridge = this.bridgeInfo;
+      if (bridge) {
+        const remaining = bridge.at - this.distance;
+        ui.nextBridge.textContent =
+          remaining > 0
+            ? remaining < 800
+              ? `River bridge ahead · ${formatDistance(remaining)}`
+              : ''
+            : remaining > -(bridge.to - bridge.from) / 2 - 25
+              ? 'On the river bridge'
+              : '';
+      } else {
+        ui.nextBridge.textContent = '';
+      }
     } else {
       ui.nextName.textContent = 'Terminus';
       ui.nextPlatform.textContent = 'Baarn';
@@ -3344,6 +3367,7 @@ export class DriveScene extends Scene {
       ui.nextDue.className = 'sr-next-due';
       ui.nextPassengers.textContent = '';
       ui.nextPassengers.classList.remove('sr-shown', 'sr-boarded');
+      ui.nextBridge.textContent = '';
     }
 
     ui.clock.textContent = formatClock(this.serviceStart + this.clock);

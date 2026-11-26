@@ -1762,11 +1762,18 @@ function buildPermanentWay(parent) {
     const point = routePoint(distance);
     const yaw = -point.theta;
 
+    // Over its river the line is carried on the girder bridge, so the
+    // embankment is broken there and the water runs under it.
+    const overWater =
+      LANDMARKS.bridge &&
+      distance > LANDMARKS.bridge.from - 4 &&
+      distance < LANDMARKS.bridge.to + 4;
+
     // The embankment fills from the ground up to just under the ballast.
     const top = point.y - 0.5;
     const bottom = -0.06;
     const height = Math.max(0.12, top - bottom);
-    dummy.position.set(point.x, bottom + height / 2, point.z);
+    dummy.position.set(point.x, overWater ? -60 : bottom + height / 2, point.z);
     dummy.rotation.set(0, yaw, 0);
     dummy.scale.set(1, height, 1);
     dummy.updateMatrix();
@@ -1781,7 +1788,7 @@ function buildPermanentWay(parent) {
 
     for (const side of [-1, 1]) {
       const edge = routePoint(distance, side * 7.0);
-      dummy.position.set(edge.x, point.y - 0.42, edge.z);
+      dummy.position.set(edge.x, overWater ? -60 : point.y - 0.42, edge.z);
       dummy.rotation.set(0, yaw, -side * 0.5);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
@@ -2120,7 +2127,7 @@ const VELUWE_LINE = {
     { start: 21 * 3600 + 20 * 60, time: 'night', unit: 'protos' },
     { start: 7 * 3600 + 10 * 60, time: 'morning', unit: 'freight', cargo: 'Coal for Barneveld yard' }
   ],
-  signals: [860, 1520, 2140, 2640],
+  signals: [860, 1520, 2140, 2445, 2640],
   restrictions: [
     { from: 620, to: 760, limit: 40 },
     { from: 1180, to: 1320, limit: 20 },
@@ -2130,6 +2137,8 @@ const VELUWE_LINE = {
   landmarks: {
     tunnel: { from: 1880, to: 2030 },
     viaduct: { from: 2320, to: 2440 },
+    // The river the new line crosses on its girder bridge, on the level.
+    bridge: { from: 2470, to: 2580 },
     crossing: { at: 260 }
   }
 };
@@ -2383,6 +2392,221 @@ function buildViaduct(parent, from, to) {
     const band = place(group, 20.4, 0.7, 2.8, point.x, point.y - 1.05, point.z, coping);
     band.rotation.y = -point.theta;
   }
+}
+
+/// The girder bridge the new line crosses its river on: a steel deck on plate
+/// girders with a parapet either side, held on piers over the water. The river
+/// runs wide across the polder under it, with the boats and the reeds on it and
+/// the cars working the far bank road with their headlights on.
+function buildGirderBridge(parent, from, to) {
+  const group = new THREE.Group();
+  parent.add(group);
+  const dummy = new THREE.Object3D();
+
+  const steel = new THREE.MeshStandardMaterial({
+    color: 0x5b6470,
+    roughness: 0.55,
+    metalness: 0.6
+  });
+  const ironwork = new THREE.MeshStandardMaterial({
+    color: 0x39424c,
+    roughness: 0.7,
+    metalness: 0.45
+  });
+  const stone = new THREE.MeshStandardMaterial({ color: 0x9a9384, roughness: 0.95 });
+  const railing = new THREE.MeshStandardMaterial({
+    color: 0x2f4a3a,
+    roughness: 0.6,
+    metalness: 0.3
+  });
+
+  const step = 4;
+  const count = Math.ceil((to - from) / step);
+
+  // The deck under the ballast, and the girders with their parapets either
+  // side of the formation.
+  const deck = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(9.8, 0.5, step + 0.3),
+    ironwork,
+    count
+  );
+  const girders = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.5, 1.8, step + 0.3),
+    steel,
+    count * 2
+  );
+  const parapets = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.16, 0.9, step + 0.3),
+    railing,
+    count * 2
+  );
+
+  let girderIndex = 0;
+  let parapetIndex = 0;
+  for (let i = 0; i < count; i++) {
+    const distance = from + i * step + step / 2;
+    const point = routeAt(distance);
+
+    dummy.position.set(point.x, point.y - 0.62, point.z);
+    dummy.rotation.set(0, -point.theta, 0);
+    dummy.updateMatrix();
+    deck.setMatrixAt(i, dummy.matrix);
+
+    for (const side of [-1, 1]) {
+      const flange = routePoint(distance, side * 4.9);
+      dummy.position.set(flange.x, point.y - 0.1, flange.z);
+      dummy.rotation.set(0, -point.theta, 0);
+      dummy.updateMatrix();
+      girders.setMatrixAt(girderIndex++, dummy.matrix);
+
+      dummy.position.set(flange.x, point.y + 1.25, flange.z);
+      dummy.updateMatrix();
+      parapets.setMatrixAt(parapetIndex++, dummy.matrix);
+    }
+  }
+  for (const mesh of [deck, girders, parapets]) {
+    mesh.instanceMatrix.needsUpdate = true;
+    group.add(mesh);
+  }
+
+  // The abutments at each end, and the two piers standing in the water.
+  for (const distance of [from - 1.8, to + 1.8]) {
+    const point = routeAt(distance);
+    const height = Math.max(1.2, point.y + 0.4);
+    const block = place(group, 11.2, height, 3.6, point.x, height / 2 - 0.4, point.z, stone);
+    block.rotation.y = -point.theta;
+    block.castShadow = true;
+  }
+  for (const fraction of [1 / 3, 2 / 3]) {
+    const point = routeAt(from + (to - from) * fraction);
+    const height = Math.max(1.2, point.y + 0.4);
+    const pier = place(group, 1.6, height, 4.6, point.x, height / 2 - 0.4, point.z, stone);
+    pier.rotation.y = -point.theta;
+    pier.castShadow = true;
+  }
+
+  // The river running wide across the polder under the bridge.
+  const middle = (from + to) / 2;
+  const mid = routeAt(middle);
+  const river = new THREE.Group();
+  river.position.set(mid.x, 0, mid.z);
+  river.rotation.y = -mid.theta;
+  group.add(river);
+
+  const water = new THREE.Mesh(
+    new THREE.PlaneGeometry(560, 52),
+    new THREE.MeshStandardMaterial({
+      color: 0x4b7e93,
+      roughness: 0.28,
+      metalness: 0.35
+    })
+  );
+  water.rotation.x = -Math.PI / 2;
+  water.position.y = -0.03;
+  river.add(water);
+
+  // The boats lying on the water either side of the bridge.
+  const hull = new THREE.MeshStandardMaterial({ color: 0xdfe4e8, roughness: 0.6 });
+  const topside = new THREE.MeshStandardMaterial({
+    color: 0x27384a,
+    roughness: 0.5,
+    metalness: 0.2
+  });
+  for (const [across, along, yaw] of [
+    [-64, 9, 0.2],
+    [-28, -11, -0.15],
+    [74, 6, 0.1]
+  ]) {
+    const boat = new THREE.Group();
+    boat.position.set(across, 0, along);
+    boat.rotation.y = yaw;
+    river.add(boat);
+    place(boat, 4.2, 1.1, 10, 0, 0.55, 0, hull).castShadow = true;
+    place(boat, 3.2, 1.5, 4.2, 0, 1.85, -1.2, topside).castShadow = true;
+  }
+
+  // The reeds along both banks, in the shallows.
+  const reeds = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.16, 1.6, 0.16),
+    new THREE.MeshStandardMaterial({ color: 0x6d7a3f, roughness: 1 }),
+    240
+  );
+  let reedIndex = 0;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 120; i++) {
+      dummy.position.set(
+        (Math.random() - 0.5) * 340,
+        0.7,
+        side * (26.6 + Math.random() * 4)
+      );
+      dummy.rotation.set(
+        (Math.random() - 0.5) * 0.2,
+        Math.random() * Math.PI,
+        (Math.random() - 0.5) * 0.2
+      );
+      dummy.scale.set(1, 0.8 + Math.random() * 0.7, 1);
+      dummy.updateMatrix();
+      reeds.setMatrixAt(reedIndex++, dummy.matrix);
+    }
+  }
+  reeds.instanceMatrix.needsUpdate = true;
+  river.add(reeds);
+
+  // The road along the far bank, passing under the deck, and the cars
+  // working along it into the bridge with their headlights on.
+  const road = new THREE.Group();
+  road.position.set(mid.x, 0, mid.z);
+  road.rotation.y = -mid.theta;
+  group.add(road);
+
+  const tarmac = new THREE.MeshStandardMaterial({ color: 0x3b3b3d, roughness: 0.95 });
+  const marking = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.8 });
+  place(road, 340, 0.1, 7.4, 0, 0.02, 34, tarmac);
+  place(road, 340, 0.08, 0.3, 0, 0.06, 30.4, marking);
+  place(road, 340, 0.08, 0.3, 0, 0.06, 37.6, marking);
+
+  const headlamp = new THREE.MeshStandardMaterial({
+    color: 0xfff3d6,
+    emissive: 0xfff0c8,
+    emissiveIntensity: 1.3,
+    roughness: 0.4
+  });
+  const paint = [0xb3402f, 0x2f5f8a, 0xdfe3e6];
+  const cars = [];
+  for (let i = 0; i < 3; i++) {
+    const car = new THREE.Group();
+    car.rotation.y = Math.PI / 2;
+    car.position.set(-120 + i * 90, 0, 34);
+    road.add(car);
+    place(car, 1.8, 0.9, 4.2, 0, 0.6, 0, new THREE.MeshStandardMaterial({
+      color: paint[i],
+      roughness: 0.45,
+      metalness: 0.25
+    })).castShadow = true;
+    place(car, 1.6, 0.7, 2.0, 0, 1.25, -0.2, new THREE.MeshStandardMaterial({
+      color: 0x1b2530,
+      roughness: 0.3,
+      metalness: 0.4
+    }));
+    for (const side of [-1, 1]) {
+      place(car, 0.32, 0.16, 0.06, side * 0.62, 0.72, -2.1, headlamp);
+    }
+    cars.push({ model: car, across: -120 + i * 90, speed: 7 + i * 1.8 });
+  }
+
+  return {
+    from,
+    to,
+    at: middle,
+    /// The cars on the far bank road, working along under the bridge.
+    update(dt) {
+      for (const car of cars) {
+        car.across += car.speed * dt;
+        if (car.across > 150) car.across = -150;
+        car.model.position.set(car.across, 0, 34);
+      }
+    }
+  };
 }
 
 function buildCrossing(parent, at) {
@@ -3687,6 +3911,10 @@ export function buildWorld(root, time, weather) {
   // --- landmarks: the tunnel, the viaduct and the level crossing ---------
   buildTunnel(world, LANDMARKS.tunnel.from, LANDMARKS.tunnel.to);
   buildViaduct(world, LANDMARKS.viaduct.from, LANDMARKS.viaduct.to);
+  // The new line's own river, which it crosses on its girder bridge.
+  const bridge = LANDMARKS.bridge
+    ? buildGirderBridge(world, LANDMARKS.bridge.from, LANDMARKS.bridge.to)
+    : null;
   const crossing = buildCrossing(world, LANDMARKS.crossing.at);
 
   // Snow settles over the whole line when the day turns to it, and the leaves
@@ -3771,6 +3999,7 @@ export function buildWorld(root, time, weather) {
     landmarks: LANDMARKS,
     depot: DEPOT,
     crossing,
+    bridge,
     yards
   };
 }

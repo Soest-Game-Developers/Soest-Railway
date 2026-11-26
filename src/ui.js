@@ -125,6 +125,8 @@ export function buildHUD(stations, lines) {
   const nextWeather = make('div', 'sr-next-weather', next, '');
   // The goods workings, and where each of them is.
   const nextFreight = make('div', 'sr-next-freight', next, '');
+  // The river the line crosses on its girder bridge, named as it comes up.
+  const nextBridge = make('div', 'sr-next-disruption', next, '');
 
   // Swapping the camera: from outside the cab its desk is out of reach, so the
   // way back has to be a control on screen.
@@ -504,6 +506,7 @@ export function buildHUD(stations, lines) {
     nextDue,
     nextWeather,
     nextFreight,
+    nextBridge,
     viewButton,
     viewLabel,
     homeButton,

@@ -188,6 +188,7 @@ export const UNITS = [
   // behind it and `wagons` a rake that carries no one.
   {
     id: 'mat64v',
+    historical: true,
     name: 'Mat ’64 · Plan V',
     note: 'the two-car that pulls away smartly',
     topSpeed: 87,
@@ -224,6 +225,7 @@ export const UNITS = [
   },
   {
     id: 'mat64t',
+    historical: true,
     name: 'Mat ’64 · Plan T',
     note: 'the long four-car of the old fleet',
     topSpeed: 87,
@@ -260,6 +262,7 @@ export const UNITS = [
   },
   {
     id: 'hondekop',
+    historical: true,
     name: 'Hondekop · Mat ’54',
     note: 'the rounded nose of the old intercity',
     topSpeed: 87,
@@ -296,6 +299,7 @@ export const UNITS = [
   },
   {
     id: 'planu',
+    historical: true,
     name: 'Plan U · Mat ’62',
     note: 'one small car on its own',
     topSpeed: 75,
@@ -331,6 +335,7 @@ export const UNITS = [
   },
   {
     id: 'de1',
+    historical: true,
     name: 'DE1 · Blauwe Engel',
     note: 'the diesel car that rumbles away',
     topSpeed: 60,
@@ -368,6 +373,7 @@ export const UNITS = [
   },
   {
     id: 'de2',
+    historical: true,
     name: 'DE2 · Blauwe Engel',
     note: 'two diesel cars working together',
     topSpeed: 75,
@@ -405,6 +411,7 @@ export const UNITS = [
   },
   {
     id: 'locomotive',
+    historical: true,
     name: 'NS 1100 with coaches',
     note: 'the old electric and its coaches',
     topSpeed: 75,
@@ -442,6 +449,7 @@ export const UNITS = [
   },
   {
     id: 'goodsrake',
+    historical: true,
     name: 'Historical goods rake',
     note: 'the old wagons on the goods road',
     topSpeed: 50,

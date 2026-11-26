@@ -504,7 +504,11 @@ export class DriveScene extends Scene {
     }
 
     // The crowd waiting on every platform.
-    this.crowd = buildPassengers(STATIONS);
+    // The old stock brings the enthusiasts out: on a festival working the
+    // crowd is at the platform edge with their cameras.
+    this.crowd = buildPassengers(STATIONS, {
+      historical: Boolean(this.unit && this.unit.historical)
+    });
     this.root.add(this.crowd.group);
 
     // Rain, snow or leaves falling past the train, whichever the day is doing.
@@ -2283,8 +2287,11 @@ export class DriveScene extends Scene {
     // The rail is slippery in rain and iced over in snow, so the wheels let go
     // of it sooner on a cold day than they do on a wet one.
     const slip = this.weather.slip || 0;
+    // Climbing works the power out gently from a stand instead of opening it
+    // hard, so the wheels do not let go of the rail on the bank.
     this.slipping =
       slip > 0 &&
+      this.driveMode !== 'climb' &&
       !this.emergency &&
       direction !== 0 &&
       Math.abs(this.speed) < 1.6 * slip &&
@@ -2324,11 +2331,15 @@ export class DriveScene extends Scene {
       // a stand quicker than a loaded one. The mode the train is being
       // worked in changes how hard it pulls and how far it will coast.
       const load = this.load > 0 ? 1 : 1.12;
+      // Climbing is worked out from a stand and on the bank: it pulls far
+      // harder at walking pace, which is what gets a train away from a
+      // complete stop on a gradient, and gives that up above the speed the
+      // bank is taken at.
       const modePower =
         this.driveMode === 'speed'
           ? 1.15
           : this.driveMode === 'climb'
-            ? 1.0 + 0.4 * Math.max(0, 1 - Math.abs(this.speed) / 18)
+            ? 1.05 + 0.8 * Math.max(0, 1 - Math.abs(this.speed) / 11)
             : this.driveMode === 'eco'
               ? 0.86
               : 1;
@@ -2359,6 +2370,11 @@ export class DriveScene extends Scene {
     if (moving && brake > 0.05 && next * rolling <= 0) {
       // It has been brought to a stand rather than rolling back through it.
       this.speed = 0;
+    } else if (!moving && this.driveMode === 'climb' && power > 0.05) {
+      // Climbing holds the train from the first notch: it takes its weight
+      // on the bank rather than running back down it while the power is
+      // opened from a stand.
+      this.speed = Math.max(0, next);
     } else if (!moving && Math.abs(accel) < 0.06) {
       this.speed = 0;
     } else {

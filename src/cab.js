@@ -416,30 +416,18 @@ export function buildCab(root) {
   }
 
   // Rain on the glass, drawn just beyond the wiper blades so they sweep in
-  // front of it. The streaks scroll downwards, which is what makes it read as
-  // water running rather than a still pattern.
+  // front of it. Every drop is simulated: beads stand on the glass, heavy
+  // ones run down leaving a wet tail, and a blade clears only what it passes
+  // over.
   const rainCanvas = document.createElement('canvas');
-  rainCanvas.width = 256;
-  rainCanvas.height = 128;
+  rainCanvas.width = 320;
+  rainCanvas.height = 160;
   const rainCtx = rainCanvas.getContext('2d');
-  rainCtx.clearRect(0, 0, 256, 128);
-  for (let i = 0; i < 110; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 128;
-    const length = 8 + Math.random() * 44;
-    rainCtx.strokeStyle = `rgba(214, 234, 250, ${0.16 + Math.random() * 0.42})`;
-    rainCtx.lineWidth = 0.6 + Math.random() * 1.4;
-    rainCtx.beginPath();
-    rainCtx.moveTo(x, y);
-    rainCtx.lineTo(x + (Math.random() - 0.5) * 2.4, y + length);
-    rainCtx.stroke();
-  }
+  const GLASS_W = rainCanvas.width;
+  const GLASS_H = rainCanvas.height;
 
   const rainTexture = new THREE.CanvasTexture(rainCanvas);
   rainTexture.colorSpace = THREE.SRGBColorSpace;
-  rainTexture.wrapS = THREE.RepeatWrapping;
-  rainTexture.wrapT = THREE.RepeatWrapping;
-  rainTexture.repeat.set(2.2, 1.4);
 
   const rainMaterial = new THREE.MeshBasicMaterial({
     map: rainTexture,
@@ -447,6 +435,138 @@ export function buildCab(root) {
     opacity: 0,
     depthWrite: false
   });
+
+  const beads = [];
+  const runners = [];
+  const spread = (min, max) => min + Math.random() * (max - min);
+
+  const addBead = (x, y) => {
+    if (beads.length >= 190) return;
+    beads.push({
+      x: x === undefined ? spread(0, GLASS_W) : x,
+      y: y === undefined ? spread(0, GLASS_H) : y,
+      r: spread(0.9, 2.9),
+      alpha: spread(0.16, 0.5)
+    });
+  };
+
+  const addRunner = () => {
+    if (runners.length >= 30) return;
+    runners.push({
+      x: spread(0, GLASS_W),
+      y: spread(-20, GLASS_H * 0.7),
+      speed: spread(6, 26),
+      tail: spread(5, 22),
+      width: spread(0.9, 2.0),
+      alpha: spread(0.3, 0.62)
+    });
+  };
+
+  for (let i = 0; i < 120; i++) addBead();
+  for (let i = 0; i < 18; i++) addRunner();
+
+  /// How far a drop lies from a blade, in canvas pixels.
+  const distanceToBlade = (x, y, blade) => {
+    const dx = blade.x1 - blade.x0;
+    const dy = blade.y1 - blade.y0;
+    const length = dx * dx + dy * dy;
+    let t = length > 0 ? ((x - blade.x0) * dx + (y - blade.y0) * dy) / length : 0;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(x - (blade.x0 + dx * t), y - (blade.y0 + dy * t));
+  };
+
+  /// Paints the drops: runners with their wet tails, and the beads standing
+  /// on the glass between them.
+  const drawGlass = () => {
+    rainCtx.clearRect(0, 0, GLASS_W, GLASS_H);
+    rainCtx.lineCap = 'round';
+
+    for (const runner of runners) {
+      rainCtx.strokeStyle = `rgba(196, 224, 246, ${runner.alpha * 0.7})`;
+      rainCtx.lineWidth = runner.width;
+      rainCtx.beginPath();
+      rainCtx.moveTo(runner.x, runner.y);
+      rainCtx.lineTo(runner.x, runner.y - runner.tail);
+      rainCtx.stroke();
+
+      rainCtx.fillStyle = `rgba(228, 245, 255, ${Math.min(0.92, runner.alpha + 0.22)})`;
+      rainCtx.beginPath();
+      rainCtx.arc(runner.x, runner.y, runner.width * 0.95, 0, Math.PI * 2);
+      rainCtx.fill();
+    }
+
+    for (const bead of beads) {
+      rainCtx.fillStyle = `rgba(210, 234, 252, ${bead.alpha})`;
+      rainCtx.beginPath();
+      rainCtx.arc(bead.x, bead.y, bead.r, 0, Math.PI * 2);
+      rainCtx.fill();
+    }
+
+    rainTexture.needsUpdate = true;
+  };
+
+  let beadClock = 0;
+
+  /// One frame of water on the glass: it beads up in the rain, runs when it
+  /// gets heavy, and is wiped away only where a blade actually passes.
+  const simulateGlass = (dt, raining, wiping) => {
+    const blades = wipers.map((wiper) => {
+      const swing = wiper.group.rotation.z;
+      const pivotX = GLASS_W * (wiper.side < 0 ? 0.353 : 0.647);
+      const pivotY = GLASS_H * 0.95;
+      return {
+        x0: pivotX,
+        y0: pivotY,
+        x1: pivotX - Math.sin(swing) * GLASS_W * 0.34,
+        y1: pivotY - Math.cos(swing) * GLASS_H * 0.7
+      };
+    });
+
+    for (const runner of runners) {
+      runner.speed = Math.min(runner.speed + dt * 18, 95);
+      runner.y += runner.speed * dt;
+      runner.x += Math.sin(runner.y * 0.05) * dt * 1.6;
+
+      if (!wiping && Math.random() < dt * 0.8) {
+        addBead(runner.x + spread(-2, 2), runner.y);
+      }
+
+      if (runner.y - runner.tail > GLASS_H + 6) {
+        runner.y = spread(-24, -4);
+        runner.x = spread(0, GLASS_W);
+        runner.speed = spread(5, 22);
+        runner.tail = spread(4, 20);
+        runner.alpha = spread(0.28, 0.6);
+      }
+    }
+
+    if (raining) {
+      beadClock += dt * 26;
+      while (beadClock >= 1) {
+        beadClock -= 1;
+        addBead();
+      }
+      if (runners.length < 30 && Math.random() < dt * 2.2) addRunner();
+    }
+
+    if (wiping) {
+      const reach = 9;
+      for (let i = beads.length - 1; i >= 0; i--) {
+        const bead = beads[i];
+        if (blades.some((blade) => distanceToBlade(bead.x, bead.y, blade) < reach)) {
+          beads.splice(i, 1);
+        }
+      }
+      for (let i = runners.length - 1; i >= 0; i--) {
+        const runner = runners[i];
+        if (blades.some((blade) => distanceToBlade(runner.x, runner.y, blade) < reach + 3)) {
+          runners.splice(i, 1);
+        }
+      }
+    }
+
+    drawGlass();
+  };
 
   const rainGlass = new THREE.Mesh(
     new THREE.PlaneGeometry(WIN_HALF * 2 + 0.06, WIN_TOP - WIN_BOTTOM + 0.04),
@@ -520,15 +640,15 @@ export function buildCab(root) {
       }
 
       // Rain keeps running down the glass until the wipers are switched on and
-      // clear it, and builds up again from the moment they are switched off.
+      // clear it, and it beads up again from the moment they are switched off.
       const raining = (state.rain || 0) > 0;
       if (raining && !state.wipers) {
-        wetness = Math.min(1, wetness + dt * 0.55);
+        wetness = Math.min(1, wetness + dt * 0.4);
       } else {
-        wetness = Math.max(0, wetness - dt * 1.6);
+        wetness = Math.max(0, wetness - dt * (state.wipers ? 0.7 : 1.6));
       }
-      rainTexture.offset.y += dt * 0.45 * (0.4 + wetness);
-      rainMaterial.opacity = wetness * 0.85;
+      rainMaterial.opacity = wetness * 0.9;
+      if (wetness > 0.004) simulateGlass(dt, raining, state.wipers);
 
       // Speedometer needle.
       const ratio = Math.max(0, Math.min(1, state.speed / 55.5));

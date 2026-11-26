@@ -18,6 +18,7 @@ import {
 import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
 import { buildTrain } from '../train.js';
 import { buildPassengers } from '../passenger.js';
+import { buildRainfall } from '../rainfall.js';
 import { buildHUD } from '../ui.js';
 import {
   unlockAudio,
@@ -273,6 +274,11 @@ export class DriveScene extends Scene {
     // The crowd waiting on every platform.
     this.crowd = buildPassengers(STATIONS);
     this.root.add(this.crowd.group);
+
+    // Rain falling past the train, which only exists in the wet.
+    this.rainfall = buildRainfall();
+    this.rainfall.points.visible = wet;
+    this.root.add(this.rainfall.points);
 
     this.ui = buildHUD(STATIONS, DEPARTURES);
     this.ui.startButton.addEventListener('click', () => this.begin());
@@ -1094,6 +1100,7 @@ export class DriveScene extends Scene {
 
       camera.position.set(-5.0, 5.6, trainZ + 36);
       camera.lookAt(0, 2.4, trainZ + 4);
+      this.updateRain(dt, 1.6);
       this.sky.position.copy(camera.position);
       return;
     }
@@ -1114,7 +1121,15 @@ export class DriveScene extends Scene {
     camera.rotation.z = Math.sin(this.time * 5.3) * 0.0022 * speedRatio;
 
     this.cab.group.position.z = trainZ;
+    this.updateRain(dt, 3.2);
     this.sky.position.copy(camera.position);
+  }
+
+  /// The rain falling past the train, kept beyond the glass so no drop is ever
+  /// drawn inside the cab.
+  updateRain(dt, near) {
+    if (!this.rainfall.points.visible) return;
+    this.rainfall.update(dt, this.game.camera, this.speed, near);
   }
 
   cabState() {

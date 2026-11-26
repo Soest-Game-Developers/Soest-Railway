@@ -88,6 +88,11 @@ const CONTROL_LABELS = {
   controller: 'Power and brake — drag up or down'
 };
 
+/// Keeps a value between two limits.
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
 function formatDistance(metres) {
   if (metres <= 0) return '0 yd';
   if (metres > 400) return `${(metres / 1609.34).toFixed(2)} miles`;
@@ -268,6 +273,13 @@ export class DriveScene extends Scene {
     // The train seen from outside, and which of the two cameras is looking.
     // Swapping them is a change of view, never a pause: the run carries on.
     this.view = 'cab';
+    // Where the chase camera stands: round the train and how far off, which
+    // the driver can drag anywhere and pull in or push out.
+    this.chase = { yaw: -0.16, pitch: 0.1, distance: 33 };
+    this.chaseFocus = new THREE.Vector3();
+    this.chasePointers = new Map();
+    this.chaseDrag = null;
+    this.chasePinch = 0;
     this.train = buildTrain();
     this.root.add(this.train.group);
 
@@ -324,6 +336,28 @@ export class DriveScene extends Scene {
       }
       if (this.state !== 'running') return;
 
+      // Outside the cab, dragging the picture walks the camera round the
+      // train, and two fingers pinch it in and out.
+      if (this.view === 'outside') {
+        event.preventDefault();
+        this.chasePointers.set(event.pointerId, {
+          x: event.clientX,
+          y: event.clientY
+        });
+        if (this.chasePointers.size === 1) {
+          this.chaseDrag = { x: event.clientX, y: event.clientY };
+        } else if (this.chasePointers.size === 2) {
+          this.chaseDrag = null;
+          this.chasePinch = this.pointerSpread();
+        }
+        try {
+          canvas.setPointerCapture(event.pointerId);
+        } catch {
+          // Capture is a nicety; a drag still works without it.
+        }
+        return;
+      }
+
       const control = this.pickControl(event);
       if (!control) return;
 
@@ -342,6 +376,37 @@ export class DriveScene extends Scene {
     };
 
     this.onPointerMove = (event) => {
+      // The chase camera: one finger drags it round the train, two pinch it
+      // closer or further out.
+      if (this.view === 'outside' && this.state === 'running') {
+        if (!this.chasePointers.has(event.pointerId)) return;
+        this.chasePointers.set(event.pointerId, {
+          x: event.clientX,
+          y: event.clientY
+        });
+
+        if (this.chasePointers.size >= 2) {
+          event.preventDefault();
+          const pinch = this.pointerSpread();
+          if (this.chasePinch > 0 && pinch > 0) {
+            this.setChaseDistance(this.chase.distance * (this.chasePinch / pinch));
+            this.chasePinch = pinch;
+          }
+          return;
+        }
+
+        if (!this.chaseDrag) return;
+        event.preventDefault();
+        this.chase.yaw -= (event.clientX - this.chaseDrag.x) * 0.005;
+        this.chase.pitch = clamp(
+          this.chase.pitch + (event.clientY - this.chaseDrag.y) * 0.004,
+          0.02,
+          1.1
+        );
+        this.chaseDrag = { x: event.clientX, y: event.clientY };
+        return;
+      }
+
       if (!this.dragState) {
         this.hoverControl(event);
         return;
@@ -351,10 +416,26 @@ export class DriveScene extends Scene {
       this.setController(this.dragState.startValue + delta);
     };
 
-    this.onPointerUp = () => {
+    this.onPointerUp = (event) => {
+      if (event && event.pointerId !== undefined) {
+        this.chasePointers.delete(event.pointerId);
+      } else {
+        this.chasePointers.clear();
+      }
+      if (this.chasePointers.size === 0) {
+        this.chaseDrag = null;
+        this.chasePinch = 0;
+      }
       this.dragState = null;
       this.hideTooltip();
       if (this.hornOn) this.stopHorn();
+    };
+
+    // A mouse wheel pulls the chase camera in and pushes it out.
+    this.onWheel = (event) => {
+      if (this.view !== 'outside' || this.state !== 'running') return;
+      event.preventDefault();
+      this.setChaseDistance(this.chase.distance + event.deltaY * 0.06);
     };
 
     this.onPointerLeave = () => this.hideTooltip();
@@ -417,6 +498,7 @@ export class DriveScene extends Scene {
     canvas.addEventListener('pointerup', this.onPointerUp);
     canvas.addEventListener('pointercancel', this.onPointerUp);
     canvas.addEventListener('pointerleave', this.onPointerLeave);
+    canvas.addEventListener('wheel', this.onWheel, { passive: false });
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
@@ -554,7 +636,9 @@ export class DriveScene extends Scene {
     this.ui.viewButton.title = outside ? 'Back to the cab' : 'Outside view';
     this.hideTooltip();
     this.flash(
-      outside ? 'Outside view — press T to return to the cab' : 'Back in the cab',
+      outside
+        ? 'Outside view — drag to move the camera, T to return to the cab'
+        : 'Back in the cab',
       'info'
     );
   }
@@ -1091,15 +1175,27 @@ export class DriveScene extends Scene {
     this.beam.intensity = this.headlights ? this.timeOfDay.beam : 0;
 
     if (this.view === 'outside') {
-      // Behind and above the train, looking along it: the line it is running
-      // and the platform it is standing at, with the cab out of the way. The
-      // camera rides below the footbridges and clear of the catenary masts.
+      // Behind and above the train at first, looking along it: the line it is
+      // running and the platform it is standing at, with the cab out of the
+      // way. The driver can drag the camera anywhere round the train from
+      // here, and pull it in close or push it out for a long view.
       this.train.group.visible = true;
       this.cab.group.visible = false;
       this.look = 0;
 
-      camera.position.set(-5.0, 5.6, trainZ + 36);
-      camera.lookAt(0, 2.4, trainZ + 4);
+      const orbit =
+        (this.keys.has('ArrowLeft') || this.keys.has('KeyA') ? 1 : 0) -
+        (this.keys.has('ArrowRight') || this.keys.has('KeyD') ? 1 : 0);
+      this.chase.yaw += orbit * dt * 1.3;
+
+      const focus = this.chaseFocus.set(0, 2.4, trainZ + 6);
+      const level = Math.cos(this.chase.pitch);
+      camera.position.set(
+        focus.x + Math.sin(this.chase.yaw) * level * this.chase.distance,
+        focus.y + Math.sin(this.chase.pitch) * this.chase.distance,
+        focus.z + Math.cos(this.chase.yaw) * level * this.chase.distance
+      );
+      camera.lookAt(focus.x, focus.y, focus.z);
       this.updateRain(dt, 1.6);
       this.sky.position.copy(camera.position);
       return;
@@ -1123,6 +1219,20 @@ export class DriveScene extends Scene {
     this.cab.group.position.z = trainZ;
     this.updateRain(dt, 3.2);
     this.sky.position.copy(camera.position);
+  }
+
+  /// How far apart two fingers are on the glass, for pinching the chase
+  /// camera in and out.
+  pointerSpread() {
+    const points = [...this.chasePointers.values()];
+    if (points.length < 2) return 0;
+    return Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+  }
+
+  /// How far the chase camera stands from the train, kept clear of the unit
+  /// itself so it never ends up inside it.
+  setChaseDistance(value) {
+    this.chase.distance = clamp(value, 20, 90);
   }
 
   /// The rain falling past the train, kept beyond the glass so no drop is ever
@@ -1329,6 +1439,7 @@ export class DriveScene extends Scene {
       canvas.removeEventListener('pointerup', this.onPointerUp);
       canvas.removeEventListener('pointercancel', this.onPointerUp);
       canvas.removeEventListener('pointerleave', this.onPointerLeave);
+      canvas.removeEventListener('wheel', this.onWheel);
     }
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);

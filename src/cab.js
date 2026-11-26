@@ -237,6 +237,14 @@ function buildDesk(group, unit) {
   face.rotation.x = -Math.PI / 2;
   dialGroup.add(face);
 
+  // The bezel the dial sits in, so the face reads as a gauge in the pod.
+  const bezel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.205, 0.21, 0.05, 32, 1, true),
+    MATERIALS.bezel
+  );
+  bezel.position.y = -0.02;
+  dialGroup.add(bezel);
+
   const needlePivot = new THREE.Group();
   needlePivot.position.y = 0.006;
   dialGroup.add(needlePivot);
@@ -277,11 +285,15 @@ function buildDesk(group, unit) {
       depthWrite: false
     })
   );
-  plate.rotation.x = -Math.PI / 2;
-  plate.position.set(dialX, 1.008, -1.7);
+  // The plate reads out on the face of the pod, so it is fixed to something
+  // rather than lying over it.
+  plate.position.set(dialX, 0.95, -1.635);
   desk.add(plate);
 
-  // Small lamp cluster beside the dial.
+  // Small lamp cluster beside the dial, set into a panel of its own so the
+  // lamps are on something rather than floating over the desk.
+  box(desk, 0.34, 0.17, 0.05, -0.14, 0.9, -1.66, MATERIALS.bezel);
+
   const lampColours = [0xff4d3d, 0xffc93d, 0x4ade80, 0x4aa8ff];
   const lamps = lampColours.map((colour, index) => {
     const material = new THREE.MeshStandardMaterial({

@@ -218,6 +218,8 @@ export class DriveScene extends Scene {
       foggy ? time.ambientIntensity + (time.id === 'night' ? 0.12 : 0.45) : time.ambientIntensity
     );
     this.root.add(ambient);
+    this.ambient = ambient;
+    this.ambientBase = ambient.intensity;
 
     // The sun is low at dusk, which is what throws the long shadows across
     // the platforms; at night it is only the moon, and the lamps and the
@@ -225,6 +227,8 @@ export class DriveScene extends Scene {
     const sun = new THREE.DirectionalLight(time.sunColour, time.sunIntensity);
     this.root.add(sun);
     this.sun = sun;
+    this.sunLight = sun;
+    this.sunBase = sun.intensity;
 
     this.sunTarget = new THREE.Object3D();
     this.root.add(this.sunTarget);
@@ -259,6 +263,8 @@ export class DriveScene extends Scene {
 
     const world = buildWorld(this.root, this.timeOfDay);
     this.sky = world.sky;
+    this.landmarks = world.landmarks;
+    this.tunnelFade = 0;
     // The sky is the time of day's own: pale in the morning, amber at dusk
     // and almost gone at night.
     this.sky.material.color.copy(new THREE.Color(time.skyTint));
@@ -1159,6 +1165,15 @@ export class DriveScene extends Scene {
   update(dt) {
     this.time += dt;
 
+    // The tunnel closes the light and the sound of the line in for the few
+    // seconds the unit is inside the ridge.
+    const tunnel = this.landmarks.tunnel;
+    const insideTunnel = this.distance > tunnel.from && this.distance < tunnel.to;
+    this.tunnelFade +=
+      ((insideTunnel ? 1 : 0) - this.tunnelFade) * Math.min(1, dt * 5);
+    this.ambient.intensity = this.ambientBase * (1 - 0.82 * this.tunnelFade);
+    this.sunLight.intensity = this.sunBase * (1 - 0.85 * this.tunnelFade);
+
     if (this.state === 'running') {
       // The service clock only advances while the train is in the driver's
       // hands: it stops for a pause and never runs on the title card.
@@ -1289,7 +1304,8 @@ export class DriveScene extends Scene {
 
     setRailNoise(
       ((Math.abs(this.speed) / 50) * 0.22 + (Math.abs(this.speed) > 0.2 ? 0.02 : 0)) *
-        this.unit.rail
+        this.unit.rail *
+        (1 - 0.62 * this.tunnelFade)
     );
   }
 

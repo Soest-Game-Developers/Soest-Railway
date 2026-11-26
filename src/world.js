@@ -1771,6 +1771,234 @@ function buildCatenary(parent) {
 }
 
 // ---------------------------------------------------------------------------
+// landmarks: the tunnel, the viaduct and the level crossing
+// ---------------------------------------------------------------------------
+
+/// Where each landmark stands, in route metres.
+export const LANDMARKS = {
+  tunnel: { from: 1860, to: 2010 },
+  viaduct: { from: 2290, to: 2410 },
+  crossing: { at: 250 }
+};
+
+function buildTunnel(parent, from, to) {
+  const group = new THREE.Group();
+  parent.add(group);
+  const dummy = new THREE.Object3D();
+
+  const lining = new THREE.MeshStandardMaterial({
+    color: 0x17181a,
+    roughness: 1,
+    side: THREE.DoubleSide
+  });
+  const stone = new THREE.MeshStandardMaterial({ color: 0x5a554c, roughness: 0.95 });
+
+  // The bore: a wall either side and a roof over them, in short lengths so
+  // it follows the curve and the climb of the line.
+  const step = 6;
+  const count = Math.ceil((to - from) / step);
+  const walls = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.7, 6.2, step + 0.5),
+    lining,
+    count * 2
+  );
+  const roof = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(13.6, 0.7, step + 0.5),
+    lining,
+    count
+  );
+
+  let wallIndex = 0;
+  for (let i = 0; i < count; i++) {
+    const distance = from + i * step + step / 2;
+    const point = routeAt(distance);
+    const yaw = -point.theta;
+
+    for (const side of [-1, 1]) {
+      const spot = routePoint(distance, side * 6.7);
+      dummy.position.set(spot.x, point.y + 2.9, spot.z);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      walls.setMatrixAt(wallIndex++, dummy.matrix);
+    }
+
+    dummy.position.set(point.x, point.y + 6.0, point.z);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.updateMatrix();
+    roof.setMatrixAt(i, dummy.matrix);
+  }
+
+  walls.instanceMatrix.needsUpdate = true;
+  roof.instanceMatrix.needsUpdate = true;
+  group.add(walls, roof);
+
+  // The cable troughing down the cess inside the bore.
+  const trough = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.5, 0.5, step + 0.6),
+    new THREE.MeshStandardMaterial({ color: 0x3a3a3c, roughness: 1 }),
+    count
+  );
+  for (let i = 0; i < count; i++) {
+    const distance = from + i * step + step / 2;
+    const spot = routePoint(distance, -5.4);
+    dummy.position.set(spot.x, spot.y + 0.45, spot.z);
+    dummy.rotation.set(0, -spot.theta, 0);
+    dummy.updateMatrix();
+    trough.setMatrixAt(i, dummy.matrix);
+  }
+  trough.instanceMatrix.needsUpdate = true;
+  group.add(trough);
+
+  // The portals, each with a lit lamp over the opening.
+  const lampMaterial = new THREE.MeshStandardMaterial({
+    color: 0xfff0c0,
+    emissive: 0xffe9a8,
+    emissiveIntensity: 1.6,
+    roughness: 0.4
+  });
+
+  for (const [at, facing] of [[from, 1], [to, -1]]) {
+    const portal = new THREE.Group();
+    const point = routePoint(at);
+    portal.position.set(point.x, point.y, point.z);
+    portal.rotation.y = -point.theta + (facing > 0 ? 0 : Math.PI);
+    group.add(portal);
+
+    for (const side of [-1, 1]) {
+      place(portal, 3.4, 8.4, 2.2, side * 8.2, 4.2, 0, stone).castShadow = true;
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), lampMaterial);
+      lamp.position.set(side * 3.0, 5.6, 1.2);
+      portal.add(lamp);
+    }
+    place(portal, 13.6, 2.4, 2.2, 0, 7.6, 0, stone).castShadow = true;
+    place(portal, 22, 1.0, 3.0, 0, 8.9, 0.4, stone);
+  }
+}
+
+function buildViaduct(parent, from, to) {
+  const group = new THREE.Group();
+  parent.add(group);
+  const dummy = new THREE.Object3D();
+
+  const stone = new THREE.MeshStandardMaterial({ color: 0x9a9384, roughness: 0.95 });
+  const coping = new THREE.MeshStandardMaterial({ color: 0xb3ac9c, roughness: 0.9 });
+
+  const step = 6;
+  const count = Math.ceil((to - from) / step);
+  const deck = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(20, 0.8, step + 0.4),
+    stone,
+    count
+  );
+  const parapet = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.7, 1.4, step + 0.4),
+    coping,
+    count * 2
+  );
+
+  let parapetIndex = 0;
+  for (let i = 0; i < count; i++) {
+    const distance = from + i * step + step / 2;
+    const point = routeAt(distance);
+    const yaw = -point.theta;
+
+    // The deck carries the ballast, so it sits under it rather than round it.
+    dummy.position.set(point.x, point.y - 0.95, point.z);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    deck.setMatrixAt(i, dummy.matrix);
+
+    for (const side of [-1, 1]) {
+      const spot = routePoint(distance, side * 10.0);
+      dummy.position.set(spot.x, point.y + 0.1, spot.z);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.updateMatrix();
+      parapet.setMatrixAt(parapetIndex++, dummy.matrix);
+    }
+  }
+  deck.instanceMatrix.needsUpdate = true;
+  parapet.instanceMatrix.needsUpdate = true;
+  group.add(deck, parapet);
+
+  // The piers, from the meadow up to the deck, with a band of stone over
+  // each opening.
+  const pierCount = 6;
+  for (let i = 0; i <= pierCount; i++) {
+    const distance = from + ((to - from) * i) / pierCount;
+    const point = routePoint(distance);
+    const height = Math.max(1.5, point.y - 1.35);
+
+    const pier = place(group, 3.6, height, 2.6, point.x, height / 2, point.z, stone);
+    pier.rotation.y = -point.theta;
+    pier.castShadow = true;
+
+    const band = place(group, 20.4, 0.7, 2.8, point.x, point.y - 1.05, point.z, coping);
+    band.rotation.y = -point.theta;
+  }
+}
+
+function buildCrossing(parent, at) {
+  const group = new THREE.Group();
+  const point = routePoint(at);
+  group.position.set(point.x, point.y, point.z);
+  group.rotation.y = -point.theta;
+  parent.add(group);
+
+  // The road across the line, and the lane of cars waiting at the barriers.
+  const road = place(group, 66, 0.06, 9.4, 0, 0.02, 0, new THREE.MeshStandardMaterial({
+    color: 0x3b3b3d,
+    roughness: 0.95
+  }));
+  road.receiveShadow = true;
+
+  place(group, 66, 0.07, 0.3, 0, 0.04, 4.9, new THREE.MeshStandardMaterial({
+    color: 0xe8e8e2,
+    roughness: 0.8
+  }));
+  place(group, 66, 0.07, 0.3, 0, 0.04, -4.9, new THREE.MeshStandardMaterial({
+    color: 0xe8e8e2,
+    roughness: 0.8
+  }));
+
+  const post = new THREE.MeshStandardMaterial({ color: 0x2b2f34, roughness: 0.8 });
+  const arm = new THREE.MeshStandardMaterial({ color: 0xd23b2a, roughness: 0.7 });
+  const lamp = new THREE.MeshStandardMaterial({
+    color: 0x2a0b0b,
+    emissive: 0xff3b2a,
+    emissiveIntensity: 1.4,
+    roughness: 0.4
+  });
+
+  for (const side of [-1, 1]) {
+    const pole = place(group, 0.28, 3.0, 0.28, side * 10.5, 1.5, 5.6, post);
+    pole.castShadow = true;
+    place(group, 2.0, 0.9, 0.16, side * 10.5, 3.4, 5.6, arm);
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), lamp);
+    beacon.position.set(side * 10.5, 3.1, 5.75);
+    group.add(beacon);
+  }
+
+  // A lane of waiting cars on the near side, and two the other way.
+  const carColours = [0x8a2c2c, 0x2f4a6b, 0x6b6b6b, 0x2f5d3f];
+  const car = (x, z, colour) => {
+    const body = place(group, 1.9, 1.1, 4.3, x, 0.6, z,
+      new THREE.MeshStandardMaterial({ color: colour, roughness: 0.5, metalness: 0.2 }));
+    body.castShadow = true;
+    place(group, 1.7, 0.6, 2.1, x, 1.4, z - 0.2,
+      new THREE.MeshStandardMaterial({ color: 0x1b2530, roughness: 0.4 }));
+  };
+
+  for (let i = 0; i < 4; i++) {
+    car(10 + i * 5.4, 11 + i * 0.4, carColours[i % carColours.length]);
+  }
+  for (let i = 0; i < 2; i++) {
+    car(-16 - i * 5.6, -10 + i * 0.5, carColours[(i + 2) % carColours.length]);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // the world
 // ---------------------------------------------------------------------------
 
@@ -1907,6 +2135,42 @@ export function buildWorld(root, time) {
   buildLineside(world);
   buildUtrecht(world, shared);
 
+  // --- landmarks: the tunnel, the viaduct and the level crossing ---------
+  buildTunnel(world, LANDMARKS.tunnel.from, LANDMARKS.tunnel.to);
+  buildViaduct(world, LANDMARKS.viaduct.from, LANDMARKS.viaduct.to);
+  buildCrossing(world, LANDMARKS.crossing.at);
+
+  // The river the viaduct crosses, running across the line under it, with
+  // the meadows either side of the water.
+  const riverPoint = routeAt((LANDMARKS.viaduct.from + LANDMARKS.viaduct.to) / 2);
+  const water = new THREE.Mesh(
+    new THREE.PlaneGeometry(620, 48),
+    new THREE.MeshStandardMaterial({
+      color: 0x4b7e93,
+      roughness: 0.3,
+      metalness: 0.35
+    })
+  );
+  water.rotation.x = -Math.PI / 2;
+  water.position.set(riverPoint.x, -0.02, riverPoint.z);
+  world.add(water);
+
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 12; i++) {
+      const bank = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(1, 0),
+        new THREE.MeshStandardMaterial({ color: 0x54703f, roughness: 1, flatShading: true })
+      );
+      bank.position.set(
+        riverPoint.x + (Math.random() - 0.5) * 480,
+        0.3,
+        riverPoint.z + side * (26 + Math.random() * 8)
+      );
+      bank.scale.set(6 + Math.random() * 8, 1.6 + Math.random() * 1.6, 4 + Math.random() * 4);
+      world.add(bank);
+    }
+  }
+
   buildFootbridge(world, -1080, true);
   buildFootbridge(world, -2180);
 
@@ -1940,5 +2204,5 @@ export function buildWorld(root, time) {
   bufferBar.position.set(0, 1.55, 0.65);
   bufferGroup.add(bufferBar);
 
-  return { sky, signals, distants, restrictions, lampGlow };
+  return { sky, signals, distants, restrictions, lampGlow, landmarks: LANDMARKS };
 }

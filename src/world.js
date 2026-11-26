@@ -3001,8 +3001,9 @@ function buildJunction(parent, at, shared) {
   boardGroup.add(boardFace);
 }
 
-/// The goods yard at a cargo station: a raised dock along the road, a crane
-/// over it, and the cargo stacked beside it — what a freight calls for.
+/// The goods yard at a cargo station: its own roads trailing off the running
+/// line, a raised dock the train is drawn alongside, a crane over the wagon
+/// and the cargo stacked beside it — what a freight calls for.
 function buildYard(parent, yard, shared) {
   const group = new THREE.Group();
   const point = routePoint(yard.at);
@@ -3017,26 +3018,161 @@ function buildYard(parent, yard, shared) {
     metalness: 0.5
   });
   const crate = new THREE.MeshStandardMaterial({ color: 0x9a6a2c, roughness: 0.9 });
+  const rail = new THREE.MeshStandardMaterial({
+    color: 0x9aa3ad,
+    roughness: 0.32,
+    metalness: 0.8
+  });
+  const ballast = new THREE.MeshStandardMaterial({ color: 0x6d6a62, roughness: 1 });
+  const sleeper = new THREE.MeshStandardMaterial({ color: 0x4a4038, roughness: 1 });
+  const stopLamp = new THREE.MeshStandardMaterial({ color: 0xcc2b1f, roughness: 0.7 });
 
-  // The dock, just off the road at wagon floor height, and its coping.
+  // The dock, just off the running line at wagon floor height, so a freight
+  // drawn alongside it stands at the dock, and its coping.
   place(group, 3.2, 1.1, 34, -3.9, 0.55, 0, dock).castShadow = true;
   place(group, 0.24, 0.1, 34, -2.35, 1.12, 0, shared.postMat);
   for (let i = -3; i <= 3; i++) {
     place(group, 0.14, 1.1, 0.14, -2.3, 0.55, i * 5, shared.postMat);
   }
 
-  // The crane: a post and its jib over the dock.
-  place(group, 0.3, 5.2, 0.3, -5.4, 2.6, 6, steel).castShadow = true;
-  const jib = place(group, 0.26, 0.26, 5.4, -5.4, 5.0, 3.4, steel);
-  jib.castShadow = true;
-  place(group, 0.5, 1.4, 0.5, -5.4, 3.2, 0.9, steel);
+  // --- the yard's own roads off the running line ------------------------
+  // One road swings across off the running line ahead of the dock, and a
+  // second trails off the first, so the wagons are worked clear of the
+  // running line under the crane.
+  const roads = new THREE.Group();
+  parent.add(roads);
 
-  // The cargo waiting on the dock, and a stack beside the shed.
+  const roadA = {
+    from: yard.at - 46,
+    to: yard.at + 46,
+    fromLateral: -7.4,
+    toLateral: -7.4
+  };
+  const roadB = {
+    from: yard.at - 24,
+    to: yard.at + 52,
+    fromLateral: -12.6,
+    toLateral: -12.6
+  };
+  const turnoutA = {
+    from: yard.at - 70,
+    to: yard.at - 46,
+    fromLateral: 0,
+    toLateral: -7.4
+  };
+  const turnoutB = {
+    from: yard.at - 44,
+    to: yard.at - 24,
+    fromLateral: -7.4,
+    toLateral: -12.6
+  };
+
+  const materials = { rail, ballast, sleeper };
+  for (const road of [turnoutA, roadA, turnoutB, roadB]) {
+    layYardRoad(roads, road, materials);
+  }
+
+  // A buffer stop at the end of each road, with its red beam facing the
+  // wagons, so the yard is worked within itself.
+  for (const [distance, lateral] of [
+    [roadA.to, roadA.toLateral],
+    [roadB.to, roadB.toLateral]
+  ]) {
+    const spot = routePoint(distance, lateral);
+    const buffer = new THREE.Group();
+    buffer.position.set(spot.x, spot.y, spot.z);
+    buffer.rotation.y = -spot.theta;
+    roads.add(buffer);
+    place(buffer, 2.6, 1.2, 1.4, 0, 0.9, 0, steel).castShadow = true;
+    place(buffer, 2.8, 0.34, 0.2, 0, 1.55, -0.65, stopLamp);
+  }
+
+  // The crane: a mast standing between the two roads, its jib reaching out
+  // over the wagon on the dock road and its hoist hanging over the load.
+  const crane = new THREE.Group();
+  crane.position.set(-10, 0, 10);
+  group.add(crane);
+  place(crane, 0.34, 5.6, 0.34, 0, 2.85, 0, steel).castShadow = true;
+  place(crane, 1.0, 1.4, 1.0, 0, 0.85, 0, steel);
+  place(crane, 3.0, 0.28, 0.28, 1.5, 5.5, 0, steel).castShadow = true;
+  place(crane, 1.2, 0.5, 0.5, -0.9, 5.35, 0, steel);
+  place(crane, 0.06, 2.5, 0.06, 2.6, 4.2, 0, steel);
+  place(crane, 1.1, 0.16, 0.6, 2.6, 2.9, 0, steel);
+
+  // The cargo waiting to be moved: containers stacked on the dock, and a
+  // stack standing between the two roads, ready to be picked up.
   for (let i = 0; i < 6; i++) {
     place(group, 2.4, 2.4, 6.0, -4.0, 2.3, -12 + i * 6.6, crate).castShadow = true;
   }
   for (let i = 0; i < 4; i++) {
-    place(group, 2.4, 2.4, 6.0, -7.6, 1.3 + (i % 2) * 2.4, -14 + (i >> 1) * 7, crate).castShadow = true;
+    place(group, 2.0, 2.4, 6.0, -10.0, 1.0 + (i % 2) * 2.4, -8 + (i >> 1) * 7, crate).castShadow = true;
+  }
+}
+
+/// Lays one of the yard's roads along the line: the ballast apron it stands
+/// on, its sleepers and its rails in short lengths, so the road follows the
+/// curve and swings between the laterals it trails across.
+function layYardRoad(parent, road, materials) {
+  const step = 2.2;
+  const spans = Math.max(1, Math.ceil((road.to - road.from) / step));
+  const dummy = new THREE.Object3D();
+
+  const apron = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(3.6, 0.26, step + 0.2),
+    materials.ballast,
+    spans
+  );
+  const sleepers = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(2 * GAUGE_HALF + 0.6, 0.16, 0.26),
+    materials.sleeper,
+    spans * 3
+  );
+  const rails = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.075, 0.17, step + 0.1),
+    materials.rail,
+    spans * 2
+  );
+
+  const slope = (road.toLateral - road.fromLateral) / (road.to - road.from);
+  let apronIndex = 0;
+  let sleeperIndex = 0;
+  let railIndex = 0;
+
+  for (let i = 0; i < spans; i++) {
+    const t = (i + 0.5) / spans;
+    const distance = road.from + (road.to - road.from) * t;
+    const lateral = road.fromLateral + (road.to - road.fromLateral) * t;
+    const point = routePoint(distance, lateral);
+
+    dummy.position.set(point.x, point.y - 0.2, point.z);
+    dummy.rotation.set(0, -point.theta, 0);
+    dummy.updateMatrix();
+    apron.setMatrixAt(apronIndex++, dummy.matrix);
+
+    // Sleepers in the four-foot, three to each length of the road.
+    for (let j = 0; j < 3; j++) {
+      const along = distance + (j - 1) * (step / 3);
+      const sleeperLateral =
+        road.fromLateral + (road.to - road.fromLateral) * ((along - road.from) / (road.to - road.from));
+      const bed = routePoint(along, sleeperLateral);
+      dummy.position.set(bed.x, bed.y + 0.09, bed.z);
+      dummy.rotation.set(0, -bed.theta, 0);
+      dummy.updateMatrix();
+      sleepers.setMatrixAt(sleeperIndex++, dummy.matrix);
+    }
+
+    for (const side of [-1, 1]) {
+      const spot = routePoint(distance, lateral + side * GAUGE_HALF);
+      dummy.position.set(spot.x, spot.y + 0.225, spot.z);
+      dummy.rotation.set(0, -spot.theta + Math.atan(slope), 0);
+      dummy.updateMatrix();
+      rails.setMatrixAt(railIndex++, dummy.matrix);
+    }
+  }
+
+  for (const mesh of [apron, sleepers, rails]) {
+    mesh.instanceMatrix.needsUpdate = true;
+    parent.add(mesh);
   }
 }
 

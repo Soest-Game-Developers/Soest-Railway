@@ -3163,7 +3163,7 @@ export class DriveScene extends Scene {
           : `Platform ${this.platformOf(this.stationIndex)}`;
       ui.nextDistance.textContent =
         this.stopPhase === 'stopped'
-          ? 'At the platform'
+          ? (this.working === 'freight' ? 'At the dock' : 'At the platform')
           : `in ${formatDistance(station.at - this.distance)}`;
 
       const booked = `Due ${formatClock(this.serviceStart + station.due)}`;

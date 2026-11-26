@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { PLATFORM_TOP } from './world.js';
 import { routePoint } from './route.js';
+import { blockSpecs, faceSpec, faceTexture } from './person.js';
 
 /// How many of the crowd are drawn on the busiest platform. The count in the
 /// HUD is the real one; this only limits what geometry is on the platform.
@@ -89,7 +90,7 @@ export function buildPassengers(stations) {
     }
   });
 
-  const parts = partSpecs().map((spec) => {
+  const parts = blockSpecs().map((spec) => {
     const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
     const mesh = new THREE.InstancedMesh(
       spec.geometry,
@@ -102,10 +103,25 @@ export function buildPassengers(stations) {
     return { ...spec, mesh };
   });
 
+  // The face in front of every head, so a figure reads as a person.
+  const face = faceSpec();
+  const faceMesh = new THREE.InstancedMesh(
+    face.geometry,
+    new THREE.MeshBasicMaterial({
+      map: faceTexture(),
+      transparent: true,
+      depthWrite: false
+    }),
+    Math.max(1, people.length)
+  );
+  faceMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  faceMesh.frustumCulled = false;
+  group.add(faceMesh);
+
   const colour = new THREE.Color();
   people.forEach((person, index) => {
     for (const part of parts) {
-      colour.set(person[part.colourKey]);
+      colour.set(person[part.colour]);
       part.mesh.setColorAt(index, colour);
     }
   });
@@ -118,16 +134,22 @@ export function buildPassengers(stations) {
     // Whoever has gone through the doorway is no longer on the platform.
     const shown = person.state !== 'aboard';
     for (const part of parts) {
-      dummy.position.set(person.x, person.y + part.y, person.z);
+      dummy.position.set(person.x + part.x, person.y + part.y, person.z + part.z);
       dummy.rotation.set(0, person.yaw, 0);
       dummy.scale.setScalar(shown ? 1 : 0.0001);
       dummy.updateMatrix();
       part.mesh.setMatrixAt(index, dummy.matrix);
     }
+    dummy.position.set(person.x + face.x, person.y + face.y, person.z + face.z);
+    dummy.rotation.set(0, person.yaw, 0);
+    dummy.scale.setScalar(shown ? 1 : 0.0001);
+    dummy.updateMatrix();
+    faceMesh.setMatrixAt(index, dummy.matrix);
   };
 
   const flush = () => {
     for (const part of parts) part.mesh.instanceMatrix.needsUpdate = true;
+    faceMesh.instanceMatrix.needsUpdate = true;
   };
 
   people.forEach((person, index) => write(person, index));

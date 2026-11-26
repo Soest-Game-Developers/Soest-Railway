@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { routePoint } from './route.js';
 import { guardWhistle as staffWhistle } from './audio.js';
+import { buildPerson } from './person.js';
 
 const PAINT = [0xb3402f, 0x2f5f8a, 0xdfe3e6, 0x3b3f44, 0x8a8f95, 0x6a7f4a];
 const COATS = [0x22304a, 0x3b4450, 0x4a4034, 0x53303a, 0x2c3a3a];
@@ -37,28 +38,15 @@ function car(colour) {
   return { group, brake };
 }
 
-function person(colour) {
-  const group = new THREE.Group();
-  const legs = new THREE.Mesh(
-    new THREE.BoxGeometry(0.3, 0.85, 0.2),
-    new THREE.MeshStandardMaterial({ color: 0x2b3340, roughness: 1 })
-  );
-  legs.position.y = 0.43;
-  group.add(legs);
-  const torso = new THREE.Mesh(
-    new THREE.BoxGeometry(0.42, 0.62, 0.26),
-    new THREE.MeshStandardMaterial({ color: colour, roughness: 1 })
-  );
-  torso.position.y = 1.12;
-  group.add(torso);
-  const head = new THREE.Mesh(
-    new THREE.SphereGeometry(0.115, 10, 8),
-    new THREE.MeshStandardMaterial({ color: 0xe8c3a0, roughness: 1 })
-  );
-  head.position.y = 1.55;
-  group.add(head);
-  return group;
+function figure(coat) {
+  return buildPerson({
+    coat,
+    trousers: 0x2b3340,
+    skin: 0xe8c3a0,
+    hair: 0x2a1d16
+  });
 }
+
 
 export function buildLife(stations, crossing) {
   const group = new THREE.Group();
@@ -80,7 +68,7 @@ export function buildLife(stations, crossing) {
       });
     }
     for (let i = 0; i < 3; i++) {
-      const model = person(COATS[(stationIndex + i) % COATS.length]);
+      const model = figure(COATS[(stationIndex + i) % COATS.length]);
       group.add(model);
       walkers.push({
         model,
@@ -96,7 +84,7 @@ export function buildLife(stations, crossing) {
   // --- the staff at every station, off the train and back on again --------
   const crew = [];
   stations.forEach((station, stationIndex) => {
-    const model = person(0xd9a521);
+    const model = figure(0xd9a521);
     model.visible = false;
     group.add(model);
     crew.push({

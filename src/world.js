@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { ROUTE_LENGTH, routeAt, routePoint } from './route.js';
+import { UNITS } from './units.js';
 
 /// The service runs the Utrecht – Baarn line by way of Den Dolder, which is
 /// where Soest and its neighbours sit. Each station carries its own accent
@@ -617,6 +618,7 @@ function buildStation(parent, station, shared) {
 
   buildFurniture(group, station, materials);
   buildStationBoards(group, station, materials);
+  buildPoster(group, station, materials);
 
   // The stop mark the driver has to put the cab beside.
   const stopMark = new THREE.Mesh(
@@ -909,6 +911,79 @@ function buildLampHead(style, shared) {
     default:
       return new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.44, 0.3), shared.lampMat);
   }
+}
+
+/// The day's departures on a framed poster, on the wall at the back of the
+/// platform: the three working times, the unit for each and the line it runs,
+/// painted in the operator's colours and named for the station it stands in.
+function buildPoster(group, station, m) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 760;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#003082';
+  ctx.fillRect(0, 0, 512, 760);
+
+  // The yellow band across the head, and the station it belongs to.
+  ctx.fillStyle = '#ffc917';
+  ctx.fillRect(0, 0, 512, 152);
+  ctx.fillStyle = '#003082';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 40px -apple-system, system-ui, sans-serif';
+  ctx.fillText('DEPARTURES', 256, 58);
+  ctx.font = 'bold 54px -apple-system, system-ui, sans-serif';
+  ctx.fillText(station.name, 256, 120);
+
+  DEPARTURES.forEach((departure, index) => {
+    const top = 200 + index * 162;
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(28, top + 124);
+    ctx.lineTo(484, top + 124);
+    ctx.stroke();
+
+    const hours = Math.floor(departure.start / 3600);
+    const minutes = Math.floor((departure.start % 3600) / 60);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffc917';
+    ctx.font = 'bold 62px -apple-system, system-ui, sans-serif';
+    ctx.fillText(
+      `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`,
+      30,
+      top + 76
+    );
+
+    const unit = UNITS.find((entry) => entry.id === departure.unit);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 34px -apple-system, system-ui, sans-serif';
+    ctx.fillText(unit ? unit.name : 'Sprinter', 484, top + 52);
+    ctx.font = '500 26px -apple-system, system-ui, sans-serif';
+    ctx.fillStyle = '#cfe0f5';
+    ctx.fillText('Utrecht – Baarn', 484, top + 94);
+  });
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffc917';
+  ctx.font = 'bold 30px -apple-system, system-ui, sans-serif';
+  ctx.fillText('NS', 30, 738);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  // The frame on the back wall of the platform, and the poster in it, read
+  // from the platform and from the cab as the train draws in.
+  place(group, 0.09, 2.5, 1.7, -4.9, 2.35, 2, m.trim).castShadow = true;
+  const poster = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.5, 2.3),
+    new THREE.MeshStandardMaterial({ map: texture, roughness: 0.85 })
+  );
+  poster.position.set(-4.84, 2.35, 2);
+  poster.rotation.y = Math.PI / 2;
+  group.add(poster);
 }
 
 /// The station names itself as the operator does: a blue board with the name

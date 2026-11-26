@@ -245,6 +245,14 @@ export function buildHUD(stations, lines) {
   tutorialButton.type = 'button';
   const freeButton = make('button', 'sr-button sr-button-quiet', titleCard, 'Free drive');
   freeButton.type = 'button';
+  // The unit is checked over from the outside before the service is taken.
+  const walkRoundButton = make(
+    'button',
+    'sr-button sr-button-quiet',
+    titleCard,
+    'Walk round of the unit'
+  );
+  walkRoundButton.type = 'button';
   make(
     'p',
     'sr-card-hint',
@@ -291,6 +299,42 @@ export function buildHUD(stations, lines) {
   const boardBackButton = make('button', 'sr-button', boardCard, 'Back to the result');
   boardBackButton.type = 'button';
 
+  // The walk-round: the unit checked over from the outside before the service
+  // is taken. The unit behind the card is the one being looked at, so the card
+  // itself takes no touch where the train is; only the checklist and the
+  // button at the bottom do.
+  const walkCard = card('sr-card-walk');
+  make('div', 'sr-picker-kicker', walkCard, 'Walk-round');
+  const walkName = make('h2', 'sr-card-heading', walkCard, '');
+  const walkList = make('div', 'sr-walk', walkCard);
+  const walkRows = [
+    { id: 'doors', label: 'Doors' },
+    { id: 'headlights', label: 'Headlights' },
+    { id: 'taillamp', label: 'Tail lamp' },
+    { id: 'brakebag', label: 'Brake bag' }
+  ].map((item) => {
+    const row = make('button', 'sr-walk-row', walkList);
+    row.type = 'button';
+    row.setAttribute('aria-pressed', 'false');
+    make('span', 'sr-walk-tick', row);
+    make('span', 'sr-walk-label', row, item.label);
+    return { id: item.id, label: item.label, row };
+  });
+  const walkTakeButton = make(
+    'button',
+    'sr-button sr-walk-button',
+    walkCard,
+    'Take charge of the train'
+  );
+  walkTakeButton.type = 'button';
+  walkTakeButton.disabled = true;
+  make(
+    'p',
+    'sr-card-hint',
+    walkCard,
+    'Check the unit over, then take charge · drag to walk round it'
+  );
+
   return {
     root,
     lamps: {
@@ -334,6 +378,11 @@ export function buildHUD(stations, lines) {
     driveButtons,
     tutorialButton,
     freeButton,
+    walkRoundButton,
+    walkCard,
+    walkName,
+    walkRows,
+    walkTakeButton,
     free,
     freeDistance,
     freeSpeed,

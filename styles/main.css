@@ -1278,3 +1278,110 @@ html, body {
   .sr-radio,
   .sr-hud.sr-outside .sr-radio { bottom: 150px; }
 }
+
+
+/* --- choosing the train: the unit stands there to be seen ----------------- */
+
+/* The picker is a dim over the outside view rather than a wall across it, so
+   the train being picked is seen behind the card as well as named on it. */
+.sr-card-title {
+  background: radial-gradient(
+    ellipse at 50% 44%,
+    rgba(6, 13, 24, 0.8) 0%,
+    rgba(5, 11, 20, 0.62) 55%,
+    rgba(4, 9, 16, 0.28) 100%
+  );
+}
+
+/* --- the walk-round: the unit checked over from the outside -------------- */
+
+/* The card lets the unit behind it be seen and dragged round, since that is
+   what a walk-round is: only the checklist and the button take touch. */
+.sr-hud > .sr-card-walk {
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 50% 42%,
+    rgba(6, 13, 24, 0.58) 0%,
+    rgba(4, 9, 16, 0.5) 60%,
+    rgba(3, 7, 13, 0.78) 100%
+  );
+}
+
+.sr-card-walk .sr-card-heading { text-shadow: 0 2px 16px rgba(0, 0, 0, 0.9); }
+
+/* Before the service is taken there is no speed, no score and no next stop. */
+.sr-hud.sr-walk-mode .sr-brand,
+.sr-hud.sr-walk-mode .sr-lamps,
+.sr-hud.sr-walk-mode .sr-route,
+.sr-hud.sr-walk-mode .sr-score,
+.sr-hud.sr-walk-mode .sr-speedo,
+.sr-hud.sr-walk-mode .sr-next,
+.sr-hud.sr-walk-mode .sr-free,
+.sr-hud.sr-walk-mode .sr-tutorial,
+.sr-hud.sr-walk-mode .sr-drive { display: none; }
+
+.sr-walk {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(360px, 86%);
+  margin: 2px 0 4px;
+}
+
+.sr-walk-row {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border: 1px solid rgba(120, 172, 226, 0.28);
+  border-radius: 12px;
+  background: rgba(10, 20, 33, 0.76);
+  font: 700 15px/1.2 -apple-system, system-ui, sans-serif;
+  color: #dfeaf6;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 120ms ease, border-color 120ms ease, transform 90ms ease;
+}
+
+.sr-walk-row:active { transform: scale(0.99); }
+
+/* The round tick at the left, which fills in as the line is checked. */
+.sr-walk-tick {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  border: 1.5px solid rgba(150, 190, 230, 0.55);
+  border-radius: 50%;
+  transition: background 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.sr-walk-row.sr-walk-done {
+  border-color: rgba(127, 224, 176, 0.5);
+  background: rgba(22, 58, 44, 0.6);
+}
+
+.sr-walk-row.sr-walk-done .sr-walk-tick {
+  border-color: #b8ffe0;
+  background: #7fe0b0;
+  box-shadow: 0 0 10px rgba(127, 224, 176, 0.7);
+}
+
+.sr-walk-button {
+  pointer-events: auto;
+  width: min(360px, 86%);
+}
+
+/* The button is dark until every line has been ticked. */
+.sr-walk-button:disabled {
+  opacity: 0.3;
+  box-shadow: none;
+  cursor: default;
+}
+
+@media (max-height: 560px) {
+  .sr-walk { gap: 5px; margin: 0; }
+  .sr-walk-row { padding: 7px 11px; font-size: 13px; }
+  .sr-walk-tick { width: 18px; height: 18px; }
+}

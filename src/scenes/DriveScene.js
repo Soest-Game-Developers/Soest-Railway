@@ -196,6 +196,12 @@ export class DriveScene extends Scene {
     this.dragState = null;
     this.keys = new Set();
 
+    // The walk-round, which happens before the service is taken: the unit is
+    // checked over from the outside, and the card is dark until it has been.
+    this.walkOpen = false;
+    this.walkChecks = new Set();
+    this.walkDone = false;
+
     // The departure brings the hour and the time of day; the weather is the
     // day's own and is drawn afresh for every run, so it cannot be chosen.
     const departure = DEPARTURES[this.departureIndex] || DEPARTURES[0];
@@ -359,20 +365,26 @@ export class DriveScene extends Scene {
 
     // The train seen from outside, and which of the two cameras is looking.
     // Swapping them is a change of view, never a pause: the run carries on.
-    this.view = 'cab';
+    // Before the service is taken the unit stands there to be seen, so the
+    // opening screen looks at it from outside.
+    this.view = this.state === 'title' ? 'outside' : 'cab';
     // Where the chase camera stands: round the train and how far off, which
     // the driver can drag anywhere and pull in or push out.
     this.chase = {
-      yaw: -0.16,
-      pitch: 0.1,
-      distance: Math.max(33, this.unit.length + 8)
+      yaw: -0.42,
+      pitch: 0.18,
+      distance: Math.max(44, this.unit.length + 16)
     };
     this.chaseFocus = new THREE.Vector3();
     this.chasePointers = new Map();
     this.chaseDrag = null;
     this.chasePinch = 0;
-    this.train = buildTrain(this.unit);
-    this.root.add(this.train.group);
+    // One unit outside for each of the three, so the train being taken is
+    // seen on the opening screen as it is picked; only the chosen is shown.
+    this.trains = UNITS.map((unit) => buildTrain(unit));
+    for (const model of this.trains) this.root.add(model.group);
+    this.train = this.trains[this.unitIndex];
+    this.showChosenUnit();
 
     // The signaller's radio: one call in the run, with what is happening
     // ahead. Which call it is and where it comes are the run's own, and it is
@@ -441,6 +453,11 @@ export class DriveScene extends Scene {
     this.ui.boardBackButton.addEventListener('click', () => this.closeBoard());
     this.ui.viewButton.addEventListener('click', () => this.toggleView());
     this.ui.radioButton.addEventListener('click', () => this.answerRadio());
+    this.ui.walkRoundButton.addEventListener('click', () => this.openWalkRound());
+    this.ui.walkTakeButton.addEventListener('click', () => this.takeCharge());
+    this.ui.walkRows.forEach((entry) => {
+      entry.row.addEventListener('click', () => this.toggleWalkCheck(entry.id));
+    });
 
     // The outside view's own controls, since its desk is out of reach: power
     // and brake while held, and every desk button on a tap — all of them but
@@ -522,15 +539,16 @@ export class DriveScene extends Scene {
 
     this.onPointerDown = (event) => {
       unlockAudio();
-      if (this.state === 'title') {
+      if (this.state === 'title' && !this.walkOpen) {
         this.begin();
         return;
       }
-      if (this.state !== 'running') return;
+      if (this.state !== 'running' && !this.walkOpen) return;
 
       // Outside the cab, dragging the picture walks the camera round the
-      // train, and two fingers pinch it in and out.
-      if (this.view === 'outside') {
+      // train, and two fingers pinch it in and out. That is the same in the
+      // walk-round before the service, which is a look round the unit.
+      if (this.outsideView()) {
         event.preventDefault();
         this.chasePointers.set(event.pointerId, {
           x: event.clientX,
@@ -570,7 +588,7 @@ export class DriveScene extends Scene {
     this.onPointerMove = (event) => {
       // The chase camera: one finger drags it round the train, two pinch it
       // closer or further out.
-      if (this.view === 'outside' && this.state === 'running') {
+      if (this.outsideView()) {
         if (!this.chasePointers.has(event.pointerId)) return;
         this.chasePointers.set(event.pointerId, {
           x: event.clientX,
@@ -625,7 +643,7 @@ export class DriveScene extends Scene {
 
     // A mouse wheel pulls the chase camera in and pushes it out.
     this.onWheel = (event) => {
-      if (this.view !== 'outside' || this.state !== 'running') return;
+      if (!this.outsideView()) return;
       event.preventDefault();
       this.setChaseDistance(this.chase.distance + event.deltaY * 0.06);
     };
@@ -638,6 +656,19 @@ export class DriveScene extends Scene {
       unlockAudio();
 
       if (this.state === 'title') {
+        if (this.walkOpen) {
+          // The walk-round is worked down the list, and once it has been the
+          // train is taken on. The arrows still walk the camera round it.
+          if (code.startsWith('Arrow')) {
+            this.keys.add(code);
+            return;
+          }
+          if (code === 'Enter' || code === 'Space') {
+            if (this.walkDone) this.takeCharge();
+            else this.checkNextWalkItem();
+          }
+          return;
+        }
         if (code === 'ArrowUp' || code === 'KeyW') this.chooseDeparture(this.chosen - 1);
         else if (code === 'ArrowDown' || code === 'KeyS') this.chooseDeparture(this.chosen + 1);
         else if (code === 'ArrowLeft' || code === 'KeyA') this.chooseUnit(this.chosenUnit - 1);
@@ -864,6 +895,91 @@ export class DriveScene extends Scene {
     this.game.start(DriveScene, this.chosen, this.chosenUnit, true, mode);
   }
 
+  /// Whether the picture is the unit seen from outside: the chase camera
+  /// with the train in it, during a run or the walk-round before one.
+  outsideView() {
+    return (
+      this.view === 'outside' &&
+      (this.state === 'running' || (this.state === 'title' && this.walkOpen))
+    );
+  }
+
+  /// Back to the driving seat, from the outside view of the opening screen or
+  /// from the walk-round: the service is driven from the cab.
+  toCab() {
+    this.view = 'cab';
+    this.keys.clear();
+    this.ui.viewButton.classList.remove('sr-view-outside');
+    this.ui.viewButton.setAttribute('aria-label', 'Outside view');
+    this.ui.viewButton.title = 'Outside view';
+    this.ui.drive.classList.remove('sr-shown');
+    this.ui.root.classList.remove('sr-outside', 'sr-walk-mode');
+    for (const model of this.trains) model.group.visible = false;
+  }
+
+  /// The walk-round: the unit looked over from the outside before it is
+  /// taken on, with the four things to check on the card.
+  openWalkRound() {
+    if (this.state !== 'title' || this.walkOpen) return;
+    unlockAudio();
+    this.walkOpen = true;
+    this.walkChecks.clear();
+    this.walkDone = false;
+    this.ui.walkName.textContent = UNITS[this.chosenUnit].name;
+    this.renderWalkRound();
+    this.ui.titleCard.style.display = 'none';
+    this.ui.walkCard.style.display = 'flex';
+    this.ui.root.classList.add('sr-walk-mode');
+
+    // The unit is looked over from the outside, which is dragged round it as
+    // any walk-round is.
+    this.view = 'outside';
+    this.chase.yaw = -0.42;
+    this.chase.pitch = 0.18;
+    this.setChaseDistance(Math.max(30, this.unit.length + 12));
+    click();
+    haptic('switchClick');
+  }
+
+  /// Paints the checklist: each line ticks as it is checked, and the button
+  /// under them stays dark until all four have been.
+  renderWalkRound() {
+    const ui = this.ui;
+    for (const entry of ui.walkRows) {
+      const done = this.walkChecks.has(entry.id);
+      entry.row.classList.toggle('sr-walk-done', done);
+      entry.row.setAttribute('aria-pressed', done ? 'true' : 'false');
+    }
+    this.walkDone = this.walkChecks.size === ui.walkRows.length;
+    ui.walkTakeButton.disabled = !this.walkDone;
+  }
+
+  toggleWalkCheck(id) {
+    if (!this.walkOpen) return;
+    if (this.walkChecks.has(id)) this.walkChecks.delete(id);
+    else this.walkChecks.add(id);
+    this.renderWalkRound();
+    click();
+    haptic('switchClick');
+  }
+
+  /// The next line of the checklist, so the walk-round can be worked down by
+  /// key alone.
+  checkNextWalkItem() {
+    const next = this.ui.walkRows.find((entry) => !this.walkChecks.has(entry.id));
+    if (next) this.toggleWalkCheck(next.id);
+  }
+
+  /// Takes the service on, once the unit has been checked over.
+  takeCharge() {
+    if (!this.walkOpen || !this.walkDone) return;
+    unlockAudio();
+    this.walkOpen = false;
+    this.ui.walkCard.style.display = 'none';
+    this.ui.root.classList.remove('sr-walk-mode');
+    this.startMode('service');
+  }
+
   /// The tutorial: one thing at a time, and the dots fill as each is done.
   updateTutorial() {
     if (this.mode !== 'tutorial') return;
@@ -918,7 +1034,18 @@ export class DriveScene extends Scene {
       entry.row.classList.toggle('sr-train-chosen', picked);
       entry.row.setAttribute('aria-pressed', picked ? 'true' : 'false');
     });
+    // What is picked is what is standing there to be seen.
+    if (this.trains) this.showChosenUnit();
     if (!silent) click();
+  }
+
+  /// Shows the unit picked, so the train is seen before it is taken: on the
+  /// opening screen all three are built, and the chosen one alone is drawn.
+  showChosenUnit() {
+    this.trains.forEach((model, index) => {
+      model.group.visible = index === this.chosenUnit;
+    });
+    this.train = this.trains[this.chosenUnit];
   }
 
   /// Swaps the camera between the driving cab and a chase view behind and
@@ -1082,6 +1209,7 @@ export class DriveScene extends Scene {
 
     this.state = 'running';
     this.keys.clear();
+    this.toCab();
     this.ui.titleCard.style.display = 'none';
     this.ui.pauseCard.style.display = 'none';
     this.ui.resultCard.style.display = 'none';

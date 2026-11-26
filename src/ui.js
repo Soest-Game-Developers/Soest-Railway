@@ -124,6 +124,8 @@ export function buildHUD(stations, lines) {
   viewButton.type = 'button';
   viewButton.setAttribute('aria-label', 'Outside view');
   viewButton.title = 'Outside view';
+  // The button says what it does, not only the picture on it.
+  const viewLabel = make('span', 'sr-view-label', viewButton, 'Outside view');
 
   // The waiting crowd, and how many of them are aboard.
   const nextPassengers = make('div', 'sr-next-passengers', next, '');
@@ -377,6 +379,7 @@ export function buildHUD(stations, lines) {
     nextDue,
     nextWeather,
     viewButton,
+    viewLabel,
     nextPassengers,
     radio,
     radioCall,

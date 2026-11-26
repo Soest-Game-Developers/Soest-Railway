@@ -407,21 +407,29 @@ html, body {
 /* The camera swap sits in the next-stop card: from outside the cab its desk is
    out of reach, so the way back has to be on screen. */
 .sr-view-button {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 8px 0 0 auto;
-  width: 42px;
-  height: 42px;
+  height: 40px;
+  padding: 0 12px 0 34px;
   pointer-events: auto;
   border: 1px solid rgba(140, 190, 240, 0.32);
   border-radius: 12px;
   background-color: rgba(120, 172, 226, 0.12);
   background-image: var(--icon-video);
-  background-position: center;
+  background-position: 10px center;
   background-repeat: no-repeat;
-  background-size: 22px 22px;
+  background-size: 20px 20px;
+  font: 800 11px/1 -apple-system, system-ui, sans-serif;
+  letter-spacing: 0.05em;
+  color: #cfe6ff;
   cursor: pointer;
   transition: transform 90ms ease, background-color 120ms ease;
 }
+
+/* The button names itself, so nothing on the screen is an icon alone. */
+.sr-view-label { white-space: nowrap; }
 
 .sr-view-button:active { transform: scale(0.93); }
 
@@ -1147,7 +1155,14 @@ html, body {
   .sr-next-distance { font-size: 11px; }
   .sr-next-due { margin-top: 4px; padding-top: 4px; font-size: 10px; }
   .sr-next-weather { margin-top: 3px; font-size: 9px; }
-  .sr-view-button { width: 34px; height: 34px; margin-top: 6px; background-size: 18px 18px; }
+  .sr-view-button {
+    height: 32px;
+    margin-top: 6px;
+    padding: 0 10px 0 28px;
+    background-position: 8px center;
+    background-size: 16px 16px;
+    font-size: 10px;
+  }
   .sr-next-passengers { margin-top: 3px; font-size: 10px; }
   .sr-route { top: 8px; width: min(300px, 54vw); height: 26px; }
   .sr-route-line { top: 9px; }

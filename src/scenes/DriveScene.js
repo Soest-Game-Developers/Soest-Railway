@@ -242,6 +242,8 @@ export class DriveScene extends Scene {
     this.waiting = 0;
     this.boarded = 0;
     this.boardClock = 0;
+    // Everyone taken on since the start is aboard, and weighs on the train.
+    this.load = 0;
     this.emergency = false;
     this.board = null;
     this.boardOpen = false;
@@ -936,6 +938,7 @@ export class DriveScene extends Scene {
     this.ui.viewButton.classList.remove('sr-view-outside');
     this.ui.viewButton.setAttribute('aria-label', 'Outside view');
     this.ui.viewButton.title = 'Outside view';
+    if (this.ui.viewLabel) this.ui.viewLabel.textContent = 'Outside view';
     this.ui.drive.classList.remove('sr-shown');
     this.ui.root.classList.remove('sr-outside', 'sr-walk-mode');
     for (const model of this.trains) model.group.visible = false;
@@ -1164,6 +1167,7 @@ export class DriveScene extends Scene {
       outside ? 'Back to the cab' : 'Outside view'
     );
     this.ui.viewButton.title = outside ? 'Back to the cab' : 'Outside view';
+    this.ui.viewLabel.textContent = outside ? 'Back in the cab' : 'Outside view';
     this.ui.drive.classList.toggle('sr-shown', outside);
     // The readouts step up out of the way of the strip along the bottom.
     this.ui.root.classList.toggle('sr-outside', outside);
@@ -1583,6 +1587,7 @@ export class DriveScene extends Scene {
   }
 
   departStation() {
+    this.load += this.boarded;
     this.stopPhase = 'approach';
     this.stationIndex += 1;
     this.dwell = 0;
@@ -1705,12 +1710,16 @@ export class DriveScene extends Scene {
 
     let accel = 0;
     if (direction !== 0 && !this.emergency) {
+      // An empty train is a light one: with nobody aboard it gets away from
+      // a stand quicker than a loaded one.
+      const load = this.load > 0 ? 1 : 1.12;
       accel +=
         direction *
         power *
         MAX_POWER_ACCEL *
         this.unit.power *
         this.powerScale() *
+        load *
         wheelsGrip;
     }
     if (moving) {

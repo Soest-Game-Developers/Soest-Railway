@@ -27,7 +27,7 @@ export const STATIONS = [
     colour: '#0f4c5c',
     style: 'halt',
     length: 120,
-    palette: { paving: 0xa5a094, stripe: 0xf2f4f5, structure: 0x6d6047, roof: 0x5d3f2c, trim: 0x2f5d4a }
+    palette: { paving: 0xa8a59d, stripe: 0xf2f4f5, structure: 0x8f979c, roof: 0x5b646b, trim: 0x1f3f7a }
   },
   {
     name: 'Den Dolder',
@@ -38,7 +38,8 @@ export const STATIONS = [
     colour: '#2b3a67',
     style: 'island',
     length: 170,
-    palette: { paving: 0xbcbcb6, stripe: 0xf2f4f5, structure: 0x8b929a, roof: 0x3d4954, trim: 0x2b3a67 }
+    // The platform is laid in red clinkers, as Den Dolder's really is.
+    palette: { paving: 0x8e4a3a, stripe: 0xf2f4f5, structure: 0x8b5a44, roof: 0x3f3a36, trim: 0x1f3f7a }
   },
   {
     name: 'Soest Zuid',
@@ -49,7 +50,7 @@ export const STATIONS = [
     colour: '#452a54',
     style: 'brickhalt',
     length: 115,
-    palette: { paving: 0x998a74, stripe: 0xf2f4f5, structure: 0x8c4a38, roof: 0x5d3a2c, trim: 0x452a54 }
+    palette: { paving: 0x9d9b94, stripe: 0xf2f4f5, structure: 0xb9b4a8, roof: 0x6d7175, trim: 0x1f3f7a }
   },
   {
     name: 'Soest',
@@ -60,7 +61,7 @@ export const STATIONS = [
     colour: '#1f4535',
     style: 'grand',
     length: 185,
-    palette: { paving: 0xb2a696, stripe: 0xf2f4f5, structure: 0x8d4335, roof: 0x36404a, trim: 0xd9c9a3 }
+    palette: { paving: 0xa39b8c, stripe: 0xf2f4f5, structure: 0x7b4638, roof: 0x3b4046, trim: 0xd8c9a8 }
   },
   {
     name: 'Baarn',
@@ -71,7 +72,7 @@ export const STATIONS = [
     colour: '#2a3444',
     style: 'cafe',
     length: 150,
-    palette: { paving: 0xa8a49b, stripe: 0xf2f4f5, structure: 0x9fb3b8, roof: 0x2f3a49, trim: 0xe8dcc0 }
+    palette: { paving: 0xa9a59c, stripe: 0xf2f4f5, structure: 0xd3cab8, roof: 0x2f3a49, trim: 0x1f3f7a }
   }
 ];
 
@@ -763,182 +764,189 @@ function buildLampHead(style, shared) {
   }
 }
 
-/// The station names itself in its own way: painted boards on posts at the
-/// halts, a totem at Den Dolder, a framed board under Soest's canopy and a
-/// sign along the cafe front at Baarn.
+/// The station names itself as the operator does: a blue board with the name
+/// in white and the yellow line of the house style along its foot, on posts
+/// along the platform, read from the train as it draws in.
 function buildStationBoards(group, station, m) {
-  const texture = signTexture([station.name, `Platform ${station.platform}`], {
-    background: station.colour
-  });
+  const texture = signTexture([station.name], { background: '#003082' });
   const painted = new THREE.MeshBasicMaterial({
     map: texture,
     side: THREE.DoubleSide
   });
+  const yellow = new THREE.MeshBasicMaterial({
+    color: 0xffc917,
+    side: THREE.DoubleSide
+  });
 
-  if (station.style === 'island') {
-    place(group, 0.22, 3.4, 0.22, -2.3, PLATFORM_TOP + 1.7, -50, m.trim).castShadow = true;
+  const board = (z, width) => {
     for (const side of [-1, 1]) {
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.2), painted);
-      panel.position.set(-2.3 + side * 0.13, PLATFORM_TOP + 2.5, -50);
-      panel.rotation.y = (side * Math.PI) / 2;
-      group.add(panel);
+      place(
+        group,
+        0.09,
+        2.4,
+        0.09,
+        -4.05,
+        PLATFORM_TOP + 1.2,
+        z + side * width * 0.38,
+        m.trim
+      );
     }
-    return;
-  }
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(width, 1.05), painted);
+    face.position.set(-4.05, PLATFORM_TOP + 2.1, z);
+    face.rotation.y = Math.PI / 2;
+    group.add(face);
+    const stripe = new THREE.Mesh(
+      new THREE.PlaneGeometry(width, 0.1),
+      yellow
+    );
+    stripe.position.set(-4.05, PLATFORM_TOP + 1.53, z);
+    stripe.rotation.y = Math.PI / 2;
+    group.add(stripe);
+  };
 
-  if (station.style === 'grand') {
-    // A framed board hung under the canopy, read the length of the platform.
-    for (const offset of [-40, 10]) {
-      place(group, 0.16, 2.2, 5.2, -5.05, 2.8, offset, m.trim);
-      const board = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.4), painted);
-      board.position.set(-4.94, 2.9, offset);
-      board.rotation.y = Math.PI / 2;
-      group.add(board);
-    }
-    return;
-  }
-
-  if (station.style === 'cafe') {
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.1), painted);
-    sign.position.set(-5.5, 3.95, -22);
-    sign.rotation.y = Math.PI / 2;
-    group.add(sign);
-    for (const offset of [-40, 2]) {
-      const board = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 1.5), painted);
-      board.position.set(PLATFORM_OUTER + 0.9, 2.5, offset);
-      board.rotation.y = Math.PI / 2;
-      group.add(board);
-    }
-    return;
-  }
-
-  // The halts: small boards on painted posts, at eye height.
-  for (const offset of [-36, 2]) {
-    for (const z of [offset - 1.4, offset + 1.4]) {
-      place(group, 0.1, 2.3, 0.1, -4.6, PLATFORM_TOP + 1.15, z, m.structure);
-    }
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.1), painted);
-    board.position.set(-4.55, 2.3, offset);
-    board.rotation.y = Math.PI / 2;
-    group.add(board);
-  }
+  // One either side of the stop mark, so the platform is named from both
+  // ends of the train.
+  board(-40, 2.8);
+  board(6, 2.8);
 }
 
-/// Bilthoven: a low suburban halt, open to the weather, all timber and pale
-/// plaster, with a keeper's hut up the platform and benches to sit on.
+/// Bilthoven: the 1907 island platform, reached from the Soestdijkseweg by a
+/// foot tunnel and lifts, with a footbridge from the car park. A glazed
+/// canopy on slim steel columns runs along the platform, and a line of ticket
+/// gates stands at its end.
 function buildHalt(group, m) {
-  const shelter = -4.05;
-  place(group, 1.9, 0.08, 5.0, shelter, PLATFORM_TOP + 0.04, 10, m.paving);
-  place(group, 0.12, 2.0, 5.0, -4.95, 2.05, 10, m.structure);
-  place(group, 1.9, 2.0, 0.12, shelter, 2.05, 7.6, m.structure);
-  place(group, 1.9, 2.0, 0.12, shelter, 2.05, 12.4, m.structure);
-  place(group, 2.5, 0.14, 5.8, shelter + 0.1, 3.2, 10, m.roof).castShadow = true;
-  place(group, 2.6, 0.12, 0.18, shelter + 0.1, 3.0, 13.2, m.trim);
+  const from = -36;
+  const to = 36;
+  const mid = (from + to) / 2;
+  const span = to - from;
+
+  // The canopy: steel columns and a glazed roof, open at the sides.
+  const glass = place(group, 2.6, 0.1, span, -3.5, 3.36, mid, m.glass);
+  glass.castShadow = true;
+  place(group, 2.9, 0.16, span, -3.5, 3.48, mid, m.roof);
+  for (const x of [-2.25, -4.75]) {
+    place(group, 0.16, 0.24, span, x, 3.24, mid, m.structure);
+    for (const z of [from + 2, mid, to - 2]) {
+      place(group, 0.13, 2.3, 0.13, x, PLATFORM_TOP + 1.15, z, m.structure);
+    }
+  }
+
+  // The lift and stair head down to the Soestdijkseweg: a glazed shaft in a
+  // steel frame, with the stair down beside it.
+  place(group, 3.0, 3.4, 3.0, -7.2, 2.7, 18, m.glass).castShadow = true;
+  for (const [x, z] of [[-8.7, 16.5], [-5.7, 16.5], [-8.7, 19.5], [-5.7, 19.5]]) {
+    place(group, 0.14, 4.4, 0.14, x, 2.2, z, m.structure);
+  }
+  place(group, 3.2, 0.22, 3.2, -7.2, 4.5, 18, m.roof).castShadow = true;
+  const stair = place(group, 1.6, 0.18, 4.0, -7.2, 0.5, 23.2, m.pale);
+  stair.rotation.x = 0.36;
+  for (const side of [-1, 1]) {
+    place(group, 0.08, 1.0, 4.2, -7.2 + side * 0.85, 0.95, 23.2, m.trim);
+  }
+
+  // The ticket gates where the platform is reached from the path.
+  for (let i = 0; i < 3; i++) {
+    place(group, 0.3, 1.15, 0.72, -3.3 + i * 0.95, PLATFORM_TOP + 0.58, 44, m.structure);
+  }
 
   // A low wall down the back of the platform.
-  place(group, 0.26, 0.9, 110, -5.12, PLATFORM_TOP + 0.45, 0, m.structure);
-
-  // The keeper's hut.
-  place(group, 3.4, 2.6, 4.2, -7.4, 2.3, 34, m.structure).castShadow = true;
-  place(group, 4.0, 0.22, 4.8, -7.4, 3.7, 34, m.roof).castShadow = true;
-
-  // Gravel path and benches.
-  place(group, 2.0, 0.02, 90, -3.0, PLATFORM_TOP + 0.012, 0, m.pale);
-  for (const z of [-26, -6, 20, 40]) {
-    place(group, 0.5, 0.09, 1.9, -4.3, PLATFORM_TOP + 0.45, z, m.trim);
-    place(group, 0.1, 0.55, 1.9, -4.55, PLATFORM_TOP + 0.72, z, m.trim);
-  }
-
-  // The footpath off the platform to the lane, down the bank by the hut.
-  place(group, 3.2, 0.06, 2.2, -6.4, 0.03, 24, m.pale);
-  const ramp = place(group, 1.4, 0.05, 2.2, -5.5, 0.52, 24, m.pale);
-  ramp.rotation.z = -0.5;
-  place(group, 0.9, 0.9, 0.12, -7.9, 0.45, 23.0, m.structure);
-  place(group, 0.9, 0.9, 0.12, -7.9, 0.45, 25.0, m.structure);
+  place(group, 0.2, 0.9, 120, -5.12, PLATFORM_TOP + 0.45, 0, m.structure);
 }
 
-/// Den Dolder: a 1980s concrete island — one long flat canopy on slim
-/// columns, a glazed lift tower up to the footbridge, bins and a totem sign.
+/// Den Dolder: the 1914 island station, its platform laid in red clinkers,
+/// with the brick station building beside the line, a canopy on steel
+/// columns and the station master's house across the yard.
 function buildIsland(group, m) {
-  const canopy = place(group, 4.6, 0.2, 126, -3.65, 4.45, 0, m.roof);
-  canopy.castShadow = true;
-  place(group, 4.7, 0.3, 126, -3.65, 4.18, 0, m.structure);
-  place(group, 4.8, 0.16, 126, -3.65, 4.62, 0, m.trim);
+  // The station building: brick, a storey and a half, under a hipped roof
+  // with a chimney and its doors on the platform side.
+  place(group, 8.5, 4.2, 11.0, -9.4, 3.1, 26, m.structure).castShadow = true;
+  place(group, 9.4, 1.5, 12.2, -9.4, 5.9, 26, m.roof).castShadow = true;
+  place(group, 0.9, 1.6, 0.9, -9.4, 7.4, 26, m.structure).castShadow = true;
+  for (const z of [22, 30]) {
+    place(group, 0.12, 2.1, 1.4, -5.1, 3.0, z, m.glass);
+  }
+  place(group, 1.3, 2.4, 1.3, -5.15, 2.2, 26, m.structure);
 
-  const columnGeo = new THREE.BoxGeometry(0.2, 3.15, 0.2);
-  for (let i = -5; i <= 5; i++) {
-    for (const x of [-2.35, -4.55]) {
-      const column = new THREE.Mesh(columnGeo, m.structure);
-      column.position.set(x, PLATFORM_TOP + 1.58, i * 12);
+  // The canopy on steel columns along the platform.
+  const canopy = place(group, 3.6, 0.16, 74, -3.8, 4.0, 4, m.roof);
+  canopy.castShadow = true;
+  place(group, 3.8, 0.32, 74, -3.8, 3.8, 4, m.structure);
+  for (let i = -3; i <= 3; i++) {
+    for (const x of [-2.2, -5.0]) {
+      const column = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.12, 0.14, 3.0, 8),
+        m.structure
+      );
+      column.position.set(x, PLATFORM_TOP + 1.5, 4 + i * 10);
       group.add(column);
     }
   }
 
-  // The lift tower, glass on three sides.
-  place(group, 3.2, 6.4, 3.2, -7.0, 4.3, -30, m.structure).castShadow = true;
-  place(group, 3.24, 2.6, 3.24, -7.0, 5.4, -30, m.glass);
-  place(group, 3.7, 0.28, 3.7, -7.0, 7.6, -30, m.roof).castShadow = true;
-
-  // A totem sign, and bins along the platform.
-  place(group, 0.44, 2.7, 0.14, -2.3, 2.4, -44, m.trim);
-  for (const z of [-18, 14, 38]) {
-    place(group, 0.4, 0.9, 0.4, -4.6, PLATFORM_TOP + 0.45, z, m.trim);
-  }
+  // The former station master's house across the yard.
+  place(group, 6.2, 4.6, 7.4, -16.5, 3.3, 14, m.structure).castShadow = true;
+  place(group, 7.0, 1.4, 8.2, -16.5, 6.3, 14, m.roof).castShadow = true;
 }
 
-/// Soest Zuid: a small brick halt with a pitched shelter, flower boxes along
-/// the edge and bicycles left in a rack against the wall.
+/// Soest Zuid: the 1963 building by Willem Kloos, flat-roofed and glazed,
+/// standing on the top of the embankment above the bus station, with a small
+/// canopy along the single platform.
 function buildBrickHalt(group, m) {
-  place(group, 2.6, 2.2, 5.2, -4.15, PLATFORM_TOP + 1.1, 8, m.structure)
-    .castShadow = true;
+  // The 1963 building: brick piers, a wide glazed front and a flat roof.
+  place(group, 5.6, 3.6, 9.0, -7.9, 2.8, 8, m.structure).castShadow = true;
+  place(group, 5.9, 0.26, 9.3, -7.9, 4.7, 8, m.roof).castShadow = true;
+  place(group, 0.14, 2.6, 7.4, -5.06, 2.3, 8, m.glass);
+
+  // The canopy: a flat slab on steel posts along the platform.
+  const canopy = place(group, 2.6, 0.14, 44, -3.4, 3.1, 4, m.roof);
+  canopy.castShadow = true;
+  for (let i = -2; i <= 2; i++) {
+    place(group, 0.11, 2.1, 0.11, -2.2, PLATFORM_TOP + 1.05, 4 + i * 8, m.structure);
+  }
+  place(group, 0.16, 0.2, 44, -2.2, 3.05, 4, m.structure);
+
+  // The embankment: the retaining wall along the back of the platform, the
+  // stair down to the bus station and the shelter at the foot of it.
+  place(group, 0.5, 2.2, 120, -5.3, -0.12, 0, m.structure);
+  const stair = place(group, 1.9, 0.18, 5.0, -6.7, 0.42, 26, m.pale);
+  stair.rotation.x = 0.36;
   for (const side of [-1, 1]) {
-    const slope = place(group, 1.7, 0.16, 5.8, -4.15 + side * 0.72, 3.35, 8, m.roof);
-    slope.rotation.z = side * 0.42;
-    slope.castShadow = true;
+    place(group, 0.08, 1.0, 5.2, -6.7 + side * 1.0, 0.85, 26, m.trim);
   }
-  place(group, 0.14, 2.1, 1.1, -2.86, 2.05, 8, m.glass);
-
-  for (const z of [-16, 18, 34]) {
-    place(group, 1.8, 0.32, 0.55, -4.0, PLATFORM_TOP + 0.32, z, m.structure);
-    place(group, 1.7, 0.18, 0.45, -4.0, PLATFORM_TOP + 0.56, z, m.foliage);
-  }
-
-  const hoopGeo = new THREE.TorusGeometry(0.32, 0.035, 6, 12);
-  for (let i = 0; i < 7; i++) {
-    const hoop = new THREE.Mesh(hoopGeo, m.trim);
-    hoop.position.set(-4.3, PLATFORM_TOP + 0.35, -30 + i * 1.1);
-    hoop.rotation.y = Math.PI / 2;
-    group.add(hoop);
+  place(group, 4.2, 0.16, 3.0, -10.5, 2.0, 26, m.roof);
+  place(group, 3.8, 0.08, 2.6, -10.5, 1.92, 26, m.glass);
+  for (const side of [-1, 1]) {
+    place(group, 0.12, 1.9, 0.12, -10.5 + side * 1.8, 1.0, 26, m.trim);
   }
 }
 
-/// Soest: the big one — a tall gabled building with a clock and a booking
-/// hall, an iron canopy with a valance, and a subway railed off at its mouth.
+/// Soest: the 1898 NCS station — a tall gabled brick building with a clock,
+/// a canopy on iron columns along the platform, and the old platform face
+/// beside the building, out of use and railed off.
 function buildGrand(group, m) {
-  place(group, 10, 6.6, 15, -11.6, 4.3, 30, m.structure).castShadow = true;
+  place(group, 10.5, 6.4, 15.5, -11.7, 4.2, 30, m.structure).castShadow = true;
   for (const side of [-1, 1]) {
-    const slope = place(group, 6.4, 0.42, 16.4, -11.6 + side * 2.7, 8.3, 30, m.roof);
-    slope.rotation.z = -side * 0.34;
+    const slope = place(group, 6.8, 0.42, 16.6, -11.7 + side * 2.9, 8.15, 30, m.roof);
+    slope.rotation.z = -side * 0.36;
     slope.castShadow = true;
   }
-  place(group, 1.1, 1.1, 1.1, -11.6, 9.5, 30, m.trim).castShadow = true;
+  place(group, 1.1, 1.1, 1.1, -11.7, 9.35, 30, m.trim).castShadow = true;
 
   const face = new THREE.Mesh(
     new THREE.CircleGeometry(0.85, 24),
     new THREE.MeshBasicMaterial({ color: 0xf2ecdc })
   );
-  face.position.set(-6.55, 6.4, 30);
+  face.position.set(-6.4, 6.3, 30);
   face.rotation.y = Math.PI / 2;
   group.add(face);
 
   for (const z of [24.5, 30, 35.5]) {
-    place(group, 0.12, 2.0, 1.7, -6.54, 4.4, z, m.glass);
+    place(group, 0.12, 2.0, 1.7, -6.4, 4.3, z, m.glass);
   }
 
-  const canopy = place(group, 4.4, 0.2, 94, -3.55, 4.85, 0, m.roof);
+  // The canopy on iron columns, with its valance along the edge.
+  const canopy = place(group, 4.4, 0.2, 96, -3.55, 4.85, 0, m.roof);
   canopy.castShadow = true;
-  place(group, 4.5, 0.42, 94, -3.55, 4.5, 0, m.trim);
-
+  place(group, 4.5, 0.42, 96, -3.55, 4.5, 0, m.trim);
   const columnGeo = new THREE.CylinderGeometry(0.11, 0.13, 3.3, 10);
   for (let i = -4; i <= 4; i++) {
     const column = new THREE.Mesh(columnGeo, m.trim);
@@ -946,69 +954,59 @@ function buildGrand(group, m) {
     group.add(column);
   }
 
-  // The subway mouth: a dark stair opening, bricked round and railed off,
-  // with its sign over the parapet.
-  place(group, 2.8, 0.05, 4.2, -3.6, PLATFORM_TOP + 0.035, -34, m.glass);
+  // The old platform face beside the building: out of use, its edge railed
+  // off along the wall.
+  place(group, 2.2, 0.6, 70, -6.9, 0.3, 10, m.pale);
   for (const side of [-1, 1]) {
-    place(group, 0.24, 0.55, 4.4, -3.6 + side * 1.5, PLATFORM_TOP + 0.27, -34, m.structure);
-    place(group, 0.1, 0.95, 4.4, -3.6 + side * 1.55, PLATFORM_TOP + 0.48, -34, m.trim);
+    place(group, 0.08, 1.0, 70, -6.9 + side * 1.1, 1.0, 10, m.trim);
   }
-  place(group, 3.3, 0.24, 0.12, -3.6, PLATFORM_TOP + 0.12, -31.8, m.structure);
-
-  place(group, 0.09, 1.5, 0.09, -4.7, PLATFORM_TOP + 0.75, -34, m.trim);
-  const subwaySign = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.7, 0.5),
-    new THREE.MeshBasicMaterial({
-      map: signTexture(['SUBWAY'], { background: '#1f4535' }),
-      side: THREE.DoubleSide
-    })
-  );
-  subwaySign.position.set(-4.65, PLATFORM_TOP + 1.35, -34);
-  subwaySign.rotation.y = Math.PI / 2;
-  group.add(subwaySign);
 }
 
-/// Baarn: a long canopy over a glass-fronted cafe, with its terrace set out
-/// along the platform.
+/// Baarn: the 1874 HIJSM building, a rijksmonument of plastered walls and a
+/// high slate roof, with the royal waiting room at one end, a long canopy on
+/// cast-iron columns, and the stair and lifts down to the foot tunnel under
+/// the tracks.
 function buildCafe(group, m) {
-  place(group, 5.2, 3.5, 13, -8.2, 2.75, -22, m.structure).castShadow = true;
-  place(group, 5.6, 0.32, 13.8, -8.2, 4.65, -22, m.roof).castShadow = true;
-  place(group, 0.12, 2.2, 10.4, -5.56, 2.35, -22, m.glass);
-  place(group, 0.2, 0.3, 11.0, -5.5, 3.7, -22, m.trim);
-
-  // A long canopy, curved over the platform in five laps, with a fascia
-  // along its edge.
-  const laps = [
-    { x: -1.85, y: 4.62, tilt: 0.42 },
-    { x: -0.92, y: 4.86, tilt: 0.2 },
-    { x: 0.0, y: 4.96, tilt: 0 },
-    { x: 0.92, y: 4.86, tilt: -0.2 },
-    { x: 1.85, y: 4.62, tilt: -0.42 }
-  ];
-  for (const lap of laps) {
-    const panel = place(group, 1.0, 0.14, 114, -3.6 + lap.x, lap.y, 0, m.roof);
-    panel.rotation.z = lap.tilt;
-    panel.castShadow = true;
+  // The station building: two storeys, plastered, under a high roof with
+  // its chimneys along the ridge.
+  place(group, 12.0, 7.2, 20.0, -12.6, 4.6, 26, m.structure).castShadow = true;
+  for (const side of [-1, 1]) {
+    const slope = place(group, 7.6, 0.5, 21.2, -12.6 + side * 3.1, 9.2, 26, m.roof);
+    slope.rotation.z = -side * 0.5;
+    slope.castShadow = true;
   }
-  place(group, 0.18, 0.55, 114, -1.72, 4.32, 0, m.trim);
+  for (const z of [20, 32]) {
+    place(group, 1.1, 1.6, 1.1, -12.6, 10.4, z, m.structure);
+  }
 
-  const columnGeo = new THREE.CylinderGeometry(0.09, 0.1, 3.6, 8);
+  // The royal waiting room at the south end: a lower wing of its own, with
+  // windows along it and a small canopy over its door.
+  place(group, 9.0, 4.4, 8.0, -13.4, 3.3, 40, m.structure).castShadow = true;
+  place(group, 9.8, 0.4, 9.0, -13.4, 5.6, 40, m.roof).castShadow = true;
+  place(group, 0.12, 1.8, 3.0, -8.84, 3.0, 40, m.glass);
+  place(group, 2.2, 0.14, 3.4, -7.7, 4.6, 40, m.roof);
+
+  // The canopy along the platform on cast-iron columns.
+  const canopy = place(group, 4.6, 0.18, 108, -3.5, 4.9, 0, m.roof);
+  canopy.castShadow = true;
+  place(group, 4.7, 0.4, 108, -3.5, 4.55, 0, m.trim);
   for (let i = -4; i <= 4; i++) {
-    const column = new THREE.Mesh(columnGeo, m.trim);
-    column.position.set(PLATFORM_OUTER + 0.6, PLATFORM_TOP + 1.8, i * 13);
+    const column = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.10, 0.14, 3.5, 12),
+      m.trim
+    );
+    column.position.set(PLATFORM_OUTER + 0.6, PLATFORM_TOP + 1.75, i * 13);
     group.add(column);
   }
 
-  // The terrace: a table and two chairs, three times along the platform.
-  for (const z of [-12, -22, -32]) {
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 12), m.pale);
-    top.position.set(-3.4, PLATFORM_TOP + 0.72, z);
-    group.add(top);
-    place(group, 0.08, 0.7, 0.08, -3.4, PLATFORM_TOP + 0.35, z, m.trim);
-    for (const side of [-1, 1]) {
-      place(group, 0.42, 0.07, 0.42, -3.4, PLATFORM_TOP + 0.44, z + side * 0.75, m.trim);
-      place(group, 0.42, 0.4, 0.08, -3.4, PLATFORM_TOP + 0.62, z + side * 0.95, m.trim);
-    }
+  // The way under the line: a glazed lift shaft and the stair down to the
+  // foot tunnel beneath the tracks.
+  place(group, 2.6, 3.2, 2.6, -7.6, 2.9, -24, m.glass).castShadow = true;
+  place(group, 2.9, 0.22, 2.9, -7.6, 4.6, -24, m.roof).castShadow = true;
+  const stair = place(group, 1.8, 0.18, 4.0, -6.4, 0.5, -30, m.pale);
+  stair.rotation.x = 0.36;
+  for (const side of [-1, 1]) {
+    place(group, 0.08, 1.0, 4.2, -6.4 + side * 0.95, 0.95, -30, m.trim);
   }
 }
 
@@ -2699,8 +2697,9 @@ export function buildWorld(root, time, weather) {
     }
   }
 
-  buildFootbridge(world, -1080, true);
-  buildFootbridge(world, -2180);
+  // Bilthoven is reached from the car park by a footbridge over the line;
+  // Den Dolder and Soest have their platforms at grade.
+  buildFootbridge(world, 520);
 
   // --- signals ------------------------------------------------------------
   const signals = SIGNAL_AT.map((at) => buildSignal(world, at, shared));

@@ -36,16 +36,27 @@ const BUTTON_LAYOUT = [
   { id: 'horn', x: 1.08, label: 'HORN', colour: 0xef4444 }
 ];
 
+/// The cab is the unit's own: its desk is painted in that unit's colours and
+/// its instruments sit where that unit puts them.
+const DEFAULT_DESK = {
+  desk: 0x39455c,
+  deskTop: 0x28313f,
+  panel: 0x121823,
+  trim: 0x8e97a6,
+  dialX: 0
+};
+
 // Rebuilt for every cab so a restart never tries to draw with a material the
 // previous scene already released.
-function makeMaterials() {
+function makeMaterials(unit) {
+  const desk = (unit && unit.desk) || DEFAULT_DESK;
   return {
     wall: new THREE.MeshStandardMaterial({ color: 0x222c3d, roughness: 0.85 }),
     wallLight: new THREE.MeshStandardMaterial({ color: 0x2e3a4f, roughness: 0.8 }),
-    desk: new THREE.MeshStandardMaterial({ color: 0x39455c, roughness: 0.75 }),
-    deskTop: new THREE.MeshStandardMaterial({ color: 0x28313f, roughness: 0.9 }),
-    panel: new THREE.MeshStandardMaterial({ color: 0x121823, roughness: 0.6 }),
-    trim: new THREE.MeshStandardMaterial({ color: 0x8e97a6, roughness: 0.35, metalness: 0.6 }),
+    desk: new THREE.MeshStandardMaterial({ color: desk.desk, roughness: 0.75 }),
+    deskTop: new THREE.MeshStandardMaterial({ color: desk.deskTop, roughness: 0.9 }),
+    panel: new THREE.MeshStandardMaterial({ color: desk.panel, roughness: 0.6 }),
+    trim: new THREE.MeshStandardMaterial({ color: desk.trim, roughness: 0.35, metalness: 0.6 }),
     dark: new THREE.MeshStandardMaterial({ color: 0x0a0d12, roughness: 0.5 }),
     bezel: new THREE.MeshStandardMaterial({ color: 0x1b2230, roughness: 0.45, metalness: 0.35 }),
     glassDark: new THREE.MeshStandardMaterial({ color: 0x0c1119, roughness: 0.2, metalness: 0.4 })
@@ -180,9 +191,12 @@ function buildShell(group) {
   return shell;
 }
 
-function buildDesk(group) {
+function buildDesk(group, unit) {
   const desk = new THREE.Group();
   group.add(desk);
+
+  // Every unit puts its instruments in a different place on the desk.
+  const dialX = (unit && unit.desk) ? unit.desk.dialX : 0;
 
   const depth = DESK_NEAR_Z - DESK_FAR_Z;
   const centreZ = (DESK_NEAR_Z + DESK_FAR_Z) / 2;
@@ -195,10 +209,10 @@ function buildDesk(group) {
   box(desk, width + 0.04, 0.1, 0.12, 0, DESK_TOP + 0.05, DESK_NEAR_Z - 0.04, MATERIALS.trim);
 
   // Raised instrument pod carrying the speedometer.
-  box(desk, 0.78, 0.28, 0.6, 0, 0.86, -1.95, MATERIALS.panel);
+  box(desk, 0.78, 0.28, 0.6, dialX, 0.86, -1.95, MATERIALS.panel);
 
   const dialGroup = new THREE.Group();
-  dialGroup.position.set(0, 1.06, -1.94);
+  dialGroup.position.set(dialX, 1.06, -1.94);
   dialGroup.rotation.x = -0.3;
   desk.add(dialGroup);
 
@@ -250,7 +264,7 @@ function buildDesk(group) {
     })
   );
   plate.rotation.x = -Math.PI / 2;
-  plate.position.set(0, 1.008, -1.7);
+  plate.position.set(dialX, 1.008, -1.7);
   desk.add(plate);
 
   // Small lamp cluster beside the dial.
@@ -363,15 +377,15 @@ function buildLever(group, spec) {
   return pivot;
 }
 
-export function buildCab(root) {
-  Object.assign(MATERIALS, makeMaterials());
+export function buildCab(root, unit) {
+  Object.assign(MATERIALS, makeMaterials(unit));
 
   const group = new THREE.Group();
   group.position.set(0, CAB_FLOOR_Y, 0);
   root.add(group);
 
   buildShell(group);
-  const deskParts = buildDesk(group);
+  const deskParts = buildDesk(group, unit);
 
   const interactives = [];
   const buttons = {};

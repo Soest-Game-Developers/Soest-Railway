@@ -5,17 +5,15 @@
 // inside the vehicle, and the cab the driver works in is built separately in
 // src/cab.js, so the two are never on screen together.
 //
-// Positions are metres from the ground, with the cab's nose ahead of the
-// driving position at z = NOSE_Z — the train runs towards -z — and the
-// vehicle stretching back towards +z.
+// Positions are metres from the rail datum, with the cab's nose ahead of the
+// driving position at z = NOSE_Z — the train runs towards -z in its own frame
+// — and the vehicle stretching back towards +z. `unit` says how long it is
+// and what it is painted in, because the three units are not the same car.
 
 import * as THREE from 'three';
 import { RAIL_TOP } from './world.js';
 
 const NOSE_Z = -2.8;
-const TAIL_Z = 21.2;
-const LENGTH = TAIL_Z - NOSE_Z;
-const MID_Z = (NOSE_Z + TAIL_Z) / 2;
 
 const BODY_BOTTOM = 1.25;
 const BODY_TOP = 3.75;
@@ -23,24 +21,30 @@ const BODY_HALF = 1.45;
 
 const WHEEL_RADIUS = 0.45;
 const WHEEL_Y = RAIL_TOP + WHEEL_RADIUS;
-const BOGIE_Z = [2.2, 15.8];
+
+const DEFAULT_LIVERY = {
+  body: '#e9edf0',
+  band: '#1b5e7a',
+  doors: '#2a4d66',
+  skirt: '#39434e'
+};
 
 /// The flank of the vehicle: a light body, a window band and two pairs of
-/// doors. It is symmetrical along its length, so the same texture serves both
-/// sides however the faces happen to be wound.
-function sideTexture() {
+/// doors, in the unit's own colours. It is symmetrical along its length, so
+/// the same texture serves both sides however the faces are wound.
+function sideTexture(livery) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#e9edf0';
+  ctx.fillStyle = livery.body;
   ctx.fillRect(0, 0, 1024, 256);
 
   // Waist band and skirt.
-  ctx.fillStyle = '#1b5e7a';
+  ctx.fillStyle = livery.band;
   ctx.fillRect(0, 146, 1024, 16);
-  ctx.fillStyle = '#39434e';
+  ctx.fillStyle = livery.skirt;
   ctx.fillRect(0, 226, 1024, 30);
 
   // The window band, and the panes within it.
@@ -55,7 +59,7 @@ function sideTexture() {
 
   // Two pairs of doors, with their own glazing.
   for (const x of [238, 664]) {
-    ctx.fillStyle = '#2a4d66';
+    ctx.fillStyle = livery.doors;
     ctx.fillRect(x, 0, 118, 256);
     ctx.fillStyle = '#0e161f';
     ctx.fillRect(x + 15, bandTop + 8, 40, 54);
@@ -74,12 +78,17 @@ function meshFrom(geometry, material, x, y, z) {
   return mesh;
 }
 
-export function buildTrain() {
+export function buildTrain(unit) {
+  const livery = (unit && unit.livery) || DEFAULT_LIVERY;
+  const length = (unit && unit.length) || 24;
+  const tailZ = NOSE_Z + length;
+  const midZ = (NOSE_Z + tailZ) / 2;
+
   const group = new THREE.Group();
   group.visible = false;
 
   const sideMaterial = new THREE.MeshStandardMaterial({
-    map: sideTexture(),
+    map: sideTexture(livery),
     roughness: 0.6,
     metalness: 0.12
   });
@@ -94,26 +103,26 @@ export function buildTrain() {
 
   // The body: a textured flank either side, plain roof, floor and ends.
   const body = new THREE.Mesh(
-    new THREE.BoxGeometry(BODY_HALF * 2, BODY_TOP - BODY_BOTTOM, LENGTH),
+    new THREE.BoxGeometry(BODY_HALF * 2, BODY_TOP - BODY_BOTTOM, length),
     [sideMaterial, sideMaterial, roofMaterial, underMaterial, endMaterial, endMaterial]
   );
-  body.position.set(0, (BODY_BOTTOM + BODY_TOP) / 2, MID_Z);
+  body.position.set(0, (BODY_BOTTOM + BODY_TOP) / 2, midZ);
   group.add(body);
   body.castShadow = true;
   body.receiveShadow = true;
 
   // A shallow curved roof, which is what stops the body reading as a box.
-  const roofGeometry = new THREE.CylinderGeometry(1, 1, LENGTH - 0.6, 20);
+  const roofGeometry = new THREE.CylinderGeometry(1, 1, length - 0.6, 20);
   roofGeometry.rotateX(Math.PI / 2);
   const roof = new THREE.Mesh(roofGeometry, roofMaterial);
-  roof.position.set(0, BODY_TOP, MID_Z);
+  roof.position.set(0, BODY_TOP, midZ);
   roof.scale.set(BODY_HALF * 0.98, 0.3, 1);
   group.add(roof);
   roof.castShadow = true;
 
   // Underframe.
   group.add(
-    meshFrom(new THREE.BoxGeometry(2.6, 0.34, LENGTH - 1.4), underMaterial, 0, 1.14, MID_Z)
+    meshFrom(new THREE.BoxGeometry(2.6, 0.34, length - 1.4), underMaterial, 0, 1.14, midZ)
   );
 
   // The cab end: yellow front, dark surround, and the windscreen in it.
@@ -171,11 +180,12 @@ export function buildTrain() {
       underMaterial,
       0,
       2.4,
-      TAIL_Z + 0.05
+      tailZ + 0.05
     )
   );
 
-  // Bogies, and the wheels that turn with the train.
+  // Bogies, and the wheels that turn with the train: a bogie sits five metres
+  // in from either end, however long the unit is.
   const wheelGeometry = new THREE.CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.16, 18);
   wheelGeometry.rotateZ(Math.PI / 2);
   const wheelMaterial = new THREE.MeshStandardMaterial({
@@ -185,7 +195,7 @@ export function buildTrain() {
   });
 
   const wheels = [];
-  for (const bogieZ of BOGIE_Z) {
+  for (const bogieZ of [NOSE_Z + 5.2, tailZ - 5.2]) {
     group.add(
       meshFrom(new THREE.BoxGeometry(2.2, 0.62, 3.2), underMaterial, 0, 0.96, bogieZ)
     );

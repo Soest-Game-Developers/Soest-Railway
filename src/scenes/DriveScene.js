@@ -21,6 +21,7 @@ import { buildPassengers } from '../passenger.js';
 import { buildRainfall } from '../rainfall.js';
 import { recordRun } from '../scores.js';
 import { routePoint, routeCurvature } from '../route.js';
+import { unitById } from '../units.js';
 import { buildHUD } from '../ui.js';
 import {
   unlockAudio,
@@ -168,6 +169,9 @@ export class DriveScene extends Scene {
     const departure = DEPARTURES[this.departureIndex] || DEPARTURES[0];
     this.serviceStart = departure.start;
     this.chosen = this.departureIndex;
+    // Each departure is worked by its own unit, so two runs of the line do
+    // not drive alike.
+    this.unit = unitById(departure.unit);
     this.weather =
       WEATHERS.find((entry) => entry.id === departure.weather) || WEATHERS[0];
 
@@ -273,19 +277,23 @@ export class DriveScene extends Scene {
     this.limit = 0;
     this.overLimit = false;
 
-    this.cab = buildCab(this.root);
+    this.cab = buildCab(this.root, this.unit);
 
     // The train seen from outside, and which of the two cameras is looking.
     // Swapping them is a change of view, never a pause: the run carries on.
     this.view = 'cab';
     // Where the chase camera stands: round the train and how far off, which
     // the driver can drag anywhere and pull in or push out.
-    this.chase = { yaw: -0.16, pitch: 0.1, distance: 33 };
+    this.chase = {
+      yaw: -0.16,
+      pitch: 0.1,
+      distance: Math.max(33, this.unit.length + 8)
+    };
     this.chaseFocus = new THREE.Vector3();
     this.chasePointers = new Map();
     this.chaseDrag = null;
     this.chasePinch = 0;
-    this.train = buildTrain();
+    this.train = buildTrain(this.unit);
     this.root.add(this.train.group);
 
     // The crowd waiting on every platform.
@@ -1087,11 +1095,14 @@ export class DriveScene extends Scene {
 
     // The rails are the same, but a wet one gives less grip, so the brake has
     // to go on earlier and the train takes longer to pull up. The emergency
-    // brake pulls harder than the service brake, and hard enough to stop the
-    // train before anything it is headed for.
-    const grip = this.weather.brake * (this.emergency ? 1.35 : 1);
+    // brake pulls harder than the service brake, and the unit's own rates are
+    // what it can actually do.
+    const grip =
+      this.weather.brake *
+      this.unit.brake *
+      (this.emergency ? 1.35 : 1);
     let accel =
-      (canPower && !this.emergency ? power * MAX_POWER_ACCEL : 0) -
+      (canPower && !this.emergency ? power * MAX_POWER_ACCEL * this.unit.power : 0) -
       brake * MAX_BRAKE_ACCEL * grip;
     accel -= 0.02 + 0.00034 * this.speed * this.speed;
 
@@ -1115,7 +1126,9 @@ export class DriveScene extends Scene {
       }
     }
 
-    setRailNoise((this.speed / 50) * 0.22 + (this.speed > 0.2 ? 0.02 : 0));
+    setRailNoise(
+      ((this.speed / 50) * 0.22 + (this.speed > 0.2 ? 0.02 : 0)) * this.unit.rail
+    );
   }
 
   /// The speed restriction the train is running through, if any.
@@ -1355,9 +1368,9 @@ export class DriveScene extends Scene {
   }
 
   /// How far the chase camera stands from the train, kept clear of the unit
-  /// itself so it never ends up inside it.
+  /// itself so it never ends up inside it — a long unit needs more room.
   setChaseDistance(value) {
-    this.chase.distance = clamp(value, 20, 90);
+    this.chase.distance = clamp(value, this.unit.length + 6, 90);
   }
 
   /// The rain falling past the train, kept beyond the glass so no drop is ever
@@ -1445,7 +1458,8 @@ export class DriveScene extends Scene {
     ui.lamps.distant.chip.style.display = distantShown ? '' : 'none';
 
     const station = STATIONS[this.stationIndex];
-    ui.nextWeather.textContent = `${this.weather.name} · ${this.timeOfDay.name}`;
+    ui.nextWeather.textContent =
+      `${this.unit.name} · ${this.weather.name} · ${this.timeOfDay.name}`;
     ui.nextWeather.className = `sr-next-weather sr-${this.weather.id}`;
     if (station) {
       ui.nextName.textContent = station.name;
@@ -1521,7 +1535,9 @@ export class DriveScene extends Scene {
         const remaining = station.at - this.distance;
         if (this.speed > 2 && remaining > 0) {
           const needed = (this.speed * this.speed) / (2 * Math.max(remaining, 1));
-          if (needed > MAX_BRAKE_ACCEL * this.weather.brake * 0.8) warning = 'BRAKE NOW';
+          if (needed > MAX_BRAKE_ACCEL * this.weather.brake * this.unit.brake * 0.8) {
+            warning = 'BRAKE NOW';
+          }
         }
       }
 

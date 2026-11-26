@@ -20,7 +20,7 @@ import { buildTrain } from '../train.js';
 import { buildPassengers } from '../passenger.js';
 import { buildRainfall } from '../rainfall.js';
 import { recordRun } from '../scores.js';
-import { routePoint, routeCurvature } from '../route.js';
+import { routePoint, routeCurvature, routeGrade } from '../route.js';
 import { unitById } from '../units.js';
 import { buildHUD } from '../ui.js';
 import {
@@ -182,6 +182,9 @@ export class DriveScene extends Scene {
     this.board = null;
     this.boardOpen = false;
     this.lean = 0;
+    this.grade = 0;
+    this.slipping = false;
+    this.brakeHeat = 0;
 
     // The time of day, which sets the sky, the colour and strength of the
     // light and how hard the headlights have to work.
@@ -1093,6 +1096,33 @@ export class DriveScene extends Scene {
     const brake = Math.max(0, -this.controller);
     const canPower = this.reverser === 1;
 
+    // The gradient: a climb holds the train back and a falling grade runs it
+    // away, so the same controller setting does not hold the same speed twice.
+    const grade = routeGrade(this.distance);
+    this.grade = grade;
+
+    // Wheelslip: opening the power from walking pace scrubs the wheels, and
+    // on a wet rail they lose their grip on it altogether.
+    const wetRail = this.weather.brake < 1;
+    this.slipping =
+      wetRail &&
+      !this.emergency &&
+      canPower &&
+      this.speed < 1.6 &&
+      this.controller > 0.45;
+    const wheelsGrip = this.slipping ? 0.26 : 1;
+
+    // Brake fade: a brake left on down a falling grade heats up and fades, so
+    // the handle has to come back to nothing before it bites again.
+    if (brake > 0.05 && grade < -0.004) {
+      this.brakeHeat = Math.min(1, this.brakeHeat + dt * 0.22 * brake);
+    } else if (brake < 0.05) {
+      this.brakeHeat = Math.max(0, this.brakeHeat - dt * 0.32);
+    } else {
+      this.brakeHeat = Math.max(0, this.brakeHeat - dt * 0.06);
+    }
+    const fade = 1 - 0.45 * this.brakeHeat;
+
     // The rails are the same, but a wet one gives less grip, so the brake has
     // to go on earlier and the train takes longer to pull up. The emergency
     // brake pulls harder than the service brake, and the unit's own rates are
@@ -1100,10 +1130,17 @@ export class DriveScene extends Scene {
     const grip =
       this.weather.brake *
       this.unit.brake *
-      (this.emergency ? 1.35 : 1);
+      (this.emergency ? 1.35 : 1) *
+      fade;
     let accel =
-      (canPower && !this.emergency ? power * MAX_POWER_ACCEL * this.unit.power : 0) -
+      (canPower && !this.emergency
+        ? power * MAX_POWER_ACCEL * this.unit.power * wheelsGrip
+        : 0) -
       brake * MAX_BRAKE_ACCEL * grip;
+
+    // A gradient is a real weight on a train, so it is counted for more than
+    // the slope alone says.
+    accel -= 9.81 * grade * 2.2;
     accel -= 0.02 + 0.00034 * this.speed * this.speed;
 
     if (this.speed <= 0.001 && accel <= 0) {
@@ -1425,6 +1462,18 @@ export class DriveScene extends Scene {
     ui.limit.classList.toggle('sr-limit-active', limitMph > 0);
     ui.limit.classList.toggle('sr-limit-over', overLimit);
 
+    // The gradient under the wheels, and which way it runs.
+    const steep = Math.abs(this.grade) > 0.0012;
+    if (steep) {
+      const run = Math.round(1 / Math.abs(this.grade));
+      ui.gradientValue.textContent =
+        `1 in ${run} ${this.grade > 0 ? 'climbing' : 'falling'}`;
+      ui.gradientValue.classList.remove('sr-level');
+    } else {
+      ui.gradientValue.textContent = 'level';
+      ui.gradientValue.classList.add('sr-level');
+    }
+
     const chip = (entry, active, text) => {
       entry.chip.classList.toggle('sr-chip-on', active);
       entry.text.textContent = text;
@@ -1550,6 +1599,8 @@ export class DriveScene extends Scene {
       if (!warning && this.reverser !== 1 && Math.max(0, this.controller) > 0.1) {
         warning = 'REVERSER IS NOT IN FORWARD';
       }
+      // The driving wheels have let go of the rail.
+      if (!warning && this.slipping) warning = 'WHEELSLIP';
     }
 
     ui.warning.textContent = warning;

@@ -310,6 +310,19 @@ html, body {
 .sr-limit.sr-limit-over .sr-limit-kicker,
 .sr-limit.sr-limit-over .sr-limit-value { color: #ff6a52; }
 
+/* The gradient under the wheels. */
+.sr-gradient-value {
+  font-size: 12px;
+  font-weight: 800;
+  color: #b8cde3;
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-gradient-value.sr-level {
+  font-weight: 700;
+  color: #7f97b4;
+}
+
 /* The readout itself turns red the moment the limit is passed. */
 .sr-speed-value.sr-speed-over { color: #ff6a52; }
 

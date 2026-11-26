@@ -88,7 +88,8 @@ function labelTexture(text) {
   return texture;
 }
 
-/// A speedometer face: a 0-125 mph British EMU dial.
+/// A speedometer face: a 0-125 mph British EMU dial, pale enough that it
+/// reads as a gauge in a dark cab rather than a needle in mid-air.
 function dialTexture() {
   const size = 512;
   const canvas = document.createElement('canvas');
@@ -98,13 +99,13 @@ function dialTexture() {
   const cx = size / 2;
   const cy = size / 2;
 
-  ctx.fillStyle = '#0a0e15';
+  ctx.fillStyle = '#dde6ef';
   ctx.beginPath();
   ctx.arc(cx, cy, 250, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = '#5b6b82';
-  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#7c8b9c';
+  ctx.lineWidth = 7;
   ctx.beginPath();
   ctx.arc(cx, cy, 236, 0, Math.PI * 2);
   ctx.stroke();
@@ -116,7 +117,7 @@ function dialTexture() {
     const major = i % 10 === 0;
     const outer = 218;
     const inner = major ? 176 : 196;
-    ctx.strokeStyle = major ? '#e8f0fb' : '#7f8ea4';
+    ctx.strokeStyle = major ? '#1d2836' : '#68788a';
     ctx.lineWidth = major ? 6 : 3;
     ctx.beginPath();
     ctx.moveTo(cx + Math.sin(a) * inner, cy - Math.cos(a) * inner);
@@ -124,7 +125,7 @@ function dialTexture() {
     ctx.stroke();
 
     if (major) {
-      ctx.fillStyle = '#dce8f8';
+      ctx.fillStyle = '#1d2836';
       ctx.font = 'bold 42px -apple-system, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -132,7 +133,7 @@ function dialTexture() {
     }
   }
 
-  ctx.fillStyle = '#7f93ad';
+  ctx.fillStyle = '#54677a';
   ctx.font = 'bold 30px -apple-system, system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('mph', cx, cy + 66);
@@ -218,7 +219,10 @@ function buildDesk(group, unit) {
 
   const face = new THREE.Mesh(
     new THREE.CircleGeometry(0.19, 40),
-    new THREE.MeshBasicMaterial({ map: dialTexture() })
+    new THREE.MeshBasicMaterial({
+      map: dialTexture(),
+      side: THREE.DoubleSide
+    })
   );
   face.rotation.x = -Math.PI / 2;
   dialGroup.add(face);

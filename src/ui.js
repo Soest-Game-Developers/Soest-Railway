@@ -100,6 +100,12 @@ export function buildHUD(stations, lines) {
   make('span', 'sr-limit-kicker', limit, 'LIMIT');
   const limitValue = make('span', 'sr-limit-value', limit, '—');
 
+  // The gradient under the wheels, which is what the controller has to work
+  // against.
+  const gradient = make('div', 'sr-limit', speedo);
+  make('span', 'sr-limit-kicker', gradient, 'GRADIENT');
+  const gradientValue = make('span', 'sr-gradient-value', gradient, 'level');
+
   // --- bottom right: the next stop ---------------------------------------
   const next = make('div', 'sr-next');
   make('div', 'sr-next-kicker', next, 'Next stop');
@@ -220,6 +226,7 @@ export function buildHUD(stations, lines) {
     brakeFill: brakeBar.querySelector('.sr-bar-fill'),
     limit,
     limitValue,
+    gradientValue,
     overspeed,
     nextName,
     nextPlatform,

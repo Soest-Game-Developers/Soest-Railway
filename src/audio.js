@@ -24,10 +24,12 @@ const SONGS = [
 
 let musicGain = null;
 let musicSource = null;
-let musicElement = null;
 let musicBuffers = [];
 let musicIndex = 0;
 let musicStarted = false;
+
+let tuneGain = null;
+let tuneStarted = false;
 
 /// Creates or resumes the audio context. Safe to call on every input event.
 export function unlockAudio() {
@@ -66,8 +68,11 @@ export async function startMusic() {
     }
   }
 
-  if (musicBuffers.some((buffer) => buffer)) playSong();
-  else playSongElement();
+  if (musicBuffers.some((buffer) => buffer)) {
+    playSong();
+  } else {
+    startTune();
+  }
 }
 
 function playSong() {
@@ -88,28 +93,76 @@ function playSong() {
   musicSource.start();
 }
 
-/// The fallback: the browser plays the file itself when the game cannot
-/// decode it, so the songs still come out of the speakers.
-function playSongElement() {
-  try {
-    musicElement = new Audio(SONGS[musicIndex]);
-    musicElement.volume = 0.35;
-    musicElement.muted = muted;
-    musicElement.addEventListener('ended', () => {
-      musicIndex = (musicIndex + 1) % SONGS.length;
-      playSongElement();
-    });
-    const started = musicElement.play();
-    if (started && started.catch) started.catch(() => {});
-  } catch {
-    // No music at all: the game still runs.
+// ---------------------------------------------------------------------------
+// the tune: the music the service is worked to when no song file is there
+// ---------------------------------------------------------------------------
+
+// A cheerful little four-bar turnaround, C, G, Am, F, played as a bass note
+// under an arpeggio through each chord.
+const CHORDS = [
+  [261.63, 329.63, 392.0],
+  [196.0, 246.94, 293.66],
+  [220.0, 261.63, 329.63],
+  [174.61, 220.0, 261.63]
+];
+
+const BEAT = 60 / 100;
+const BAR = BEAT * 4;
+
+/// One note of the tune, on its own gain, so it sits under the engine.
+function tuneNote(frequency, at, duration, gain, type) {
+  if (!ctx || !tuneGain) return null;
+
+  const osc = ctx.createOscillator();
+  const amp = ctx.createGain();
+  osc.type = type;
+  osc.frequency.value = frequency;
+
+  amp.gain.setValueAtTime(0.0001, at);
+  amp.gain.exponentialRampToValueAtTime(gain, at + 0.03);
+  amp.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+
+  osc.connect(amp);
+  amp.connect(tuneGain);
+  osc.start(at);
+  osc.stop(at + duration + 0.05);
+  return osc;
+}
+
+/// Schedules one pass of the tune. The next pass is armed by the last note of
+/// this one, so the loop needs no timer of its own.
+function scheduleTune(startAt) {
+  let last = null;
+
+  for (let index = 0; index < CHORDS.length; index++) {
+    const chord = CHORDS[index];
+    const barAt = startAt + index * BAR;
+
+    last = tuneNote(chord[0] / 2, barAt, BAR * 0.95, 0.09, 'sine');
+
+    for (let step = 0; step < 8; step++) {
+      const note = chord[step % 3] * (step > 3 ? 2 : 1);
+      last = tuneNote(note, barAt + (step * BEAT) / 2, BEAT * 0.55, 0.03, 'triangle');
+    }
   }
+
+  if (last) last.onended = () => scheduleTune(startAt + CHORDS.length * BAR);
+}
+
+/// Starts the tune, which loops for as long as the game is up.
+export function startTune() {
+  if (!ctx || !master || tuneStarted) return;
+  tuneStarted = true;
+
+  tuneGain = ctx.createGain();
+  tuneGain.gain.value = 0.55;
+  tuneGain.connect(master);
+  scheduleTune(ctx.currentTime + 0.2);
 }
 
 export function setMuted(value) {
   muted = value;
   if (master) master.gain.value = muted ? 0 : 0.5;
-  if (musicElement) musicElement.muted = muted;
 }
 
 export function isMuted() {

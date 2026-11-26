@@ -52,6 +52,14 @@ export function routeCurvature(distance) {
   return 0;
 }
 
+/// How steep the line is at that metre, as rise over run: positive climbing,
+/// negative falling, zero on the level.
+export function routeGrade(distance) {
+  const before = routeAt(distance - 10);
+  const after = routeAt(distance + 10);
+  return (after.y - before.y) / 20;
+}
+
 // The line is walked out once, in four-metre steps, and everything after
 // that reads it back by interpolation.
 const SAMPLES = [];

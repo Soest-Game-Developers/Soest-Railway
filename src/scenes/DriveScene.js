@@ -68,10 +68,10 @@ const MAX_LATE_PENALTY = 60;
 const SPEED_LIMIT_GRACE = 1;
 const OVERSPEED_PENALTY = 45;
 
-// A passenger takes about half a second to come through the doors, so a busy
-// platform holds the train far longer than a quiet one. The doors can still be
-// shut early, but whoever is left behind is a train's worth of complaint.
-const BOARD_SECONDS = 0.55;
+// A passenger walks across the platform and through the doorway at their own
+// pace (src/passenger.js), so a busy platform holds the train far longer than
+// a quiet one. The doors can still be shut early, but whoever is left on the
+// platform is a train's worth of complaint.
 const LEFT_BEHIND_PENALTY = 10;
 const ALL_ABOARD_BONUS = 90;
 
@@ -345,6 +345,7 @@ export class DriveScene extends Scene {
     for (const signal of this.signals) {
       signal.passed = false;
       signal.awsFired = false;
+      signal.tripped = false;
       signal.clearTimer = 0;
       this.setSignal(signal, true);
     }
@@ -1225,6 +1226,12 @@ export class DriveScene extends Scene {
       haptic('doorChime');
 
       const stopped = this.stopPhase === 'stopped';
+      // Whoever has not gone through the doorway is left standing on the
+      // platform, watching the train draw away.
+      if (stopped) {
+        this.crowd.closeDoors(this.stationIndex);
+        this.boarded = this.crowd.boarded(this.stationIndex);
+      }
       const station = STATIONS[this.stationIndex];
       const aboard = this.waiting;
       const left = stopped ? Math.max(0, aboard - this.boarded) : 0;
@@ -1285,6 +1292,8 @@ export class DriveScene extends Scene {
 
     this.doorsOpen = true;
     this.dwell = 0;
+    // The crowd walks to the open doorways and goes through them.
+    if (this.stopPhase === 'stopped') this.crowd.openDoors(this.stationIndex);
     chime();
     haptic('doorChime');
     this.flash('Doors open — close them to depart', 'info');
@@ -1522,7 +1531,6 @@ export class DriveScene extends Scene {
     this.waiting = station.waiting || 0;
     this.boarded = 0;
     this.boardClock = 0;
-    this.crowd.setBoarded(this.stationIndex, 0);
     this.whistle = false;
     this.whistlePending = false;
     this.dispatchLeft = 0;
@@ -1619,6 +1627,7 @@ export class DriveScene extends Scene {
       if (this.traffic) this.updateTraffic(dt);
       this.updateRoute(dt);
       this.updateRadio(dt);
+      this.crowd.update(dt);
       this.updateTutorial();
     }
 
@@ -2014,10 +2023,22 @@ export class DriveScene extends Scene {
       }
 
       if (!signal.passed && remaining <= 0) {
-        signal.passed = true;
         if (signal.red) {
-          this.addPenalty(80, `Passed a signal at danger`, true);
+          // A red is not passed: the train is brought up at the signal, and
+          // the driver has to take it on again once the signal comes off.
+          this.distance = signal.at - 1;
+          this.speed = 0;
+          this.controller = -1;
+          this.emergency = true;
+          if (!signal.tripped) {
+            signal.tripped = true;
+            this.addPenalty(80, 'Passed a signal at danger', true);
+            haptic('spad');
+            this.flash('SPAD — stopped at the signal · X to release', 'bad');
+          }
+          break;
         }
+        signal.passed = true;
       }
 
       if (signal.red && !signal.passed && !signal.putBack) {
@@ -2118,15 +2139,11 @@ export class DriveScene extends Scene {
     if (this.doorsOpen && this.stopPhase === 'stopped') {
       this.dwell += dt;
 
-      // They come aboard a passenger at a time while the doors are open, so
-      // the wait is the size of the crowd, not a fixed pause.
+      // They come aboard a passenger at a time while the doors are open: each
+      // walks across the platform to the doorway, so the wait is the size of
+      // the crowd, not a fixed pause, and the count climbs as they go through.
       if (this.boarded < this.waiting) {
-        this.boardClock += dt;
-        while (this.boarded < this.waiting && this.boardClock >= BOARD_SECONDS) {
-          this.boardClock -= BOARD_SECONDS;
-          this.boarded += 1;
-          this.crowd.setBoarded(this.stationIndex, this.boarded);
-        }
+        this.boarded = this.crowd.boarded(this.stationIndex);
         if (this.boarded >= this.waiting) {
           this.flash(`All ${this.waiting} aboard — close the doors`, 'good');
           haptic('doorChime');

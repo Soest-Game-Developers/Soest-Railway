@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { SceneManager } from './scene.js';
-import { BootScene } from './scenes/BootScene.js';
+import { DriveScene } from './scenes/DriveScene.js';
 import { themeColor } from './theme.js';
 
 const stage = document.getElementById('stage');
@@ -19,11 +19,13 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setClearColor(themeColor('--bg'));
 stage.appendChild(renderer.domElement);
 
-const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
-camera.position.set(0, 3, 7);
-camera.lookAt(0, 0, 0);
+// The far plane has to clear the sky dome, which sits 1500 metres out, and the
+// near plane has to be close enough that the cab desk never clips.
+const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 2000);
+camera.rotation.order = 'YXZ';
+camera.position.set(0, 2.7, 0);
 
 // On window so the running game can be inspected from outside the module graph.
 window.game = new SceneManager(renderer, camera, stage);
-window.game.start(BootScene);
+window.game.start(DriveScene);
 window.game.run();

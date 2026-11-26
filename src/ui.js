@@ -1,0 +1,228 @@
+// The interface layer: the readouts in the corners and the full-screen cards.
+//
+// Everything here is DOM. The cab's own buttons live in the 3D scene, so this
+// layer is deliberately transparent to touch apart from the cards, which is
+// what lets a tap fall through to the canvas and reach a control in the cab.
+
+import { registerIcons } from './icons.js';
+import { WEATHERS, TIMES } from './world.js';
+
+/// A time on the clock, from seconds after midnight: 09:00.
+function clockFace(seconds) {
+  const total = ((Math.round(seconds) % 86400) + 86400) % 86400;
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${pad(Math.floor(total / 3600))}:${pad(Math.floor((total % 3600) / 60))}`;
+}
+
+const weatherName = (id) =>
+  (WEATHERS.find((entry) => entry.id === id) || WEATHERS[0]).name;
+const timeName = (id) =>
+  (TIMES.find((entry) => entry.id === id) || TIMES[0]).name;
+
+/// Builds the overlay and hands back the elements the game updates.
+///
+/// `stations` is the route in order, which becomes the little line diagram
+/// along the top: the bay it is run out of, the stops, and the train's place
+/// among them. `lines` is the day's working, which the opening screen lists
+/// as the departures to take charge of.
+export function buildHUD(stations, lines) {
+  const host = document.getElementById('hud');
+
+  const root = document.createElement('div');
+  root.className = 'sr-hud';
+  host.appendChild(root);
+
+  const make = (tag, className, parent, text) => {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text !== undefined) element.textContent = text;
+    (parent || root).appendChild(element);
+    return element;
+  };
+
+  // --- top left: who we are -----------------------------------------------
+  const brand = make('div', 'sr-brand');
+  make('div', 'sr-brand-title', brand, 'SOEST RAILWAY');
+  make('div', 'sr-brand-sub', brand, 'Sprinter · Utrecht – Baarn');
+  const clock = make('div', 'sr-brand-clock', brand, '09:00:00');
+
+  const lamps = make('div', 'sr-lamps');
+  const lamp = (label) => {
+    const chip = make('div', 'sr-chip', lamps);
+    const dot = make('span', 'sr-chip-dot', chip);
+    const text = make('span', 'sr-chip-text', chip, label);
+    return { chip, dot, text };
+  };
+  const lampDoors = lamp('DOORS');
+  const lampAws = lamp('AWS');
+  const lampLights = lamp('LIGHTS');
+  const lampWipers = lamp('WIPERS');
+  const lampEmergency = lamp('EMERGENCY');
+  // The aspect of the distant board in view, named while it is there.
+  const lampDistant = lamp('DISTANT');
+
+  // --- top centre: the line diagram ---------------------------------------
+  const route = make('div', 'sr-route');
+  make('div', 'sr-route-line', route);
+
+  const routeStops = [];
+  const lastAt = stations[stations.length - 1].at;
+  for (const station of stations) {
+    const stop = make('div', 'sr-route-stop', route);
+    stop.style.left = `${8 + (station.at / lastAt) * 84}%`;
+    const dot = make('span', 'sr-route-dot', stop);
+    make('span', 'sr-route-name', stop, station.name);
+    routeStops.push(dot);
+  }
+  const routeMarker = make('div', 'sr-route-marker', route);
+
+  // --- top right: score ---------------------------------------------------
+  const score = make('div', 'sr-score');
+  const scoreValue = make('div', 'sr-score-value', score, '0');
+  make('div', 'sr-score-label', score, 'SCORE');
+
+  // --- bottom left: speed and the brake / power bars ----------------------
+  const speedo = make('div', 'sr-speedo');
+  const speedRow = make('div', 'sr-speed-row', speedo);
+  const speedValue = make('div', 'sr-speed-value', speedRow, '0');
+  make('div', 'sr-speed-unit', speedRow, 'mph');
+
+  const bars = make('div', 'sr-bars', speedo);
+  const powerBar = make('div', 'sr-bar', bars);
+  powerBar.appendChild(make('div', 'sr-bar-fill sr-bar-power'));
+  make('div', 'sr-bar-label', powerBar, 'POWER');
+  const brakeBar = make('div', 'sr-bar', bars);
+  brakeBar.appendChild(make('div', 'sr-bar-fill sr-bar-brake'));
+  make('div', 'sr-bar-label', brakeBar, 'BRAKE');
+
+  // The speed restriction in force, so the driver can see what applies.
+  const limit = make('div', 'sr-limit', speedo);
+  make('span', 'sr-limit-kicker', limit, 'LIMIT');
+  const limitValue = make('span', 'sr-limit-value', limit, '—');
+
+  // --- bottom right: the next stop ---------------------------------------
+  const next = make('div', 'sr-next');
+  make('div', 'sr-next-kicker', next, 'Next stop');
+  const nextName = make('div', 'sr-next-name', next, '—');
+  const nextPlatform = make('div', 'sr-next-platform', next, '');
+  const nextDistance = make('div', 'sr-next-distance', next, '');
+  const nextDue = make('div', 'sr-next-due', next, '');
+  // The weather the run is given, so the driver knows what is coming.
+  const nextWeather = make('div', 'sr-next-weather', next, '');
+
+  // Swapping the camera: from outside the cab its desk is out of reach, so the
+  // way back has to be a control on screen.
+  registerIcons(['video', 'arrow-left']);
+  const viewButton = make('button', 'sr-view-button', next, '');
+  viewButton.type = 'button';
+  viewButton.setAttribute('aria-label', 'Outside view');
+  viewButton.title = 'Outside view';
+
+  // The waiting crowd, and how many of them are aboard.
+  const nextPassengers = make('div', 'sr-next-passengers', next, '');
+
+  // --- centre: transient messages and the persistent warning -------------
+  const message = make('div', 'sr-message', root, '');
+  const warning = make('div', 'sr-warning', root, '');
+  // The red warning a speed restriction raises once the train is over it.
+  const overspeed = make('div', 'sr-overspeed', root, '');
+  // Hovering a control in the cab: what it does, beside the pointer.
+  const tooltip = make('div', 'sr-tooltip', root, '');
+
+  // --- full screen cards --------------------------------------------------
+  const card = (className) => {
+    const element = make('div', `sr-card ${className}`);
+    element.style.display = 'none';
+    return element;
+  };
+
+  // The opening screen: the day's working, and the departure to take charge
+  // of. One of the departures is chosen and one button takes the train.
+  const titleCard = card('sr-card-title');
+  make('div', 'sr-picker-kicker', titleCard, 'Utrecht Centraal · departures');
+  make('h1', 'sr-card-heading', titleCard, 'Soest Railway');
+
+  const departureList = make('div', 'sr-departures', titleCard);
+  const departureRows = lines.map((entry) => {
+    const row = make('button', 'sr-departure', departureList);
+    row.type = 'button';
+    row.setAttribute('aria-pressed', 'false');
+    const time = make('span', 'sr-departure-time', row, clockFace(entry.start));
+    const weather = make('span', 'sr-departure-weather', row, weatherName(entry.weather));
+    make('span', 'sr-departure-day', row, timeName(entry.time));
+    return { row, time, weather };
+  });
+
+  const startButton = make('button', 'sr-button', titleCard, 'Take charge of the train');
+  startButton.type = 'button';
+  make(
+    'p',
+    'sr-card-hint',
+    titleCard,
+    'Arrow keys choose the departure · Enter takes charge'
+  );
+  make(
+    'p',
+    'sr-card-hint',
+    titleCard,
+    'W / S power and brake · A / D look · E doors · T view · X emergency brake'
+  );
+  // The opening screen is the one card that is up before anything happens.
+  titleCard.style.display = 'flex';
+
+  const pauseCard = card('sr-card-pause');
+  make('h2', 'sr-card-heading', pauseCard, 'Paused');
+  const resumeButton = make('button', 'sr-button', pauseCard, 'Resume');
+  resumeButton.type = 'button';
+  make('p', 'sr-card-hint', pauseCard, 'Press ESC to carry on.');
+
+  const resultCard = card('sr-card-result');
+  make('h2', 'sr-card-heading', resultCard, 'Service complete');
+  const resultSummary = make('p', 'sr-card-lead', resultCard, '');
+  const resultPunctuality = make('p', 'sr-result-punctuality', resultCard, '');
+  const resultRows = make('div', 'sr-results', resultCard);
+  const restartButton = make('button', 'sr-button', resultCard, 'Drive again');
+  restartButton.type = 'button';
+
+  return {
+    root,
+    lamps: {
+      doors: lampDoors,
+      aws: lampAws,
+      lights: lampLights,
+      wipers: lampWipers,
+      emergency: lampEmergency,
+      distant: lampDistant
+    },
+    routeStops,
+    routeMarker,
+    clock,
+    scoreValue,
+    speedValue,
+    powerFill: powerBar.querySelector('.sr-bar-fill'),
+    brakeFill: brakeBar.querySelector('.sr-bar-fill'),
+    limit,
+    limitValue,
+    overspeed,
+    nextName,
+    nextPlatform,
+    nextDistance,
+    nextDue,
+    nextWeather,
+    viewButton,
+    nextPassengers,
+    message,
+    warning,
+    tooltip,
+    titleCard,
+    startButton,
+    departureRows,
+    pauseCard,
+    resumeButton,
+    resultCard,
+    resultSummary,
+    resultPunctuality,
+    resultRows,
+    restartButton
+  };
+}

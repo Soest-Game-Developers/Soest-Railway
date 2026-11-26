@@ -1,0 +1,557 @@
+// The driving cab: walls, windscreen, desk, gauges and every control the driver
+// can touch.
+//
+// The cab is ordinary geometry, but the controls on the desk are raycast
+// targets: tapping one is how the game is played on a touch screen, and the
+// keyboard drives exactly the same state. Positions are in cab-local metres,
+// with y = 0 at the cab floor and the driver's eye at (0, EYE_Y, EYE_Z).
+
+import * as THREE from 'three';
+
+export const CAB_FLOOR_Y = 1.35;
+export const EYE_Y = 1.35;
+export const EYE_Z = 0.25;
+export const EYE_PITCH = -0.072;
+
+const DESK_TOP = 0.72;
+const FRONT_Z = -2.35;
+const WIN_BOTTOM = 0.8;
+const WIN_TOP = 2.02;
+const WIN_HALF = 1.4;
+const HALF_W = 1.55;
+const CEIL = 2.3;
+const REAR_Z = 1.9;
+const DESK_NEAR_Z = -0.43;
+const DESK_FAR_Z = FRONT_Z + 0.02;
+
+const BUTTON_Z = -1.85;
+
+const BUTTON_LAYOUT = [
+  { id: 'emergency', x: -1.38, label: 'EMERG', colour: 0xff2d1a },
+  { id: 'headlights', x: -1.08, label: 'HEAD', colour: 0xffd24a },
+  { id: 'wipers', x: -0.78, label: 'WIPER', colour: 0xdfe9f5 },
+  { id: 'cablight', x: -0.48, label: 'CAB', colour: 0xffe6b0 },
+  { id: 'doors', x: 0.48, label: 'DOORS', colour: 0x4ade80 },
+  { id: 'aws', x: 0.78, label: 'AWS', colour: 0xffb020 },
+  { id: 'horn', x: 1.08, label: 'HORN', colour: 0xef4444 }
+];
+
+// Rebuilt for every cab so a restart never tries to draw with a material the
+// previous scene already released.
+function makeMaterials() {
+  return {
+    wall: new THREE.MeshStandardMaterial({ color: 0x222c3d, roughness: 0.85 }),
+    wallLight: new THREE.MeshStandardMaterial({ color: 0x2e3a4f, roughness: 0.8 }),
+    desk: new THREE.MeshStandardMaterial({ color: 0x39455c, roughness: 0.75 }),
+    deskTop: new THREE.MeshStandardMaterial({ color: 0x28313f, roughness: 0.9 }),
+    panel: new THREE.MeshStandardMaterial({ color: 0x121823, roughness: 0.6 }),
+    trim: new THREE.MeshStandardMaterial({ color: 0x8e97a6, roughness: 0.35, metalness: 0.6 }),
+    dark: new THREE.MeshStandardMaterial({ color: 0x0a0d12, roughness: 0.5 }),
+    bezel: new THREE.MeshStandardMaterial({ color: 0x1b2230, roughness: 0.45, metalness: 0.35 }),
+    glassDark: new THREE.MeshStandardMaterial({ color: 0x0c1119, roughness: 0.2, metalness: 0.4 })
+  };
+}
+
+const MATERIALS = makeMaterials();
+
+function box(parent, width, height, depth, x, y, z, material) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+  mesh.position.set(x, y, z);
+  parent.add(mesh);
+  return mesh;
+}
+
+function labelTexture(text) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 256, 64);
+  ctx.fillStyle = '#cdd8e8';
+  ctx.font = 'bold 36px -apple-system, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 128, 34);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/// A speedometer face: a 0-125 mph British EMU dial.
+function dialTexture() {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const cx = size / 2;
+  const cy = size / 2;
+
+  ctx.fillStyle = '#0a0e15';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 250, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#5b6b82';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 236, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const start = -2.4;
+  const sweep = 4.8;
+  for (let i = 0; i <= 50; i++) {
+    const a = start + (i / 50) * sweep;
+    const major = i % 10 === 0;
+    const outer = 218;
+    const inner = major ? 176 : 196;
+    ctx.strokeStyle = major ? '#e8f0fb' : '#7f8ea4';
+    ctx.lineWidth = major ? 6 : 3;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.sin(a) * inner, cy - Math.cos(a) * inner);
+    ctx.lineTo(cx + Math.sin(a) * outer, cy - Math.cos(a) * outer);
+    ctx.stroke();
+
+    if (major) {
+      ctx.fillStyle = '#dce8f8';
+      ctx.font = 'bold 42px -apple-system, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(i * 2.5), cx + Math.sin(a) * 138, cy - Math.cos(a) * 138);
+    }
+  }
+
+  ctx.fillStyle = '#7f93ad';
+  ctx.font = 'bold 30px -apple-system, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('mph', cx, cy + 66);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function buildShell(group) {
+  const shell = new THREE.Group();
+  group.add(shell);
+
+  const depth = REAR_Z - FRONT_Z;
+  const centreZ = (REAR_Z + FRONT_Z) / 2;
+
+  box(shell, HALF_W * 2, 0.12, depth, 0, -0.06, centreZ, MATERIALS.wallLight);
+  box(shell, HALF_W * 2, 0.12, depth, 0, CEIL + 0.06, centreZ, MATERIALS.wall);
+  box(shell, HALF_W * 2, CEIL, 0.14, 0, CEIL / 2, REAR_Z, MATERIALS.wall);
+
+  for (const side of [-1, 1]) {
+    // Solid rearward panel, then the window band forward of it.
+    box(shell, 0.12, CEIL, 2.8, side * HALF_W, CEIL / 2, 0.48, MATERIALS.wall);
+    box(shell, 0.12, 1.05, 1.45, side * HALF_W, 0.525, -1.62, MATERIALS.wall);
+    box(shell, 0.12, CEIL - 1.95, 1.45, side * HALF_W, (1.95 + CEIL) / 2, -1.62, MATERIALS.wall);
+  }
+
+  // Front wall around the windscreen.
+  box(shell, HALF_W * 2, WIN_BOTTOM, 0.14, 0, WIN_BOTTOM / 2, FRONT_Z, MATERIALS.wall);
+  box(shell, HALF_W * 2, CEIL - WIN_TOP, 0.14, 0, (WIN_TOP + CEIL) / 2, FRONT_Z, MATERIALS.wall);
+
+  const pillarWidth = HALF_W - WIN_HALF;
+  for (const side of [-1, 1]) {
+    box(
+      shell,
+      pillarWidth + 0.04,
+      CEIL,
+      0.18,
+      side * (WIN_HALF + pillarWidth / 2),
+      CEIL / 2,
+      FRONT_Z,
+      MATERIALS.wallLight
+    );
+  }
+
+  // Rubber seal around the glass.
+  const sealZ = FRONT_Z + 0.09;
+  box(shell, WIN_HALF * 2 + 0.12, 0.07, 0.07, 0, WIN_BOTTOM + 0.035, sealZ, MATERIALS.dark);
+  box(shell, WIN_HALF * 2 + 0.12, 0.07, 0.07, 0, WIN_TOP - 0.035, sealZ, MATERIALS.dark);
+  for (const side of [-1, 1]) {
+    box(shell, 0.07, WIN_TOP - WIN_BOTTOM, 0.07, side * WIN_HALF, (WIN_TOP + WIN_BOTTOM) / 2, sealZ, MATERIALS.dark);
+  }
+
+  // Ceiling light fitting.
+  box(shell, 1.1, 0.05, 0.34, 0, CEIL - 0.03, -0.4, MATERIALS.dark);
+  return shell;
+}
+
+function buildDesk(group) {
+  const desk = new THREE.Group();
+  group.add(desk);
+
+  const depth = DESK_NEAR_Z - DESK_FAR_Z;
+  const centreZ = (DESK_NEAR_Z + DESK_FAR_Z) / 2;
+  const width = (HALF_W - 0.08) * 2;
+
+  box(desk, width, DESK_TOP - 0.06, depth, 0, (DESK_TOP - 0.06) / 2, centreZ, MATERIALS.desk);
+  box(desk, width + 0.04, 0.06, depth, 0, DESK_TOP - 0.03, centreZ, MATERIALS.deskTop);
+
+  // A lip along the driver's edge, which is where the hands rest.
+  box(desk, width + 0.04, 0.1, 0.12, 0, DESK_TOP + 0.05, DESK_NEAR_Z - 0.04, MATERIALS.trim);
+
+  // Raised instrument pod carrying the speedometer.
+  box(desk, 0.78, 0.28, 0.6, 0, 0.86, -1.95, MATERIALS.panel);
+
+  const dialGroup = new THREE.Group();
+  dialGroup.position.set(0, 1.06, -1.94);
+  dialGroup.rotation.x = -0.3;
+  desk.add(dialGroup);
+
+  const face = new THREE.Mesh(
+    new THREE.CircleGeometry(0.19, 40),
+    new THREE.MeshBasicMaterial({ map: dialTexture() })
+  );
+  face.rotation.x = -Math.PI / 2;
+  dialGroup.add(face);
+
+  const needlePivot = new THREE.Group();
+  needlePivot.position.y = 0.006;
+  dialGroup.add(needlePivot);
+
+  const needle = new THREE.Mesh(
+    new THREE.BoxGeometry(0.012, 0.005, 0.15),
+    new THREE.MeshBasicMaterial({ color: 0xff7b3d })
+  );
+  needle.position.z = -0.075;
+  needlePivot.add(needle);
+
+  // A yellow tick on the rim at the speed restriction in force, so the dial
+  // itself says what the limit is, and a plate in front of it with the number.
+  const limitPivot = new THREE.Group();
+  limitPivot.position.y = 0.014;
+  dialGroup.add(limitPivot);
+
+  const limitMarkerMat = new THREE.MeshBasicMaterial({ color: 0xffd24a });
+  const limitMarker = new THREE.Mesh(
+    new THREE.BoxGeometry(0.042, 0.006, 0.022),
+    limitMarkerMat
+  );
+  limitMarker.position.z = -0.151;
+  limitPivot.add(limitMarker);
+
+  const plateCanvas = document.createElement('canvas');
+  plateCanvas.width = 256;
+  plateCanvas.height = 80;
+  const plateCtx = plateCanvas.getContext('2d');
+  const plateTexture = new THREE.CanvasTexture(plateCanvas);
+  plateTexture.colorSpace = THREE.SRGBColorSpace;
+
+  const plate = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.34, 0.11),
+    new THREE.MeshBasicMaterial({
+      map: plateTexture,
+      transparent: true,
+      depthWrite: false
+    })
+  );
+  plate.rotation.x = -Math.PI / 2;
+  plate.position.set(0, 1.008, -1.7);
+  desk.add(plate);
+
+  // Small lamp cluster beside the dial.
+  const lampColours = [0xff4d3d, 0xffc93d, 0x4ade80, 0x4aa8ff];
+  const lamps = lampColours.map((colour, index) => {
+    const material = new THREE.MeshStandardMaterial({
+      color: 0x11161f,
+      emissive: colour,
+      emissiveIntensity: index === 2 ? 1.2 : 0.15,
+      roughness: 0.4
+    });
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.02, 12), material);
+    mesh.rotation.x = Math.PI / 2;
+    mesh.position.set(-0.22 + index * 0.055, 0.9, -1.63);
+    desk.add(mesh);
+    return material;
+  });
+
+  return { desk, needlePivot, lamps, limitPivot, limitMarker, limitMarkerMat, plateCtx, plateTexture };
+}
+
+function buildButton(group, spec) {
+  const holder = new THREE.Group();
+  holder.position.set(spec.x, DESK_TOP, BUTTON_Z);
+  group.add(holder);
+
+  const bezel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.115, 0.128, 0.03, 20),
+    MATERIALS.bezel
+  );
+  bezel.position.y = 0.015;
+  holder.add(bezel);
+
+  const capMaterial = new THREE.MeshStandardMaterial({
+    color: spec.colour,
+    roughness: 0.4,
+    emissive: spec.colour,
+    emissiveIntensity: 0.12
+  });
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.083, 0.09, 0.05, 20), capMaterial);
+  cap.position.y = 0.045;
+  holder.add(cap);
+
+  const label = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.26, 0.075),
+    new THREE.MeshBasicMaterial({
+      map: labelTexture(spec.label),
+      transparent: true,
+      depthWrite: false
+    })
+  );
+  label.rotation.x = -Math.PI / 2;
+  label.position.set(spec.x, DESK_TOP + 0.004, BUTTON_Z + 0.23);
+  group.add(label);
+
+  holder.userData.control = { type: 'button', id: spec.id };
+  return { holder, capMaterial, cap };
+}
+
+function buildLever(group, spec) {
+  const base = box(
+    group,
+    0.28,
+    0.1,
+    0.38,
+    spec.x,
+    DESK_TOP + 0.05,
+    spec.z,
+    MATERIALS.panel
+  );
+  base.name = 'lever-base';
+
+  const pivot = new THREE.Group();
+  pivot.position.set(spec.x, DESK_TOP + 0.1, spec.z);
+  group.add(pivot);
+
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.34, 0.05), MATERIALS.trim);
+  arm.position.y = 0.17;
+  pivot.add(arm);
+
+  const knob = new THREE.Mesh(
+    new THREE.SphereGeometry(0.072, 16, 12),
+    new THREE.MeshStandardMaterial({
+      color: spec.colour,
+      roughness: 0.35,
+      emissive: spec.colour,
+      emissiveIntensity: 0.08
+    })
+  );
+  knob.position.y = 0.36;
+  pivot.add(knob);
+
+  // The slot the lever swings through, so its travel is legible.
+  const slot = box(group, 0.06, 0.01, 0.42, spec.x, DESK_TOP + 0.11, spec.z, MATERIALS.dark);
+  slot.renderOrder = 1;
+
+  const label = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.34, 0.075),
+    new THREE.MeshBasicMaterial({
+      map: labelTexture(spec.label),
+      transparent: true,
+      depthWrite: false
+    })
+  );
+  label.rotation.x = -Math.PI / 2;
+  label.position.set(spec.x, DESK_TOP + 0.004, spec.z + 0.32);
+  group.add(label);
+
+  pivot.userData.control = { type: spec.type || 'lever', id: spec.id };
+  return pivot;
+}
+
+export function buildCab(root) {
+  Object.assign(MATERIALS, makeMaterials());
+
+  const group = new THREE.Group();
+  group.position.set(0, CAB_FLOOR_Y, 0);
+  root.add(group);
+
+  buildShell(group);
+  const deskParts = buildDesk(group);
+
+  const interactives = [];
+  const buttons = {};
+
+  for (const spec of BUTTON_LAYOUT) {
+    const button = buildButton(group, spec);
+    buttons[spec.id] = button;
+    interactives.push(button.holder);
+  }
+
+  const controllerLever = buildLever(group, {
+    id: 'controller',
+    x: -0.2,
+    z: -1.3,
+    colour: 0x2b3444,
+    label: 'POWER / BRAKE'
+  });
+  interactives.push(controllerLever);
+
+  const reverserLever = buildLever(group, {
+    id: 'reverser',
+    x: 0.2,
+    z: -1.3,
+    colour: 0xb98b2f,
+    label: 'REVERSER',
+    type: 'button'
+  });
+  interactives.push(reverserLever);
+
+  // Windscreen wipers, drawn in front of the glass.
+  const wipers = [];
+  for (const side of [-1, 1]) {
+    const wiper = new THREE.Group();
+    wiper.position.set(side * 0.42, WIN_BOTTOM + 0.06, FRONT_Z - 0.07);
+    wiper.rotation.x = 0.2;
+    group.add(wiper);
+
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.78, 0.025), MATERIALS.dark);
+    blade.position.y = 0.39;
+    wiper.add(blade);
+    wipers.push({ group: wiper, side });
+  }
+
+  // Rain on the glass, drawn just beyond the wiper blades so they sweep in
+  // front of it. The streaks scroll downwards, which is what makes it read as
+  // water running rather than a still pattern.
+  const rainCanvas = document.createElement('canvas');
+  rainCanvas.width = 256;
+  rainCanvas.height = 128;
+  const rainCtx = rainCanvas.getContext('2d');
+  rainCtx.clearRect(0, 0, 256, 128);
+  for (let i = 0; i < 110; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 128;
+    const length = 8 + Math.random() * 44;
+    rainCtx.strokeStyle = `rgba(214, 234, 250, ${0.16 + Math.random() * 0.42})`;
+    rainCtx.lineWidth = 0.6 + Math.random() * 1.4;
+    rainCtx.beginPath();
+    rainCtx.moveTo(x, y);
+    rainCtx.lineTo(x + (Math.random() - 0.5) * 2.4, y + length);
+    rainCtx.stroke();
+  }
+
+  const rainTexture = new THREE.CanvasTexture(rainCanvas);
+  rainTexture.colorSpace = THREE.SRGBColorSpace;
+  rainTexture.wrapS = THREE.RepeatWrapping;
+  rainTexture.wrapT = THREE.RepeatWrapping;
+  rainTexture.repeat.set(2.2, 1.4);
+
+  const rainMaterial = new THREE.MeshBasicMaterial({
+    map: rainTexture,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false
+  });
+
+  const rainGlass = new THREE.Mesh(
+    new THREE.PlaneGeometry(WIN_HALF * 2 + 0.06, WIN_TOP - WIN_BOTTOM + 0.04),
+    rainMaterial
+  );
+  rainGlass.position.set(0, (WIN_TOP + WIN_BOTTOM) / 2, FRONT_Z - 0.1);
+  group.add(rainGlass);
+
+  // The cab light is a real light so the interior responds when it is switched.
+  const cabLight = new THREE.PointLight(0xffd7a0, 0, 6, 1.6);
+  cabLight.position.set(0, CEIL - 0.25, -0.6);
+  group.add(cabLight);
+
+  let wiperPhase = 0;
+  let wetness = 0;
+  let plateKey = null;
+
+  /// Repaints the limit plate only when the limit or the overspeed changes.
+  const drawLimitPlate = (limit, over) => {
+    const key = `${limit}:${over ? 1 : 0}`;
+    if (key === plateKey) return;
+    plateKey = key;
+
+    const ctx = deskParts.plateCtx;
+    ctx.clearRect(0, 0, 256, 80);
+    ctx.fillStyle = limit <= 0 ? '#4b5f78' : over ? '#ff6a52' : '#ffd24a';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 42px -apple-system, system-ui, sans-serif';
+    ctx.fillText(limit > 0 ? `LIMIT ${limit}` : 'LIMIT —', 128, 42);
+    deskParts.plateTexture.needsUpdate = true;
+  };
+
+  return {
+    group,
+    interactives,
+    buttons,
+
+    /// Reflects the game's state onto the physical controls.
+    sync(dt, state) {
+      // Master controller: forward is power, back is brake.
+      controllerLever.rotation.x = -0.55 * state.controller;
+
+      // Reverser: three positions, tipped left or right.
+      const reverserAngle = state.reverser === 1 ? -0.42 : state.reverser === -1 ? 0.42 : 0;
+      reverserLever.rotation.z += (reverserAngle - reverserLever.rotation.z) * Math.min(1, dt * 12);
+
+      buttons.headlights.capMaterial.emissiveIntensity = state.headlights ? 1.15 : 0.1;
+      buttons.wipers.capMaterial.emissiveIntensity = state.wipers ? 1.15 : 0.1;
+      buttons.cablight.capMaterial.emissiveIntensity = state.cabLight ? 1.15 : 0.1;
+      buttons.doors.capMaterial.emissiveIntensity = state.doorsOpen ? 1.15 : 0.1;
+      buttons.emergency.capMaterial.emissiveIntensity = state.emergency ? 1.35 : 0.12;
+
+      let awsGlow = 0.1;
+      if (state.awsPending) {
+        awsGlow = 0.55 + Math.sin(state.time * 9) * 0.55;
+      }
+      buttons.aws.capMaterial.emissiveIntensity = awsGlow;
+
+      buttons.horn.capMaterial.emissiveIntensity = state.horn ? 1.3 : 0.12;
+
+      cabLight.intensity = state.cabLight ? 9 : 0;
+
+      // Wipers sweep together, and stop where they are when switched off.
+      if (state.wipers) wiperPhase += dt * 3.4;
+      for (const wiper of wipers) {
+        const swing = Math.sin(wiperPhase) * 0.85 * wiper.side + 0.15 * wiper.side;
+        wiper.group.rotation.z = state.wipers
+          ? swing
+          : wiper.group.rotation.z + (0.15 * wiper.side - wiper.group.rotation.z) * Math.min(1, dt * 4);
+      }
+
+      // Rain keeps running down the glass until the wipers are switched on and
+      // clear it, and builds up again from the moment they are switched off.
+      const raining = (state.rain || 0) > 0;
+      if (raining && !state.wipers) {
+        wetness = Math.min(1, wetness + dt * 0.55);
+      } else {
+        wetness = Math.max(0, wetness - dt * 1.6);
+      }
+      rainTexture.offset.y += dt * 0.45 * (0.4 + wetness);
+      rainMaterial.opacity = wetness * 0.85;
+
+      // Speedometer needle.
+      const ratio = Math.max(0, Math.min(1, state.speed / 55.5));
+      const angle = -2.4 + ratio * 4.8;
+      deskParts.needlePivot.rotation.y = -angle;
+
+      // The restriction in force: its tick on the rim, turning red once the
+      // train is over it, and its number on the plate below the dial.
+      const limit = state.limit || 0;
+      deskParts.limitPivot.visible = limit > 0;
+      if (limit > 0) {
+        const limitRatio = Math.max(0, Math.min(1, limit / 125));
+        deskParts.limitPivot.rotation.y = -(-2.4 + limitRatio * 4.8);
+        deskParts.limitMarkerMat.color.set(state.overLimit ? 0xff4d3d : 0xffd24a);
+        deskParts.limitMarker.scale.x = state.overLimit ? 1.6 : 1;
+      }
+      drawLimitPlate(limit, state.overLimit);
+
+      // Brake lamps: amber for a light brake, red once it is hard on.
+      const brake = Math.max(0, -state.controller);
+      deskParts.lamps[0].emissiveIntensity = brake > 0.75 ? 1.3 : 0.06;
+      deskParts.lamps[1].emissiveIntensity = brake > 0.06 && brake <= 0.75 ? 1.3 : 0.06;
+      deskParts.lamps[2].emissiveIntensity = state.reverser === 1 ? 1.1 : 0.06;
+    }
+  };
+}

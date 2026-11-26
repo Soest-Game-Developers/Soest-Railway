@@ -1,0 +1,1491 @@
+// The railway: sky, ground, permanent way, catenary, lineside scenery,
+// stations and signals.
+//
+// All of it is geometry built once when the scene starts. The train travels
+// from z = 0 towards -z, so a feature at route metre D sits at z = -D.
+
+import * as THREE from 'three';
+
+/// The service runs the Utrecht – Baarn line by way of Den Dolder, which is
+/// where Soest and its neighbours sit. Each station carries its own accent
+/// colour so the platforms do not all read as the same place.
+///
+/// `due` is the working timetable: seconds after the service leaves, which is
+/// when the train is expected to come to a stand. `waiting` is the crowd on
+/// the platform, which is why the busy stops take longer to work.
+///
+/// Each stop is its own place: `style` picks its building, canopy and
+/// furniture, `palette` its colours, and `length` how long its platform is.
+export const STATIONS = [
+  {
+    name: 'Bilthoven',
+    platform: 1,
+    at: 520,
+    due: 62,
+    waiting: 6,
+    colour: '#0f4c5c',
+    style: 'halt',
+    length: 120,
+    palette: { paving: 0xa5a094, stripe: 0xf2f4f5, structure: 0x6d6047, roof: 0x5d3f2c, trim: 0x2f5d4a }
+  },
+  {
+    name: 'Den Dolder',
+    platform: 2,
+    at: 1080,
+    due: 122,
+    waiting: 12,
+    colour: '#2b3a67',
+    style: 'island',
+    length: 170,
+    palette: { paving: 0xbcbcb6, stripe: 0xf2f4f5, structure: 0x8b929a, roof: 0x3d4954, trim: 0x2b3a67 }
+  },
+  {
+    name: 'Soest Zuid',
+    platform: 1,
+    at: 1640,
+    due: 182,
+    waiting: 8,
+    colour: '#452a54',
+    style: 'brickhalt',
+    length: 115,
+    palette: { paving: 0x998a74, stripe: 0xf2f4f5, structure: 0x8c4a38, roof: 0x5d3a2c, trim: 0x452a54 }
+  },
+  {
+    name: 'Soest',
+    platform: 2,
+    at: 2180,
+    due: 242,
+    waiting: 14,
+    colour: '#1f4535',
+    style: 'grand',
+    length: 185,
+    palette: { paving: 0xb2a696, stripe: 0xf2f4f5, structure: 0x8d4335, roof: 0x36404a, trim: 0xd9c9a3 }
+  },
+  {
+    name: 'Baarn',
+    platform: 1,
+    at: 2720,
+    due: 302,
+    waiting: 10,
+    colour: '#2a3444',
+    style: 'cafe',
+    length: 150,
+    palette: { paving: 0xa8a49b, stripe: 0xf2f4f5, structure: 0x9fb3b8, roof: 0x2f3a49, trim: 0xe8dcc0 }
+  }
+];
+
+/// Nine o'clock in the morning: every due time on the card is measured from
+/// here, so the cab clock reads like a real one.
+export const SERVICE_START = 9 * 3600;
+
+/// The day's working: the departures the driver can take charge of. Each one
+/// has its own hour on the clock, and its own time of day and weather, which
+/// between them decide how the whole run looks and how the rail behaves.
+export const DEPARTURES = [
+  { start: 9 * 3600, weather: 'clear', time: 'morning' },
+  { start: 17 * 3600 + 40 * 60, weather: 'rain', time: 'dusk' },
+  { start: 21 * 3600 + 5 * 60, weather: 'fog', time: 'night' }
+];
+
+/// Where the colour-light signals stand, in route metres. Each one sits out
+/// between two platforms, so there is room to get moving before it appears.
+export const SIGNAL_AT = [900, 1460, 2020, 2480];
+
+/// How far before its signal a distant board stands, in route metres. It is
+/// what repeats the aspect of the signal ahead, so the driver reads the board
+/// rather than the signal itself.
+const DISTANT_OFFSET = 350;
+
+/// Lineside speed restrictions: a short section of line worked at a lower
+/// limit, marked by a yellow board and a painted edge along the ballast.
+/// `from` and `to` are route metres, `limit` is miles per hour.
+export const SPEED_RESTRICTIONS = [
+  { from: 620, to: 750, limit: 40 },
+  { from: 1180, to: 1310, limit: 20 },
+  { from: 1740, to: 1870, limit: 40 },
+  { from: 2540, to: 2660, limit: 20 }
+];
+
+/// The time of day a run is given. It sets the sky, the colour and strength
+/// of the light, where the sun stands, whether the sun throws shadows and how
+/// hard the headlights have to work: `beam` is the light the front throws
+/// down the line, `lampGlow` lights the platforms from the station lamps.
+export const TIMES = [
+  {
+    id: 'morning',
+    name: 'Morning',
+    skyTint: 0xffffff,
+    background: 0x9ecfef,
+    ambientColour: 0xbcd2ea,
+    ambientIntensity: 1.35,
+    sunColour: 0xfff3da,
+    sunIntensity: 2.3,
+    sunOffset: [-70, 130, 60],
+    shadows: false,
+    headlightGlow: 1.8,
+    beam: 0,
+    lampGlow: false
+  },
+  {
+    id: 'dusk',
+    name: 'Dusk',
+    skyTint: 0xffb37a,
+    background: 0xdd9a63,
+    ambientColour: 0xffb173,
+    ambientIntensity: 1.0,
+    sunColour: 0xff8a3d,
+    sunIntensity: 2.8,
+    // A sun a long way off and barely above the horizon: that low angle is
+    // what throws the long shadows across the platforms.
+    sunOffset: [210, 34, 115],
+    shadows: true,
+    headlightGlow: 1.7,
+    beam: 24,
+    lampGlow: false
+  },
+  {
+    id: 'night',
+    name: 'Night',
+    skyTint: 0x2b3d5e,
+    background: 0x091120,
+    ambientColour: 0x2f4a76,
+    ambientIntensity: 0.62,
+    sunColour: 0x9fbbec,
+    sunIntensity: 0.5,
+    sunOffset: [-120, 120, -80],
+    shadows: false,
+    headlightGlow: 2.4,
+    beam: 170,
+    lampGlow: true
+  }
+];
+
+export const RAIL_TOP = 0.31;
+
+/// The weather a run is given. `fogNear` and `fogFar` close the view in,
+/// `brake` scales how hard the train pulls up on the rails, `signalRange` is
+/// how far ahead a signal is called in the cab, and `rain` wets the glass.
+export const WEATHERS = [
+  {
+    id: 'clear',
+    name: 'Clear',
+    fogNear: 240,
+    fogFar: 900,
+    brake: 1,
+    signalRange: 700,
+    rain: 0
+  },
+  {
+    id: 'rain',
+    name: 'Rain',
+    fogNear: 130,
+    fogFar: 620,
+    brake: 0.58,
+    signalRange: 520,
+    rain: 1
+  },
+  {
+    id: 'fog',
+    name: 'Fog',
+    fogNear: 16,
+    fogFar: 215,
+    brake: 0.78,
+    signalRange: 250,
+    rain: 0
+  }
+];
+export const ROUTE_END = 2900;
+export const BUFFER_STOP_AT = ROUTE_END + 45;
+
+const TRACK_NEAR = 240;
+const TRACK_FAR = ROUTE_END + 460;
+const TRACK_X = [0, 4.2, 8.4];
+const GAUGE_HALF = 0.7175;
+
+const PLATFORM_TOP = 1.0;
+export { PLATFORM_TOP };
+const PLATFORM_INNER = -1.9;
+const PLATFORM_OUTER = -5.0;
+
+// ---------------------------------------------------------------------------
+// textures
+// ---------------------------------------------------------------------------
+
+function speckle({ base, spots, density, repeatX, repeatY, size = 256 }) {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < density; i++) {
+    ctx.fillStyle = spots[i % spots.length];
+    ctx.beginPath();
+    ctx.arc(
+      Math.random() * size,
+      Math.random() * size,
+      1 + Math.random() * size * 0.022,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(repeatX, repeatY);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function signTexture(lines, { background = '#0d2a63', foreground = '#ffffff' } = {}) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = background;
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.strokeStyle = foreground;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(14, 14, 484, 228);
+  ctx.fillStyle = foreground;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  lines.forEach((line, index) => {
+    ctx.font = `bold ${index === 0 ? 62 : 40}px -apple-system, system-ui, sans-serif`;
+    ctx.fillText(line, 256, 128 + (index - (lines.length - 1) / 2) * 72);
+  });
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+/// A yellow speed board: the limit in black figures with its unit under it,
+/// which is how a restriction is put up lineside.
+function speedBoardTexture(limit) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#f5c518';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = '#111111';
+  ctx.lineWidth = 12;
+  ctx.strokeRect(11, 11, 234, 234);
+  ctx.fillStyle = '#111111';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 118px -apple-system, system-ui, sans-serif';
+  ctx.fillText(String(limit), 128, 108);
+  ctx.font = 'bold 54px -apple-system, system-ui, sans-serif';
+  ctx.fillText('mph', 128, 196);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function drawCloud(ctx, cx, cy, radius) {
+  ctx.save();
+  ctx.globalAlpha = 0.9;
+  ctx.fillStyle = '#ffffff';
+  for (let i = 0; i < 7; i++) {
+    const angle = (i / 7) * Math.PI * 2;
+    const r = radius * (0.45 + Math.random() * 0.4);
+    ctx.beginPath();
+    ctx.arc(
+      cx + Math.cos(angle) * radius * 0.6,
+      cy + Math.sin(angle) * radius * 0.28,
+      r,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function buildSky() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+
+  const gradient = ctx.createLinearGradient(0, 0, 0, 512);
+  gradient.addColorStop(0, '#1c66b8');
+  gradient.addColorStop(0.34, '#3f8fd4');
+  gradient.addColorStop(0.48, '#9ecfef');
+  gradient.addColorStop(0.56, '#dcecf7');
+  gradient.addColorStop(1, '#e8f2f8');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 1024, 512);
+
+  for (let i = 0; i < 22; i++) {
+    drawCloud(ctx, Math.random() * 1024, 50 + Math.random() * 170, 26 + Math.random() * 52);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(1500, 32, 20),
+    new THREE.MeshBasicMaterial({
+      map: texture,
+      side: THREE.BackSide,
+      fog: false,
+      depthWrite: false
+    })
+  );
+  sky.renderOrder = -1;
+  sky.frustumCulled = false;
+  return sky;
+}
+
+// ---------------------------------------------------------------------------
+// stations
+// ---------------------------------------------------------------------------
+
+/// Each station is its own place. The platform and the stop mark are the same
+/// everywhere, because that is what the train stops at, but everything on top
+/// of it — the building, the canopy, the furniture and the colours — is the
+/// station's own.
+function buildStation(parent, station, shared) {
+  const group = new THREE.Group();
+  group.position.set(0, 0, -station.at);
+  parent.add(group);
+
+  const materials = stationMaterials(station.palette);
+  const width = PLATFORM_OUTER - PLATFORM_INNER; // negative
+  const platformX = (PLATFORM_OUTER + PLATFORM_INNER) / 2;
+  const length = station.length || 160;
+
+  // The platform, its white edge stripe and the coping along the back.
+  const slab = new THREE.Mesh(
+    new THREE.BoxGeometry(Math.abs(width), PLATFORM_TOP, length),
+    materials.paving
+  );
+  slab.position.set(platformX, PLATFORM_TOP / 2, 0);
+  group.add(slab);
+  slab.receiveShadow = true;
+
+  const stripe = new THREE.Mesh(
+    new THREE.BoxGeometry(0.22, 0.04, length - 1),
+    materials.stripe
+  );
+  stripe.position.set(PLATFORM_INNER - 0.2, PLATFORM_TOP + 0.01, 0);
+  group.add(stripe);
+
+  const coping = new THREE.Mesh(
+    new THREE.BoxGeometry(0.3, 0.07, length),
+    materials.pale
+  );
+  coping.position.set(PLATFORM_OUTER + 0.15, PLATFORM_TOP + 0.02, 0);
+  group.add(coping);
+
+  switch (station.style) {
+    case 'halt': buildHalt(group, materials, platformX, station); break;
+    case 'island': buildIsland(group, materials, platformX, station); break;
+    case 'brickhalt': buildBrickHalt(group, materials, platformX, station); break;
+    case 'grand': buildGrand(group, materials, platformX, station); break;
+    case 'cafe': buildCafe(group, materials, platformX, station); break;
+    default: break;
+  }
+
+  buildFurniture(group, station, materials);
+  buildStationBoards(group, station, materials);
+
+  // The stop mark the driver has to put the cab beside.
+  const stopMark = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.6, 2.4),
+    new THREE.MeshBasicMaterial({
+      map: signTexture(['STOP', 'CAB'], { background: '#b3261e' }),
+      side: THREE.DoubleSide
+    })
+  );
+  stopMark.position.set(PLATFORM_INNER - 0.9, 0.62, -1.0);
+  stopMark.rotation.x = -Math.PI / 2;
+  stopMark.rotation.z = Math.PI / 2;
+  group.add(stopMark);
+
+  const stopBoard = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.0, 1.0),
+    new THREE.MeshBasicMaterial({
+      map: signTexture(['STOP'], { background: '#b3261e' }),
+      side: THREE.DoubleSide
+    })
+  );
+  stopBoard.position.set(PLATFORM_OUTER + 0.9, 2.4, -2.4);
+  stopBoard.rotation.y = Math.PI / 2;
+  group.add(stopBoard);
+
+  // Lamps along the platform: tall concrete columns on the island, iron
+  // posts at Soest, timber ones at the halts.
+  const lampHeight =
+    station.style === 'island' ? 3.1 : station.style === 'grand' ? 2.9 : 3.6;
+  const lampGeo = new THREE.CylinderGeometry(0.05, 0.08, lampHeight, 6);
+  const headY = PLATFORM_TOP + lampHeight + 0.04;
+  for (let i = -2; i <= 2; i++) {
+    const lamp = new THREE.Mesh(lampGeo, materials.trim);
+    lamp.position.set(PLATFORM_OUTER + 1.2, PLATFORM_TOP + lampHeight / 2, i * 26);
+    group.add(lamp);
+    const head = buildLampHead(station.style, shared);
+    head.position.set(PLATFORM_OUTER + 1.2, headY, i * 26);
+    group.add(head);
+  }
+
+  // Pools of warm light on the platform under each lamp, which is all that
+  // lights it once the sun has gone.
+  const poolGeo = new THREE.CircleGeometry(2.4, 18);
+  for (let i = -2; i <= 2; i++) {
+    const pool = new THREE.Mesh(poolGeo, shared.lampGlowMat);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(PLATFORM_OUTER + 1.2, PLATFORM_TOP + 0.015, i * 26);
+    shared.lampGlow.add(pool);
+  }
+
+  return group;
+}
+
+// ---------------------------------------------------------------------------
+// station styles: five different places, not one design repeated
+// ---------------------------------------------------------------------------
+
+function stationMaterials(palette) {
+  const colour = (value, roughness = 0.85, metalness = 0) =>
+    new THREE.MeshStandardMaterial({ color: value, roughness, metalness });
+
+  return {
+    paving: colour(palette.paving, 0.96),
+    stripe: colour(palette.stripe, 0.8),
+    structure: colour(palette.structure),
+    roof: colour(palette.roof, 0.9),
+    trim: colour(palette.trim, 0.55, 0.3),
+    pale: colour(0xdfe3e0, 0.85),
+    glass: colour(0x121c26, 0.25, 0.5),
+    foliage: colour(0x3f6b39, 1)
+  };
+}
+
+function place(parent, width, height, depth, x, y, z, material) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+  mesh.position.set(x, y, z);
+  parent.add(mesh);
+  return mesh;
+}
+
+function bench(group, m, x, z) {
+  place(group, 0.5, 0.09, 1.9, x, PLATFORM_TOP + 0.45, z, m.trim);
+  place(group, 0.1, 0.55, 1.9, x - 0.25, PLATFORM_TOP + 0.72, z, m.trim);
+}
+
+function buildBin(group, m, x, z) {
+  place(group, 0.36, 0.8, 0.36, x, PLATFORM_TOP + 0.4, z, m.trim).castShadow = true;
+  place(group, 0.44, 0.07, 0.44, x, PLATFORM_TOP + 0.83, z, m.structure);
+}
+
+/// Seats and bins: every station has somewhere to wait and somewhere to put
+/// what you came with, in that station's own materials.
+function buildFurniture(group, station, m) {
+  switch (station.style) {
+    case 'halt':
+      for (const z of [-38, 2]) bench(group, m, -4.4, z);
+      break;
+    case 'island':
+      // Perch seats: a narrow slab on a single leg, all along the platform.
+      for (const z of [-42, -18, 6, 30]) {
+        place(group, 0.45, 0.09, 1.7, -3.1, PLATFORM_TOP + 0.52, z, m.trim);
+        place(group, 0.09, 0.52, 0.12, -3.1, PLATFORM_TOP + 0.26, z, m.trim);
+      }
+      break;
+    case 'brickhalt':
+      for (const z of [-4, 26]) bench(group, m, -4.4, z);
+      break;
+    case 'grand':
+      for (const z of [-24, -4, 16, 36]) bench(group, m, -4.4, z);
+      break;
+    case 'cafe':
+      for (const z of [-42, 8]) bench(group, m, -4.4, z);
+      break;
+    default:
+      break;
+  }
+
+  buildBin(group, m, -4.7, -22);
+  buildBin(group, m, -4.7, 32);
+}
+
+/// Every station lights itself differently: a lantern at the halts, a flat
+/// panel on the concrete island, a globe on the brick halt, an iron lantern
+/// at Soest and a pendant under the canopy at Baarn.
+function buildLampHead(style, shared) {
+  switch (style) {
+    case 'island':
+      return new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.56), shared.lampMat);
+    case 'brickhalt':
+      return new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), shared.lampMat);
+    case 'grand':
+      return new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 0.52, 6), shared.lampMat);
+    case 'cafe':
+      return new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.26, 0.42, 10), shared.lampMat);
+    default:
+      return new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.44, 0.3), shared.lampMat);
+  }
+}
+
+/// The station names itself in its own way: painted boards on posts at the
+/// halts, a totem at Den Dolder, a framed board under Soest's canopy and a
+/// sign along the cafe front at Baarn.
+function buildStationBoards(group, station, m) {
+  const texture = signTexture([station.name, `Platform ${station.platform}`], {
+    background: station.colour
+  });
+  const painted = new THREE.MeshBasicMaterial({
+    map: texture,
+    side: THREE.DoubleSide
+  });
+
+  if (station.style === 'island') {
+    place(group, 0.22, 3.4, 0.22, -2.3, PLATFORM_TOP + 1.7, -50, m.trim).castShadow = true;
+    for (const side of [-1, 1]) {
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.2), painted);
+      panel.position.set(-2.3 + side * 0.13, PLATFORM_TOP + 2.5, -50);
+      panel.rotation.y = (side * Math.PI) / 2;
+      group.add(panel);
+    }
+    return;
+  }
+
+  if (station.style === 'grand') {
+    // A framed board hung under the canopy, read the length of the platform.
+    for (const offset of [-40, 10]) {
+      place(group, 0.16, 2.2, 5.2, -5.05, 2.8, offset, m.trim);
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.4), painted);
+      board.position.set(-4.94, 2.9, offset);
+      board.rotation.y = Math.PI / 2;
+      group.add(board);
+    }
+    return;
+  }
+
+  if (station.style === 'cafe') {
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.1), painted);
+    sign.position.set(-5.5, 3.95, -22);
+    sign.rotation.y = Math.PI / 2;
+    group.add(sign);
+    for (const offset of [-40, 2]) {
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 1.5), painted);
+      board.position.set(PLATFORM_OUTER + 0.9, 2.5, offset);
+      board.rotation.y = Math.PI / 2;
+      group.add(board);
+    }
+    return;
+  }
+
+  // The halts: small boards on painted posts, at eye height.
+  for (const offset of [-36, 2]) {
+    for (const z of [offset - 1.4, offset + 1.4]) {
+      place(group, 0.1, 2.3, 0.1, -4.6, PLATFORM_TOP + 1.15, z, m.structure);
+    }
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.1), painted);
+    board.position.set(-4.55, 2.3, offset);
+    board.rotation.y = Math.PI / 2;
+    group.add(board);
+  }
+}
+
+/// Bilthoven: a low suburban halt, open to the weather, all timber and pale
+/// plaster, with a keeper's hut up the platform and benches to sit on.
+function buildHalt(group, m) {
+  const shelter = -4.05;
+  place(group, 1.9, 0.08, 5.0, shelter, PLATFORM_TOP + 0.04, 10, m.paving);
+  place(group, 0.12, 2.0, 5.0, -4.95, 2.05, 10, m.structure);
+  place(group, 1.9, 2.0, 0.12, shelter, 2.05, 7.6, m.structure);
+  place(group, 1.9, 2.0, 0.12, shelter, 2.05, 12.4, m.structure);
+  place(group, 2.5, 0.14, 5.8, shelter + 0.1, 3.2, 10, m.roof).castShadow = true;
+  place(group, 2.6, 0.12, 0.18, shelter + 0.1, 3.0, 13.2, m.trim);
+
+  // A low wall down the back of the platform.
+  place(group, 0.26, 0.9, 110, -5.12, PLATFORM_TOP + 0.45, 0, m.structure);
+
+  // The keeper's hut.
+  place(group, 3.4, 2.6, 4.2, -7.4, 2.3, 34, m.structure).castShadow = true;
+  place(group, 4.0, 0.22, 4.8, -7.4, 3.7, 34, m.roof).castShadow = true;
+
+  // Gravel path and benches.
+  place(group, 2.0, 0.02, 90, -3.0, PLATFORM_TOP + 0.012, 0, m.pale);
+  for (const z of [-26, -6, 20, 40]) {
+    place(group, 0.5, 0.09, 1.9, -4.3, PLATFORM_TOP + 0.45, z, m.trim);
+    place(group, 0.1, 0.55, 1.9, -4.55, PLATFORM_TOP + 0.72, z, m.trim);
+  }
+
+  // The footpath off the platform to the lane, down the bank by the hut.
+  place(group, 3.2, 0.06, 2.2, -6.4, 0.03, 24, m.pale);
+  const ramp = place(group, 1.4, 0.05, 2.2, -5.5, 0.52, 24, m.pale);
+  ramp.rotation.z = -0.5;
+  place(group, 0.9, 0.9, 0.12, -7.9, 0.45, 23.0, m.structure);
+  place(group, 0.9, 0.9, 0.12, -7.9, 0.45, 25.0, m.structure);
+}
+
+/// Den Dolder: a 1980s concrete island — one long flat canopy on slim
+/// columns, a glazed lift tower up to the footbridge, bins and a totem sign.
+function buildIsland(group, m) {
+  const canopy = place(group, 4.6, 0.2, 126, -3.65, 4.45, 0, m.roof);
+  canopy.castShadow = true;
+  place(group, 4.7, 0.3, 126, -3.65, 4.18, 0, m.structure);
+  place(group, 4.8, 0.16, 126, -3.65, 4.62, 0, m.trim);
+
+  const columnGeo = new THREE.BoxGeometry(0.2, 3.15, 0.2);
+  for (let i = -5; i <= 5; i++) {
+    for (const x of [-2.35, -4.55]) {
+      const column = new THREE.Mesh(columnGeo, m.structure);
+      column.position.set(x, PLATFORM_TOP + 1.58, i * 12);
+      group.add(column);
+    }
+  }
+
+  // The lift tower, glass on three sides.
+  place(group, 3.2, 6.4, 3.2, -7.0, 4.3, -30, m.structure).castShadow = true;
+  place(group, 3.24, 2.6, 3.24, -7.0, 5.4, -30, m.glass);
+  place(group, 3.7, 0.28, 3.7, -7.0, 7.6, -30, m.roof).castShadow = true;
+
+  // A totem sign, and bins along the platform.
+  place(group, 0.44, 2.7, 0.14, -2.3, 2.4, -44, m.trim);
+  for (const z of [-18, 14, 38]) {
+    place(group, 0.4, 0.9, 0.4, -4.6, PLATFORM_TOP + 0.45, z, m.trim);
+  }
+}
+
+/// Soest Zuid: a small brick halt with a pitched shelter, flower boxes along
+/// the edge and bicycles left in a rack against the wall.
+function buildBrickHalt(group, m) {
+  place(group, 2.6, 2.2, 5.2, -4.15, PLATFORM_TOP + 1.1, 8, m.structure)
+    .castShadow = true;
+  for (const side of [-1, 1]) {
+    const slope = place(group, 1.7, 0.16, 5.8, -4.15 + side * 0.72, 3.35, 8, m.roof);
+    slope.rotation.z = side * 0.42;
+    slope.castShadow = true;
+  }
+  place(group, 0.14, 2.1, 1.1, -2.86, 2.05, 8, m.glass);
+
+  for (const z of [-16, 18, 34]) {
+    place(group, 1.8, 0.32, 0.55, -4.0, PLATFORM_TOP + 0.32, z, m.structure);
+    place(group, 1.7, 0.18, 0.45, -4.0, PLATFORM_TOP + 0.56, z, m.foliage);
+  }
+
+  const hoopGeo = new THREE.TorusGeometry(0.32, 0.035, 6, 12);
+  for (let i = 0; i < 7; i++) {
+    const hoop = new THREE.Mesh(hoopGeo, m.trim);
+    hoop.position.set(-4.3, PLATFORM_TOP + 0.35, -30 + i * 1.1);
+    hoop.rotation.y = Math.PI / 2;
+    group.add(hoop);
+  }
+}
+
+/// Soest: the big one — a tall gabled building with a clock and a booking
+/// hall, an iron canopy with a valance, and a subway railed off at its mouth.
+function buildGrand(group, m) {
+  place(group, 10, 6.6, 15, -11.6, 4.3, 30, m.structure).castShadow = true;
+  for (const side of [-1, 1]) {
+    const slope = place(group, 6.4, 0.42, 16.4, -11.6 + side * 2.7, 8.3, 30, m.roof);
+    slope.rotation.z = -side * 0.34;
+    slope.castShadow = true;
+  }
+  place(group, 1.1, 1.1, 1.1, -11.6, 9.5, 30, m.trim).castShadow = true;
+
+  const face = new THREE.Mesh(
+    new THREE.CircleGeometry(0.85, 24),
+    new THREE.MeshBasicMaterial({ color: 0xf2ecdc })
+  );
+  face.position.set(-6.55, 6.4, 30);
+  face.rotation.y = Math.PI / 2;
+  group.add(face);
+
+  for (const z of [24.5, 30, 35.5]) {
+    place(group, 0.12, 2.0, 1.7, -6.54, 4.4, z, m.glass);
+  }
+
+  const canopy = place(group, 4.4, 0.2, 94, -3.55, 4.85, 0, m.roof);
+  canopy.castShadow = true;
+  place(group, 4.5, 0.42, 94, -3.55, 4.5, 0, m.trim);
+
+  const columnGeo = new THREE.CylinderGeometry(0.11, 0.13, 3.3, 10);
+  for (let i = -4; i <= 4; i++) {
+    const column = new THREE.Mesh(columnGeo, m.trim);
+    column.position.set(PLATFORM_OUTER + 0.6, PLATFORM_TOP + 1.65, i * 12);
+    group.add(column);
+  }
+
+  // The subway mouth: a dark stair opening, bricked round and railed off,
+  // with its sign over the parapet.
+  place(group, 2.8, 0.05, 4.2, -3.6, PLATFORM_TOP + 0.035, -34, m.glass);
+  for (const side of [-1, 1]) {
+    place(group, 0.24, 0.55, 4.4, -3.6 + side * 1.5, PLATFORM_TOP + 0.27, -34, m.structure);
+    place(group, 0.1, 0.95, 4.4, -3.6 + side * 1.55, PLATFORM_TOP + 0.48, -34, m.trim);
+  }
+  place(group, 3.3, 0.24, 0.12, -3.6, PLATFORM_TOP + 0.12, -31.8, m.structure);
+
+  place(group, 0.09, 1.5, 0.09, -4.7, PLATFORM_TOP + 0.75, -34, m.trim);
+  const subwaySign = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.7, 0.5),
+    new THREE.MeshBasicMaterial({
+      map: signTexture(['SUBWAY'], { background: '#1f4535' }),
+      side: THREE.DoubleSide
+    })
+  );
+  subwaySign.position.set(-4.65, PLATFORM_TOP + 1.35, -34);
+  subwaySign.rotation.y = Math.PI / 2;
+  group.add(subwaySign);
+}
+
+/// Baarn: a long canopy over a glass-fronted cafe, with its terrace set out
+/// along the platform.
+function buildCafe(group, m) {
+  place(group, 5.2, 3.5, 13, -8.2, 2.75, -22, m.structure).castShadow = true;
+  place(group, 5.6, 0.32, 13.8, -8.2, 4.65, -22, m.roof).castShadow = true;
+  place(group, 0.12, 2.2, 10.4, -5.56, 2.35, -22, m.glass);
+  place(group, 0.2, 0.3, 11.0, -5.5, 3.7, -22, m.trim);
+
+  // A long canopy, curved over the platform in five laps, with a fascia
+  // along its edge.
+  const laps = [
+    { x: -1.85, y: 4.62, tilt: 0.42 },
+    { x: -0.92, y: 4.86, tilt: 0.2 },
+    { x: 0.0, y: 4.96, tilt: 0 },
+    { x: 0.92, y: 4.86, tilt: -0.2 },
+    { x: 1.85, y: 4.62, tilt: -0.42 }
+  ];
+  for (const lap of laps) {
+    const panel = place(group, 1.0, 0.14, 114, -3.6 + lap.x, lap.y, 0, m.roof);
+    panel.rotation.z = lap.tilt;
+    panel.castShadow = true;
+  }
+  place(group, 0.18, 0.55, 114, -1.72, 4.32, 0, m.trim);
+
+  const columnGeo = new THREE.CylinderGeometry(0.09, 0.1, 3.6, 8);
+  for (let i = -4; i <= 4; i++) {
+    const column = new THREE.Mesh(columnGeo, m.trim);
+    column.position.set(PLATFORM_OUTER + 0.6, PLATFORM_TOP + 1.8, i * 13);
+    group.add(column);
+  }
+
+  // The terrace: a table and two chairs, three times along the platform.
+  for (const z of [-12, -22, -32]) {
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 12), m.pale);
+    top.position.set(-3.4, PLATFORM_TOP + 0.72, z);
+    group.add(top);
+    place(group, 0.08, 0.7, 0.08, -3.4, PLATFORM_TOP + 0.35, z, m.trim);
+    for (const side of [-1, 1]) {
+      place(group, 0.42, 0.07, 0.42, -3.4, PLATFORM_TOP + 0.44, z + side * 0.75, m.trim);
+      place(group, 0.42, 0.4, 0.08, -3.4, PLATFORM_TOP + 0.62, z + side * 0.95, m.trim);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Utrecht Centraal: the terminus the service is taken over from
+// ---------------------------------------------------------------------------
+
+function buildUtrecht(parent, shared) {
+  const group = new THREE.Group();
+  parent.add(group);
+
+  const steel = new THREE.MeshStandardMaterial({
+    color: 0x5c6874,
+    roughness: 0.6,
+    metalness: 0.45
+  });
+  const glass = new THREE.MeshStandardMaterial({
+    color: 0xa8c0d0,
+    roughness: 0.3,
+    metalness: 0.2,
+    transparent: true,
+    opacity: 0.42
+  });
+  const stone = new THREE.MeshStandardMaterial({ color: 0xa9a294, roughness: 0.96 });
+
+  const frontZ = -70;
+  const backZ = 210;
+  const depth = backZ - frontZ;
+  const midZ = (frontZ + backZ) / 2;
+
+  // The trainshed: a shallow barrel roof over the whole station.
+  const roofGeometry = new THREE.CylinderGeometry(1, 1, depth, 28, 1, true, Math.PI, Math.PI);
+  roofGeometry.rotateX(Math.PI / 2);
+  const roof = new THREE.Mesh(roofGeometry, steel);
+  roof.position.set(2.0, 8.2, midZ);
+  roof.scale.set(12, 5.4, 1);
+  group.add(roof);
+  roof.castShadow = true;
+
+  // Glazed sides.
+  for (const x of [-9.4, 13.4]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 8.2, depth), glass);
+    wall.position.set(x, 4.1, midZ);
+    group.add(wall);
+  }
+
+  // The platform the train stands at, and the one across the tracks.
+  const length = depth - 30;
+  for (const x of [-3.45, 7.6]) {
+    const platform = new THREE.Mesh(
+      new THREE.BoxGeometry(3.1, PLATFORM_TOP, length),
+      stone
+    );
+    platform.position.set(x, PLATFORM_TOP / 2, midZ);
+    group.add(platform);
+    platform.receiveShadow = true;
+
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.04, length - 1),
+      shared.stripeMat
+    );
+    stripe.position.set(x + (x < 0 ? 1.5 : -1.5), PLATFORM_TOP + 0.01, midZ);
+    group.add(stripe);
+  }
+
+  // Buffer stops at the far end.
+  for (const x of TRACK_X) {
+    const stop = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.1, 1.2), steel);
+    stop.position.set(x, 0.85, backZ - 5);
+    group.add(stop);
+  }
+
+  // The name, hung across the tracks where the driver reads it on departure.
+  const board = new THREE.Mesh(
+    new THREE.PlaneGeometry(7.4, 2.6),
+    new THREE.MeshBasicMaterial({
+      map: signTexture(['UTRECHT', 'CENTRAAL'], { background: '#1f3f7a' }),
+      side: THREE.DoubleSide
+    })
+  );
+  board.position.set(2.0, 5.4, -40);
+  group.add(board);
+
+  return group;
+}
+
+// ---------------------------------------------------------------------------
+// lineside dressing: the country the line runs through
+// ---------------------------------------------------------------------------
+
+function buildLineside(parent) {
+  const group = new THREE.Group();
+  parent.add(group);
+
+  // Clear of the trainshed at the Utrecht end.
+  const near = -80;
+  const far = -(ROUTE_END + 220);
+  const span = near - far;
+  const dummy = new THREE.Object3D();
+
+  // Hedgerows either side of the formation, in broken runs of their own.
+  const hedgeCount = 110;
+  const hedges = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(2.7, 2.1, 11),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }),
+    hedgeCount
+  );
+  const hedgeColour = new THREE.Color();
+  for (let i = 0; i < hedgeCount; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    dummy.position.set(
+      side < 0 ? -(7.6 + Math.random() * 2.6) : 12.6 + Math.random() * 2.6,
+      1.0,
+      near - Math.random() * span
+    );
+    dummy.rotation.set(0, (Math.random() - 0.5) * 0.5, 0);
+    dummy.scale.set(1, 0.8 + Math.random() * 0.5, 1 + Math.random() * 1.8);
+    dummy.updateMatrix();
+    hedges.setMatrixAt(i, dummy.matrix);
+    hedgeColour.setHSL(0.28, 0.4, 0.17 + Math.random() * 0.1);
+    hedges.setColorAt(i, hedgeColour);
+  }
+  hedges.instanceMatrix.needsUpdate = true;
+  if (hedges.instanceColor) hedges.instanceColor.needsUpdate = true;
+  group.add(hedges);
+
+  // Post-and-wire fencing down the cess on both sides.
+  const perSide = Math.floor(span / 7);
+  const posts = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.1, 1.1, 0.1),
+    new THREE.MeshStandardMaterial({ color: 0x5a5148, roughness: 1 }),
+    perSide * 2
+  );
+  const wires = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.03, 0.03, 7),
+    new THREE.MeshStandardMaterial({ color: 0x3f3a34, roughness: 0.9 }),
+    perSide * 4
+  );
+
+  let postIndex = 0;
+  let wireIndex = 0;
+  for (let side = 0; side < 2; side++) {
+    const x = side === 0 ? -6.6 : 11.8;
+    for (let i = 0; i < perSide; i++) {
+      const z = near - i * 7;
+
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(x, 0.55, z);
+      dummy.updateMatrix();
+      posts.setMatrixAt(postIndex++, dummy.matrix);
+
+      for (const y of [0.55, 0.95]) {
+        dummy.position.set(x, y, z - 3.5);
+        dummy.updateMatrix();
+        wires.setMatrixAt(wireIndex++, dummy.matrix);
+      }
+    }
+  }
+  posts.instanceMatrix.needsUpdate = true;
+  wires.instanceMatrix.needsUpdate = true;
+  group.add(posts, wires);
+
+  // Telegraph poles on the far side of the line.
+  const poleCount = Math.floor(span / 45);
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x56483a, roughness: 1 });
+  const poles = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.12, 0.16, 6.4, 6),
+    poleMat,
+    poleCount
+  );
+  const arms = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.5, 0.09, 0.09),
+    poleMat,
+    poleCount
+  );
+  for (let i = 0; i < poleCount; i++) {
+    const z = near - i * 45;
+    dummy.rotation.set(0, 0, 0);
+    dummy.position.set(13.6, 3.2, z);
+    dummy.updateMatrix();
+    poles.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(13.6, 5.9, z);
+    dummy.updateMatrix();
+    arms.setMatrixAt(i, dummy.matrix);
+  }
+  poles.instanceMatrix.needsUpdate = true;
+  arms.instanceMatrix.needsUpdate = true;
+  group.add(poles, arms);
+
+  // A few farms and sheds out in the fields, so the country is not empty.
+  const farmMat = new THREE.MeshStandardMaterial({ color: 0x8f7b63, roughness: 0.95 });
+  const farmRoofMat = new THREE.MeshStandardMaterial({ color: 0x4a4a4a, roughness: 0.9 });
+  for (let i = 0; i < 9; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const x = side < 0 ? -(32 + Math.random() * 70) : 36 + Math.random() * 70;
+    const z = near - (i / 9) * span - Math.random() * 120;
+    const width = 6 + Math.random() * 6;
+    const depth = 8 + Math.random() * 8;
+    const height = 3 + Math.random() * 2.5;
+    place(group, width, height, depth, x, height / 2, z, farmMat).castShadow = true;
+    place(group, width + 0.8, 0.42, depth + 0.8, x, height + 0.21, z, farmRoofMat)
+      .castShadow = true;
+  }
+
+  return group;
+}
+
+function buildFootbridge(parent, atZ, enclosed = false) {
+  const group = new THREE.Group();
+  group.position.set(3.0, 0, atZ);
+  parent.add(group);
+
+  const steel = new THREE.MeshStandardMaterial({
+    color: enclosed ? 0x8b929a : 0x2f4a3a,
+    roughness: 0.7,
+    metalness: 0.3
+  });
+
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(20, 0.35, 2.6), steel);
+  deck.position.set(0, 6.9, 0);
+  group.add(deck);
+  deck.castShadow = true;
+
+  for (const side of [-1, 1]) {
+    const truss = new THREE.Mesh(new THREE.BoxGeometry(20, 1.15, 0.16), steel);
+    truss.position.set(0, 7.6, side * 1.28);
+    group.add(truss);
+  }
+
+  // Den Dolder's bridge is enclosed: glazed down both sides under the roof.
+  if (enclosed) {
+    const glazing = new THREE.MeshStandardMaterial({
+      color: 0x9fb6c4,
+      roughness: 0.3,
+      metalness: 0.2,
+      transparent: true,
+      opacity: 0.42
+    });
+    for (const side of [-1, 1]) {
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(20, 1.1, 0.05), glazing);
+      glass.position.set(0, 7.6, side * 1.24);
+      group.add(glass);
+    }
+  }
+
+  const roof = new THREE.Mesh(
+    new THREE.BoxGeometry(20.6, 0.22, 3.2),
+    new THREE.MeshStandardMaterial({ color: enclosed ? 0x5a6672 : 0x6b7280, roughness: 0.8 })
+  );
+  roof.position.set(0, 8.5, 0);
+  group.add(roof);
+  roof.castShadow = true;
+
+  for (const side of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(2.4, 6.9, 2.4), steel);
+    leg.position.set(side * 9.2, 3.45, 0);
+    group.add(leg);
+  }
+
+  return group;
+}
+
+// ---------------------------------------------------------------------------
+// signals
+// ---------------------------------------------------------------------------
+
+function buildSignal(parent, at, shared) {
+  const group = new THREE.Group();
+  group.position.set(-2.9, 0, -at);
+  parent.add(group);
+
+  const post = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.13, 4.2, 8),
+    shared.postMat
+  );
+  post.position.y = 2.1;
+  group.add(post);
+  post.castShadow = true;
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.5, 0.42), shared.signalBody);
+  head.position.set(0, 4.6, 0);
+  group.add(head);
+  head.castShadow = true;
+
+  const redMat = new THREE.MeshStandardMaterial({
+    color: 0x3a0a0a,
+    emissive: 0xff2d1a,
+    emissiveIntensity: 0,
+    roughness: 0.4
+  });
+  const greenMat = new THREE.MeshStandardMaterial({
+    color: 0x07300f,
+    emissive: 0x35ff6a,
+    emissiveIntensity: 0,
+    roughness: 0.4
+  });
+
+  const lampGeo = new THREE.SphereGeometry(0.17, 14, 10);
+  const red = new THREE.Mesh(lampGeo, redMat);
+  red.position.set(0, 4.98, 0.22);
+  group.add(red);
+
+  const green = new THREE.Mesh(lampGeo, greenMat);
+  green.position.set(0, 4.28, 0.22);
+  group.add(green);
+
+  // Hoods over the lamps, which is what makes a signal read as British.
+  const hoodGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.2, 10, 1, true);
+  for (const y of [4.98, 4.28]) {
+    const hood = new THREE.Mesh(hoodGeo, shared.signalBody);
+    hood.rotation.x = Math.PI / 2;
+    hood.position.set(0, y, 0.3);
+    group.add(hood);
+  }
+
+  return { at, redMat, greenMat, red: true };
+}
+
+/// A distant board: the same post and hoods as a signal, but with an amber
+/// caution lamp over a green clear one, set back along the line from the
+/// signal it repeats.
+function buildDistant(parent, signalAt, shared) {
+  const at = signalAt - DISTANT_OFFSET;
+  const group = new THREE.Group();
+  group.position.set(-3.15, 0, -at);
+  parent.add(group);
+
+  const post = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.1, 0.12, 3.9, 8),
+    shared.postMat
+  );
+  post.position.y = 1.95;
+  group.add(post);
+  post.castShadow = true;
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.58, 1.42, 0.4), shared.signalBody);
+  head.position.set(0, 4.3, 0);
+  group.add(head);
+  head.castShadow = true;
+
+  const cautionMat = new THREE.MeshStandardMaterial({
+    color: 0x2e2306,
+    emissive: 0xffb020,
+    emissiveIntensity: 0,
+    roughness: 0.4
+  });
+  const clearMat = new THREE.MeshStandardMaterial({
+    color: 0x07300f,
+    emissive: 0x35ff6a,
+    emissiveIntensity: 0,
+    roughness: 0.4
+  });
+
+  const lampGeo = new THREE.SphereGeometry(0.15, 14, 10);
+  const caution = new THREE.Mesh(lampGeo, cautionMat);
+  caution.position.set(0, 4.63, 0.21);
+  group.add(caution);
+
+  const clear = new THREE.Mesh(lampGeo, clearMat);
+  clear.position.set(0, 3.97, 0.21);
+  group.add(clear);
+
+  const hoodGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.19, 10, 1, true);
+  for (const y of [4.63, 3.97]) {
+    const hood = new THREE.Mesh(hoodGeo, shared.signalBody);
+    hood.rotation.x = Math.PI / 2;
+    hood.position.set(0, y, 0.28);
+    group.add(hood);
+  }
+
+  return { at, signalAt, cautionMat, clearMat, caution: true };
+}
+
+// ---------------------------------------------------------------------------
+// speed restrictions
+// ---------------------------------------------------------------------------
+
+function buildSpeedRestriction(parent, restriction, shared) {
+  const group = new THREE.Group();
+  parent.add(group);
+
+  const boardX = -3.55;
+  const boardGeo = new THREE.PlaneGeometry(1.32, 1.32);
+  const boardMat = new THREE.MeshBasicMaterial({
+    map: speedBoardTexture(restriction.limit),
+    side: THREE.DoubleSide
+  });
+  const postGeo = new THREE.CylinderGeometry(0.095, 0.115, 2.3, 8);
+
+  // The board where the restriction begins, then a repeater a little way into
+  // the section, so the limit is still legible once the first is behind you.
+  for (const [at, scale] of [[restriction.from - 12, 1], [restriction.from + 55, 0.72]]) {
+    const post = new THREE.Mesh(postGeo, shared.postMat);
+    post.position.set(boardX, 1.15, -at);
+    group.add(post);
+
+    const board = new THREE.Mesh(boardGeo, boardMat);
+    board.position.set(boardX, 2.5, -at);
+    board.scale.setScalar(scale);
+    group.add(board);
+  }
+
+  // The section itself, marked by a yellow edge along the cess.
+  const length = restriction.to - restriction.from;
+  const strip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.04, length),
+    new THREE.MeshStandardMaterial({ color: 0xf5c518, roughness: 0.7 })
+  );
+  strip.position.set(-2.1, 0.02, -(restriction.from + restriction.to) / 2);
+  group.add(strip);
+
+  return {
+    from: restriction.from,
+    to: restriction.to,
+    limit: restriction.limit
+  };
+}
+
+// ---------------------------------------------------------------------------
+// the world
+// ---------------------------------------------------------------------------
+
+export function buildWorld(root) {
+  const world = new THREE.Group();
+  root.add(world);
+
+  const sky = buildSky();
+  root.add(sky);
+
+  const length = TRACK_NEAR + TRACK_FAR;
+  const midZ = (TRACK_NEAR - TRACK_FAR) / 2;
+
+  // --- ground -------------------------------------------------------------
+  const grassTexture = speckle({
+    base: '#5b8a3f',
+    spots: ['#6c9c4b', '#4d7834', '#7cab5c', '#456b2f'],
+    density: 2400,
+    repeatX: 150,
+    repeatY: 150
+  });
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(5200, 5200),
+    new THREE.MeshStandardMaterial({ map: grassTexture, roughness: 1 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(0, -0.06, midZ);
+  world.add(ground);
+  ground.receiveShadow = true;
+
+  // --- ballast ------------------------------------------------------------
+  const ballastTexture = speckle({
+    base: '#7a736a',
+    spots: ['#8b8378', '#665f57', '#9a9287', '#57514a'],
+    density: 1800,
+    repeatX: 5,
+    repeatY: 620
+  });
+  const ballast = new THREE.Mesh(
+    new THREE.PlaneGeometry(15, length),
+    new THREE.MeshStandardMaterial({ map: ballastTexture, roughness: 1 })
+  );
+  ballast.rotation.x = -Math.PI / 2;
+  ballast.position.set(3.3, 0, midZ);
+  world.add(ballast);
+  ballast.receiveShadow = true;
+
+  // --- rails --------------------------------------------------------------
+  const railMaterial = new THREE.MeshStandardMaterial({
+    color: 0x9aa3ad,
+    roughness: 0.32,
+    metalness: 0.8
+  });
+  const railGeometry = new THREE.BoxGeometry(0.075, 0.17, length);
+  for (const trackX of TRACK_X) {
+    for (const side of [-1, 1]) {
+      const rail = new THREE.Mesh(railGeometry, railMaterial);
+      rail.position.set(trackX + side * GAUGE_HALF, 0.225, midZ);
+      world.add(rail);
+    }
+  }
+
+  // --- sleepers -----------------------------------------------------------
+  const step = 0.7;
+  const sleeperCount = Math.floor(length / step);
+  const sleeperMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(2.55, 0.15, 0.26),
+    new THREE.MeshStandardMaterial({ color: 0x594c40, roughness: 1 }),
+    sleeperCount * TRACK_X.length
+  );
+  const dummy = new THREE.Object3D();
+  let sleeperIndex = 0;
+  for (let i = 0; i < sleeperCount; i++) {
+    const z = TRACK_NEAR - i * step;
+    for (const trackX of TRACK_X) {
+      dummy.position.set(trackX, 0.075, z);
+      dummy.updateMatrix();
+      sleeperMesh.setMatrixAt(sleeperIndex++, dummy.matrix);
+    }
+  }
+  sleeperMesh.instanceMatrix.needsUpdate = true;
+  world.add(sleeperMesh);
+
+  // --- overhead line equipment -------------------------------------------
+  const steelMaterial = new THREE.MeshStandardMaterial({
+    color: 0x9aa6b4,
+    roughness: 0.55,
+    metalness: 0.5
+  });
+  const spanStep = 48;
+  const spanCount = Math.floor(length / spanStep) + 1;
+  const postMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.34, 6.6, 0.34),
+    steelMaterial,
+    spanCount * 2
+  );
+  const beamMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(17.8, 0.3, 0.3),
+    steelMaterial,
+    spanCount
+  );
+  const dropMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.05, 1.3, 0.05),
+    steelMaterial,
+    spanCount * TRACK_X.length
+  );
+
+  const leftPost = -5.6;
+  const rightPost = 12.2;
+  let postIndex = 0;
+  let dropIndex = 0;
+  for (let i = 0; i < spanCount; i++) {
+    const z = TRACK_NEAR - i * spanStep;
+
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+
+    dummy.position.set(leftPost, 3.3, z);
+    dummy.updateMatrix();
+    postMesh.setMatrixAt(postIndex++, dummy.matrix);
+
+    dummy.position.set(rightPost, 3.3, z);
+    dummy.updateMatrix();
+    postMesh.setMatrixAt(postIndex++, dummy.matrix);
+
+    dummy.position.set((leftPost + rightPost) / 2, 6.45, z);
+    dummy.updateMatrix();
+    beamMesh.setMatrixAt(i, dummy.matrix);
+
+    for (const trackX of TRACK_X) {
+      dummy.position.set(trackX, 5.75, z);
+      dummy.updateMatrix();
+      dropMesh.setMatrixAt(dropIndex++, dummy.matrix);
+    }
+  }
+  postMesh.instanceMatrix.needsUpdate = true;
+  beamMesh.instanceMatrix.needsUpdate = true;
+  dropMesh.instanceMatrix.needsUpdate = true;
+  world.add(postMesh, beamMesh, dropMesh);
+
+  // Contact and catenary wires, running the length of the line.
+  const wireMaterial = new THREE.MeshStandardMaterial({
+    color: 0x4a525c,
+    roughness: 0.5,
+    metalness: 0.6
+  });
+  const wireGeometry = new THREE.BoxGeometry(0.035, 0.035, length);
+  for (const trackX of TRACK_X) {
+    for (const y of [5.05, 6.05]) {
+      const wire = new THREE.Mesh(wireGeometry, wireMaterial);
+      wire.position.set(trackX, y, midZ);
+      world.add(wire);
+    }
+  }
+
+  // --- trees --------------------------------------------------------------
+  const treeCount = 560;
+  const trunks = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.17, 0.26, 3, 6),
+    new THREE.MeshStandardMaterial({ color: 0x6b4f36, roughness: 1 }),
+    treeCount
+  );
+  const crowns = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(1, 1),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true }),
+    treeCount
+  );
+  const crownColour = new THREE.Color();
+  for (let i = 0; i < treeCount; i++) {
+    const leftSide = Math.random() < 0.5;
+    const x = leftSide
+      ? -(11 + Math.random() * 60)
+      : 15 + Math.random() * 60;
+    const z = TRACK_NEAR - Math.random() * length;
+    const radius = 1.7 + Math.random() * 1.5;
+
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.position.set(x, 1.5, z);
+    dummy.updateMatrix();
+    trunks.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(x, 3 + radius * 0.6, z);
+    dummy.scale.set(radius, radius * 0.92, radius);
+    dummy.updateMatrix();
+    crowns.setMatrixAt(i, dummy.matrix);
+
+    crownColour.setHSL(0.27 + Math.random() * 0.05, 0.42, 0.26 + Math.random() * 0.12);
+    crowns.setColorAt(i, crownColour);
+  }
+  trunks.instanceMatrix.needsUpdate = true;
+  crowns.instanceMatrix.needsUpdate = true;
+  if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+  world.add(trunks, crowns);
+
+  // --- distant hills ------------------------------------------------------
+  const hillCount = 26;
+  const hills = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(1, 10, 6),
+    new THREE.MeshStandardMaterial({ color: 0x4a6b45, roughness: 1, flatShading: true }),
+    hillCount
+  );
+  for (let i = 0; i < hillCount; i++) {
+    const leftSide = i % 2 === 0;
+    const x = leftSide ? -(160 + Math.random() * 220) : 190 + Math.random() * 220;
+    const z = TRACK_NEAR - (i / hillCount) * length - Math.random() * 90;
+    const radius = 120 + Math.random() * 90;
+    dummy.rotation.set(0, 0, 0);
+    dummy.position.set(x, -34, z);
+    dummy.scale.set(radius, 42 + Math.random() * 34, radius);
+    dummy.updateMatrix();
+    hills.setMatrixAt(i, dummy.matrix);
+  }
+  hills.instanceMatrix.needsUpdate = true;
+  world.add(hills);
+
+  // --- shared station materials ------------------------------------------
+  const shared = {
+    platformMat: new THREE.MeshStandardMaterial({ color: 0xa8a49b, roughness: 0.95 }),
+    stripeMat: new THREE.MeshStandardMaterial({ color: 0xf2f4f5, roughness: 0.8 }),
+    canopyMat: new THREE.MeshStandardMaterial({ color: 0x2f3a49, roughness: 0.8 }),
+    postMat: new THREE.MeshStandardMaterial({ color: 0x556471, roughness: 0.6, metalness: 0.4 }),
+    brickMat: new THREE.MeshStandardMaterial({ color: 0x8c4a38, roughness: 0.95 }),
+    slateMat: new THREE.MeshStandardMaterial({ color: 0x3c4550, roughness: 0.9 }),
+    lampGeo: new THREE.SphereGeometry(0.16, 10, 8),
+    lampMat: new THREE.MeshStandardMaterial({
+      color: 0xfff2c4,
+      emissive: 0xffe9a8,
+      emissiveIntensity: 1.4,
+      roughness: 0.4
+    }),
+    signalBody: new THREE.MeshStandardMaterial({ color: 0x1b2029, roughness: 0.7 }),
+    lampGlowMat: new THREE.MeshBasicMaterial({
+      color: 0xffdf9a,
+      transparent: true,
+      opacity: 0.18,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    })
+  };
+
+  // The pools of lamplight, which are only shown after dark.
+  const lampGlow = new THREE.Group();
+  lampGlow.visible = false;
+  world.add(lampGlow);
+  shared.lampGlow = lampGlow;
+
+  for (const station of STATIONS) {
+    buildStation(world, station, shared);
+  }
+
+  // The country the line runs through, and the terminus it starts from.
+  buildLineside(world);
+  buildUtrecht(world, shared);
+
+  buildFootbridge(world, -1080, true);
+  buildFootbridge(world, -2180);
+
+  // --- signals ------------------------------------------------------------
+  const signals = SIGNAL_AT.map((at) => buildSignal(world, at, shared));
+
+  // --- distant boards, set back from each signal --------------------------
+  const distants = SIGNAL_AT.map((at) => buildDistant(world, at, shared));
+
+  // --- speed restrictions -------------------------------------------------
+  const restrictions = SPEED_RESTRICTIONS.map((entry) =>
+    buildSpeedRestriction(world, entry, shared)
+  );
+
+  // --- buffer stop at the end of the line ---------------------------------
+  const bufferGroup = new THREE.Group();
+  bufferGroup.position.set(0, 0, -BUFFER_STOP_AT);
+  world.add(bufferGroup);
+  const bufferBody = new THREE.Mesh(
+    new THREE.BoxGeometry(2.6, 1.2, 1.4),
+    new THREE.MeshStandardMaterial({ color: 0x3b4450, roughness: 0.8 })
+  );
+  bufferBody.position.y = 0.9;
+  bufferGroup.add(bufferBody);
+  const bufferBar = new THREE.Mesh(
+    new THREE.BoxGeometry(2.8, 0.34, 0.2),
+    new THREE.MeshStandardMaterial({ color: 0xcc2b1f, roughness: 0.7 })
+  );
+  bufferBar.position.set(0, 1.55, 0.65);
+  bufferGroup.add(bufferBar);
+
+  return { sky, signals, distants, restrictions, lampGlow };
+}

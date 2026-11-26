@@ -1,0 +1,1326 @@
+// The working day: drive the train, take the signals, stop at the platforms.
+//
+// The whole game is one scene with four states — title, running, paused and
+// results — so there is no scene switching to leak listeners between.
+
+import * as THREE from 'three';
+import { Scene } from '../scene.js';
+import {
+  buildWorld,
+  STATIONS,
+  DEPARTURES,
+  RAIL_TOP,
+  ROUTE_END,
+  BUFFER_STOP_AT,
+  WEATHERS,
+  TIMES
+} from '../world.js';
+import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
+import { buildTrain } from '../train.js';
+import { buildPassengers } from '../passenger.js';
+import { buildHUD } from '../ui.js';
+import {
+  unlockAudio,
+  click,
+  awsAlert,
+  chime,
+  successTone,
+  failTone,
+  hornStart,
+  hornStop,
+  setRailNoise,
+  setMuted,
+  isMuted
+} from '../audio.js';
+import { haptic } from '../haptics.js';
+
+const MAX_POWER_ACCEL = 0.95;
+const MAX_BRAKE_ACCEL = 2.1;
+const MAX_SPEED = 55.5;
+const STOP_TOLERANCE = 6;
+const SIGNAL_CLEAR_SPEED = 20;
+// A signal comes off as the train comes down to it, which is at the distant
+// board: that is what makes the board worth reading.
+const SIGNAL_CLEAR_RANGE = 360;
+
+// A distant board at caution means the signal ahead is at danger, so the
+// brake has to be going on by the time it is passed.
+const DISTANT_APPROACH_MAX = 30;
+const DISTANT_PENALTY = 30;
+
+// The timetable is only worth keeping if it is kept to the second, so a stop
+// counts as on time inside a window of a few seconds either side of the book.
+const ON_TIME_WINDOW = 8;
+const ON_TIME_BONUS = 60;
+const MAX_EARLY_PENALTY = 30;
+const MAX_LATE_PENALTY = 60;
+
+// A restriction is only worth keeping if the train is held to it, so a little
+// over the board is allowed for and the rest is not.
+const SPEED_LIMIT_GRACE = 1;
+const OVERSPEED_PENALTY = 45;
+
+// A passenger takes about half a second to come through the doors, so a busy
+// platform holds the train far longer than a quiet one. The doors can still be
+// shut early, but whoever is left behind is a train's worth of complaint.
+const BOARD_SECONDS = 0.55;
+const LEFT_BEHIND_PENALTY = 10;
+const ALL_ABOARD_BONUS = 90;
+
+const HANDLED_KEYS = new Set([
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD',
+  'Space', 'Enter', 'Escape', 'KeyP', 'KeyE', 'KeyF', 'KeyQ',
+  'KeyL', 'KeyV', 'KeyC', 'KeyM', 'KeyR', 'KeyT', 'KeyX'
+]);
+
+/// What each control on the desk does, said beside the pointer on hover.
+const CONTROL_LABELS = {
+  emergency: 'Emergency brake — full braking, held on until released',
+  headlights: 'Headlights on or off',
+  wipers: 'Windscreen wipers on or off',
+  cablight: 'Cab light on or off',
+  doors: 'Release or close the doors',
+  aws: 'Reset the AWS alarm',
+  horn: 'Sound the horn',
+  reverser: 'Reverser — forward, off, reverse',
+  controller: 'Power and brake — drag up or down'
+};
+
+function formatDistance(metres) {
+  if (metres <= 0) return '0 yd';
+  if (metres > 400) return `${(metres / 1609.34).toFixed(2)} miles`;
+  return `${Math.round(metres / 0.9144)} yd`;
+}
+
+/// Seconds since the service left, as a clock face: 09:01:54.
+function formatClock(seconds) {
+  const total = ((Math.round(seconds) % 86400) + 86400) % 86400;
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${pad(hours)}:${pad(minutes)}:${pad(secs)}`;
+}
+
+/// How the train stands against the book at `deviation` seconds, and what that
+/// looks like on the card.
+function punctualityState(deviation) {
+  if (Math.abs(deviation) <= ON_TIME_WINDOW) {
+    return { timing: 'on time', kind: 'ontime' };
+  }
+  if (deviation < 0) {
+    return { timing: `${Math.round(-deviation)}s early`, kind: 'early' };
+  }
+  return { timing: `${Math.round(deviation)}s late`, kind: 'late' };
+}
+
+export class DriveScene extends Scene {
+  /// `departureIndex` is the departure chosen on the picker. `autoStart` is
+  /// set when the line has just been built for that departure: the picker has
+  /// been answered, so the run begins at once.
+  constructor(game, departureIndex = 0, autoStart = false) {
+    super(game);
+    this.departureIndex = departureIndex;
+    this.autoStart = autoStart;
+  }
+
+  create() {
+    this.time = 0;
+    this.state = 'title';
+    this.distance = 0;
+    this.speed = 0;
+    this.controller = 0;
+    this.reverser = 1;
+    this.headlights = true;
+    this.wipers = false;
+    this.cabLight = false;
+    this.doorsOpen = false;
+    this.dwell = 0;
+    this.stationIndex = 0;
+    this.stopPhase = 'approach';
+    this.score = 0;
+    this.log = [];
+    this.clock = 0;
+    this.onTimeCount = 0;
+    this.arrivalTiming = '';
+    this.arrivalKind = 'none';
+    this.awsPending = false;
+    this.awsTimer = 0;
+    this.hornOn = false;
+    this.look = 0;
+    this.lookTarget = 0;
+    this.messageTimer = 0;
+    this.messageKind = 'info';
+    this.dragState = null;
+    this.keys = new Set();
+
+    // The departure chosen on the picker decides the light and the weather of
+    // the whole run, and the hour the timetable is worked to.
+    const departure = DEPARTURES[this.departureIndex] || DEPARTURES[0];
+    this.serviceStart = departure.start;
+    this.chosen = this.departureIndex;
+    this.weather =
+      WEATHERS.find((entry) => entry.id === departure.weather) || WEATHERS[0];
+
+    this.waiting = 0;
+    this.boarded = 0;
+    this.boardClock = 0;
+    this.emergency = false;
+
+    // The time of day, which sets the sky, the colour and strength of the
+    // light and how hard the headlights have to work.
+    this.timeOfDay = TIMES.find((entry) => entry.id === departure.time) || TIMES[0];
+    const time = this.timeOfDay;
+
+    const foggy = this.weather.id === 'fog';
+    const wet = this.weather.id === 'rain';
+
+    const background = new THREE.Color(time.background);
+    if (wet) background.multiplyScalar(0.82);
+    this.root.background = background;
+    this.root.fog = new THREE.Fog(
+      background.clone(),
+      this.weather.fogNear,
+      this.weather.fogFar
+    );
+
+    const ambient = new THREE.AmbientLight(
+      time.ambientColour,
+      foggy ? time.ambientIntensity + (time.id === 'night' ? 0.12 : 0.45) : time.ambientIntensity
+    );
+    this.root.add(ambient);
+
+    // The sun is low at dusk, which is what throws the long shadows across
+    // the platforms; at night it is only the moon, and the lamps and the
+    // headlights have to light the line.
+    const sun = new THREE.DirectionalLight(time.sunColour, time.sunIntensity);
+    this.root.add(sun);
+    this.sun = sun;
+
+    this.sunTarget = new THREE.Object3D();
+    this.root.add(this.sunTarget);
+    sun.target = this.sunTarget;
+
+    this.game.renderer.shadowMap.enabled = true;
+    this.game.renderer.shadowMap.type = THREE.PCFShadowMap;
+    if (time.shadows) {
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.camera.left = -85;
+      sun.shadow.camera.right = 85;
+      sun.shadow.camera.top = 85;
+      sun.shadow.camera.bottom = -85;
+      sun.shadow.camera.near = 1;
+      sun.shadow.camera.far = 780;
+      sun.shadow.bias = -0.0008;
+      sun.shadow.normalBias = 0.03;
+      sun.shadow.camera.updateProjectionMatrix();
+    }
+
+    const fill = new THREE.DirectionalLight(0x33506e, foggy ? 0.9 : 0.6);
+    fill.position.set(-60, 40, -90);
+    this.root.add(fill);
+
+    // The headlights are a real beam down the line, which is what makes the
+    // railway drivable once it is dark.
+    this.beam = new THREE.SpotLight(0xfff2d6, 0, 170, 0.34, 0.5, 1.1);
+    this.beam.position.set(0, 1.9, 0);
+    this.root.add(this.beam);
+    this.root.add(this.beam.target);
+
+    const world = buildWorld(this.root);
+    this.sky = world.sky;
+    // The sky is the time of day's own: pale in the morning, amber at dusk
+    // and almost gone at night.
+    this.sky.material.color.copy(new THREE.Color(time.skyTint));
+    // In fog there is no sky to see, only the mist closing the view down.
+    if (foggy) this.sky.visible = false;
+    // The station lamps only light the platforms after dark.
+    this.lampGlow = world.lampGlow;
+    this.lampGlow.visible = time.lampGlow;
+    this.signals = world.signals;
+    for (const signal of this.signals) {
+      signal.passed = false;
+      signal.awsFired = false;
+      signal.clearTimer = 0;
+      this.setSignal(signal, true);
+    }
+
+    // The distant boards, each repeating the aspect of the signal ahead.
+    this.distants = world.distants;
+    for (const distant of this.distants) {
+      distant.passed = false;
+      this.setDistant(distant, true);
+    }
+
+    this.restrictions = world.restrictions.map((entry) => ({
+      ...entry,
+      entered: false,
+      exceeded: false
+    }));
+    this.limit = 0;
+    this.overLimit = false;
+
+    this.cab = buildCab(this.root);
+
+    // The train seen from outside, and which of the two cameras is looking.
+    // Swapping them is a change of view, never a pause: the run carries on.
+    this.view = 'cab';
+    this.train = buildTrain();
+    this.root.add(this.train.group);
+
+    // The crowd waiting on every platform.
+    this.crowd = buildPassengers(STATIONS);
+    this.root.add(this.crowd.group);
+
+    this.ui = buildHUD(STATIONS, DEPARTURES);
+    this.ui.startButton.addEventListener('click', () => this.begin());
+    // A departure is chosen by tapping it, and the one button takes the train.
+    this.ui.departureRows.forEach((entry, index) => {
+      entry.row.addEventListener('click', () => this.chooseDeparture(index));
+    });
+    this.chooseDeparture(this.departureIndex, true);
+    this.ui.resumeButton.addEventListener('click', () => this.resetView());
+    this.ui.restartButton.addEventListener('click', () => this.restart());
+    this.ui.viewButton.addEventListener('click', () => this.toggleView());
+
+    const camera = this.game.camera;
+    camera.rotation.order = 'YXZ';
+    camera.near = 0.1;
+
+    this.canvas = this.game.renderer.domElement;
+    this.raycaster = new THREE.Raycaster();
+    this.pointer = new THREE.Vector2();
+
+    this.bindInput();
+    this.positionCamera(0);
+    this.cab.sync(0, this.cabState());
+    this.refreshHUD();
+
+    // The line was just built for a departure already chosen: the picker has
+    // been answered, so the run starts at once.
+    if (this.autoStart) this.begin();
+  }
+
+  // -------------------------------------------------------------------------
+  // input
+  // -------------------------------------------------------------------------
+
+  bindInput() {
+    const canvas = this.canvas;
+
+    this.onPointerDown = (event) => {
+      unlockAudio();
+      if (this.state === 'title') {
+        this.begin();
+        return;
+      }
+      if (this.state !== 'running') return;
+
+      const control = this.pickControl(event);
+      if (!control) return;
+
+      event.preventDefault();
+
+      if (control.type === 'button') {
+        this.pressButton(control.id);
+      } else if (control.type === 'lever') {
+        this.dragState = { startY: event.clientY, startValue: this.controller };
+        try {
+          canvas.setPointerCapture(event.pointerId);
+        } catch {
+          // Capture is a nicety; a drag still works without it.
+        }
+      }
+    };
+
+    this.onPointerMove = (event) => {
+      if (!this.dragState) {
+        this.hoverControl(event);
+        return;
+      }
+      event.preventDefault();
+      const delta = (this.dragState.startY - event.clientY) / 170;
+      this.setController(this.dragState.startValue + delta);
+    };
+
+    this.onPointerUp = () => {
+      this.dragState = null;
+      this.hideTooltip();
+      if (this.hornOn) this.stopHorn();
+    };
+
+    this.onPointerLeave = () => this.hideTooltip();
+
+    this.onKeyDown = (event) => {
+      const code = event.code;
+      if (HANDLED_KEYS.has(code)) event.preventDefault();
+      unlockAudio();
+
+      if (this.state === 'title') {
+        if (code === 'ArrowUp' || code === 'KeyW') this.chooseDeparture(this.chosen - 1);
+        else if (code === 'ArrowDown' || code === 'KeyS') this.chooseDeparture(this.chosen + 1);
+        else if (code === 'Enter' || code === 'Space') this.begin();
+        return;
+      }
+      if (this.state === 'results') {
+        if (code === 'Enter' || code === 'Space' || code === 'KeyR') this.restart();
+        return;
+      }
+      if (this.state === 'paused') {
+        if (code === 'Escape' || code === 'KeyP' || code === 'Enter' || code === 'Space') {
+          this.resume();
+        }
+        return;
+      }
+
+      this.keys.add(code);
+      if (event.repeat) return;
+
+      switch (code) {
+        case 'KeyE': this.toggleDoors(); break;
+        case 'KeyF': this.resetAWS(); break;
+        case 'KeyL': this.toggleHeadlights(); break;
+        case 'KeyV': this.toggleWipers(); break;
+        case 'KeyC': this.toggleCabLight(); break;
+        case 'KeyQ': this.cycleReverser(); break;
+        case 'KeyX': this.toggleEmergency(); break;
+        case 'KeyT': this.toggleView(); break;
+        case 'KeyM': this.toggleMute(); break;
+        case 'Space': this.startHorn(); break;
+        case 'Escape':
+        case 'KeyP': this.pause(); break;
+        default: break;
+      }
+    };
+
+    this.onKeyUp = (event) => {
+      this.keys.delete(event.code);
+      if (event.code === 'Space') this.stopHorn();
+    };
+
+    this.onBlur = () => {
+      this.keys.clear();
+      this.stopHorn();
+      if (this.state === 'running') this.pause();
+    };
+
+    canvas.addEventListener('pointerdown', this.onPointerDown);
+    canvas.addEventListener('pointermove', this.onPointerMove);
+    canvas.addEventListener('pointerup', this.onPointerUp);
+    canvas.addEventListener('pointercancel', this.onPointerUp);
+    canvas.addEventListener('pointerleave', this.onPointerLeave);
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
+  }
+
+  pickControl(event) {
+    // From outside the cab there is no desk in front of the driver to reach.
+    if (this.view !== 'cab') return null;
+
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+
+    this.pointer.set(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(this.pointer, this.game.camera);
+
+    const hits = this.raycaster.intersectObjects(this.cab.interactives, true);
+    if (!hits.length) return null;
+
+    let node = hits[0].object;
+    while (node && !node.userData.control) node = node.parent;
+    return node ? node.userData.control : null;
+  }
+
+  /// Hovering a control in the cab says what it does, beside the pointer.
+  hoverControl(event) {
+    if (this.state !== 'running' || this.view !== 'cab') {
+      this.hideTooltip();
+      return;
+    }
+
+    const control = this.pickControl(event);
+    const text = control ? CONTROL_LABELS[control.id] : '';
+    if (!text) {
+      this.hideTooltip();
+      return;
+    }
+
+    // The layer is inset by the device's safe area, so the pointer is taken
+    // from its corner rather than the window's.
+    const host = this.ui.root.getBoundingClientRect();
+    this.ui.tooltip.textContent = text;
+    this.ui.tooltip.style.left = `${event.clientX - host.left}px`;
+    this.ui.tooltip.style.top = `${event.clientY - host.top}px`;
+    this.ui.tooltip.classList.add('sr-visible');
+  }
+
+  hideTooltip() {
+    if (this.ui) this.ui.tooltip.classList.remove('sr-visible');
+  }
+
+  pressButton(id) {
+    switch (id) {
+      case 'headlights': this.toggleHeadlights(); break;
+      case 'wipers': this.toggleWipers(); break;
+      case 'cablight': this.toggleCabLight(); break;
+      case 'doors': this.toggleDoors(); break;
+      case 'aws': this.resetAWS(); break;
+      case 'horn': this.startHorn(); break;
+      case 'emergency': this.toggleEmergency(); break;
+      case 'reverser': this.cycleReverser(); break;
+      default: break;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // controls
+  // -------------------------------------------------------------------------
+
+  setController(value) {
+    // While the emergency brake is on the controller is pinned where it is.
+    if (this.emergency) return;
+
+    const next = Math.max(-1, Math.min(1, value));
+    if (Math.abs(next - this.controller) > 0.0005) {
+      const notch = Math.floor(Math.abs(next) * 4);
+      const previous = Math.floor(Math.abs(this.controller) * 4);
+      if (notch !== previous) haptic('leverNotch');
+      this.controller = next;
+    }
+  }
+
+  toggleHeadlights() {
+    this.headlights = !this.headlights;
+    click();
+    haptic('switchClick');
+    this.flash(this.headlights ? 'Headlights on' : 'Headlights off', 'info');
+  }
+
+  toggleWipers() {
+    this.wipers = !this.wipers;
+    click();
+    haptic('switchClick');
+    this.flash(this.wipers ? 'Wipers on' : 'Wipers off', 'info');
+  }
+
+  toggleCabLight() {
+    this.cabLight = !this.cabLight;
+    click();
+    haptic('switchClick');
+    this.flash(this.cabLight ? 'Cab light on' : 'Cab light off', 'info');
+  }
+
+  cycleReverser() {
+    this.reverser = this.reverser === 1 ? 0 : this.reverser === 0 ? -1 : 1;
+    click();
+    haptic('switchClick');
+    const names = { 1: 'Forward', 0: 'Off', '-1': 'Reverse' };
+    this.flash(
+      `Reverser: ${names[this.reverser]}`,
+      this.reverser === 1 ? 'info' : 'warn'
+    );
+  }
+
+  toggleMute() {
+    setMuted(!isMuted());
+    click();
+    this.flash(isMuted() ? 'Sound off' : 'Sound on', 'info');
+  }
+
+  /// Swaps the camera between the driving cab and a chase view behind and
+  /// above the train. Nothing is paused: the service clock keeps running.
+  toggleView() {
+    this.view = this.view === 'cab' ? 'outside' : 'cab';
+    const outside = this.view === 'outside';
+    click();
+    haptic('switchClick');
+    this.ui.viewButton.classList.toggle('sr-view-outside', outside);
+    this.ui.viewButton.setAttribute(
+      'aria-label',
+      outside ? 'Back to the cab' : 'Outside view'
+    );
+    this.ui.viewButton.title = outside ? 'Back to the cab' : 'Outside view';
+    this.hideTooltip();
+    this.flash(
+      outside ? 'Outside view — press T to return to the cab' : 'Back in the cab',
+      'info'
+    );
+  }
+
+  startHorn() {
+    if (this.hornOn) return;
+    this.hornOn = true;
+    hornStart();
+    haptic('hornBlast');
+  }
+
+  stopHorn() {
+    if (!this.hornOn) return;
+    this.hornOn = false;
+    hornStop();
+  }
+
+  resetAWS() {
+    if (!this.awsPending) {
+      click();
+      this.flash('Nothing to reset', 'info');
+      return;
+    }
+    this.awsPending = false;
+    this.awsTimer = 0;
+    click();
+    haptic('switchClick');
+    this.flash('AWS reset', 'good');
+  }
+
+  /// The emergency brake: full braking at once and harder than the service
+  /// brake, held on until it is released. The controller cannot override it.
+  toggleEmergency() {
+    if (this.emergency) {
+      this.emergency = false;
+      this.controller = 0;
+      click();
+      haptic('switchClick');
+      this.flash('Emergency brake released', 'info');
+      return;
+    }
+    this.emergency = true;
+    this.controller = -1;
+    haptic('spad');
+    this.flash('Emergency brake applied — press X to release', 'bad');
+  }
+
+  toggleDoors() {
+    if (this.doorsOpen) {
+      this.doorsOpen = false;
+      chime();
+      haptic('doorChime');
+
+      const stopped = this.stopPhase === 'stopped';
+      const station = STATIONS[this.stationIndex];
+      const aboard = this.waiting;
+      const left = stopped ? Math.max(0, aboard - this.boarded) : 0;
+
+      if (stopped && left > 0) {
+        // The doors went shut with people still on the platform.
+        this.addPenalty(
+          left * LEFT_BEHIND_PENALTY,
+          `Left ${left} behind at ${station.name}`,
+          true
+        );
+      } else if (stopped && aboard > 0) {
+        this.score += ALL_ABOARD_BONUS;
+        this.log.push({
+          label: `All ${aboard} aboard at ${station.name}`,
+          points: ALL_ABOARD_BONUS
+        });
+        this.flash(`All ${aboard} aboard · +${ALL_ABOARD_BONUS}`, 'good');
+        successTone();
+        haptic('stationStop');
+      } else {
+        this.flash('Doors closed', 'info');
+      }
+
+      if (stopped) this.departStation();
+
+      // Calling the next stop would bury the word on this one, so it is said
+      // again after the departure.
+      if (stopped && left > 0) {
+        this.flash(
+          `Left ${left} behind at ${station.name} · −${left * LEFT_BEHIND_PENALTY}`,
+          'bad'
+        );
+      } else if (stopped && aboard > 0) {
+        this.flash(`All ${aboard} aboard · +${ALL_ABOARD_BONUS}`, 'good');
+      }
+      return;
+    }
+
+    if (this.speed > 0.25) {
+      this.addPenalty(10, 'Doors released on the move', true);
+      return;
+    }
+    if (this.stopPhase !== 'stopped') {
+      click();
+      this.flash('No platform here', 'warn');
+      return;
+    }
+
+    this.doorsOpen = true;
+    this.dwell = 0;
+    chime();
+    haptic('doorChime');
+    this.flash('Doors open — close them to depart', 'info');
+  }
+
+  // -------------------------------------------------------------------------
+  // the run
+  // -------------------------------------------------------------------------
+
+  begin() {
+    unlockAudio();
+    if (this.state === 'running') return;
+
+    // The departure decides the light and the weather of the whole run, so a
+    // run taken for a different one is built again for it, and starts as soon
+    // as it is up.
+    if (this.departureIndex !== this.chosen) {
+      this.game.start(DriveScene, this.chosen, true);
+      return;
+    }
+
+    this.state = 'running';
+    this.keys.clear();
+    this.ui.titleCard.style.display = 'none';
+    this.ui.pauseCard.style.display = 'none';
+    this.ui.resultCard.style.display = 'none';
+    this.flash('Power on with W, or drag the controller in front of you', 'info');
+  }
+
+  /// Chooses one of the day's departures on the opening screen.
+  chooseDeparture(index, silent = false) {
+    const count = this.ui.departureRows.length;
+    if (!count) return;
+
+    this.chosen = ((index % count) + count) % count;
+    this.ui.departureRows.forEach((entry, row) => {
+      const picked = row === this.chosen;
+      entry.row.classList.toggle('sr-departure-chosen', picked);
+      entry.row.setAttribute('aria-pressed', picked ? 'true' : 'false');
+    });
+    if (!silent) click();
+  }
+
+  pause() {
+    if (this.state !== 'running') return;
+    this.state = 'paused';
+    this.keys.clear();
+    this.lookTarget = 0;
+    this.stopHorn();
+    setRailNoise(0);
+    this.hideTooltip();
+    this.ui.pauseCard.style.display = 'flex';
+  }
+
+  resume() {
+    if (this.state !== 'paused') return;
+    this.state = 'running';
+    this.ui.pauseCard.style.display = 'none';
+  }
+
+  /// The pause card's button doubles as a resume; the manager rebuilds the
+  /// scene on a restart so nothing is left behind.
+  resetView() {
+    this.resume();
+  }
+
+  restart() {
+    this.game.start(DriveScene, this.departureIndex);
+  }
+
+  finish() {
+    if (this.state === 'results') return;
+    this.state = 'results';
+    this.stopHorn();
+    setRailNoise(0);
+
+    this.ui.resultSummary.textContent =
+      this.score >= 900
+        ? 'A clean run, driver. Every platform called at to the second, every signal taken properly.'
+        : 'Service complete. The platforms were all made, but the railway noticed the rough edges.';
+
+    this.ui.resultPunctuality.textContent =
+      this.onTimeCount === STATIONS.length
+        ? `On time at all ${STATIONS.length} stops.`
+        : `On time at ${this.onTimeCount} of ${STATIONS.length} stops.`;
+
+    this.ui.resultRows.replaceChildren();
+    for (const entry of this.log) {
+      const line = document.createElement('div');
+      line.className = 'sr-result-row';
+      const label = document.createElement('span');
+      label.textContent = entry.label;
+      const points = document.createElement('span');
+      points.textContent = entry.points > 0 ? `+${entry.points}` : String(entry.points);
+      points.className = entry.points >= 0 ? 'sr-plus' : 'sr-minus';
+      line.append(label, points);
+      this.ui.resultRows.append(line);
+    }
+
+    const total = document.createElement('div');
+    total.className = 'sr-result-row sr-result-total';
+    const totalLabel = document.createElement('span');
+    totalLabel.textContent = 'Final score';
+    const totalPoints = document.createElement('span');
+    totalPoints.textContent = String(Math.round(this.score));
+    total.append(totalLabel, totalPoints);
+    this.ui.resultRows.append(total);
+
+    this.ui.resultCard.style.display = 'flex';
+    successTone();
+  }
+
+  addPenalty(points, reason, sound) {
+    this.score = Math.max(0, this.score - points);
+    this.log.push({ label: reason, points: -points });
+    this.flash(`${reason} · −${points}`, 'bad');
+    if (sound) failTone();
+    haptic('spad');
+  }
+
+  flash(text, kind = 'info') {
+    this.messageText = text;
+    this.messageKind = kind;
+    this.messageTimer = 2.8;
+  }
+
+  setSignal(signal, red) {
+    signal.red = red;
+    signal.redMat.emissiveIntensity = red ? 1.8 : 0.04;
+    signal.greenMat.emissiveIntensity = red ? 0.04 : 1.8;
+  }
+
+  setDistant(distant, caution) {
+    distant.caution = caution;
+    distant.cautionMat.emissiveIntensity = caution ? 1.8 : 0.04;
+    distant.clearMat.emissiveIntensity = caution ? 0.04 : 1.8;
+  }
+
+  raiseAWS() {
+    if (this.awsPending) return;
+    this.awsPending = true;
+    this.awsTimer = 4.5;
+    awsAlert();
+    haptic('awsAlert');
+    this.flash('AWS horn — press F or the AWS button', 'warn');
+  }
+
+  arriveAtStation(station, remaining) {
+    this.stopPhase = 'stopped';
+
+    // The crowd on the platform, waiting to be taken on.
+    this.waiting = station.waiting || 0;
+    this.boarded = 0;
+    this.boardClock = 0;
+    this.crowd.setBoarded(this.stationIndex, 0);
+
+    // How well the cab was put beside the mark.
+    const accuracy = Math.max(0, 1 - Math.abs(remaining) / STOP_TOLERANCE);
+    const stopPoints = 120 + Math.round(80 * accuracy);
+
+    // And how well the book was kept. An early arrival costs a little — the
+    // platform was not ready for you — but running late costs more, and more
+    // the longer it has gone on.
+    const deviation = this.clock - station.due;
+    const state = punctualityState(deviation);
+    let timingPoints;
+    let verdict;
+    if (state.kind === 'ontime') {
+      timingPoints = ON_TIME_BONUS;
+      verdict = 'On time';
+      this.onTimeCount += 1;
+    } else if (deviation < 0) {
+      timingPoints = -Math.min(
+        MAX_EARLY_PENALTY,
+        Math.max(6, Math.round((-deviation - ON_TIME_WINDOW) * 0.6))
+      );
+      verdict = 'Early';
+    } else {
+      timingPoints = -Math.min(
+        MAX_LATE_PENALTY,
+        Math.max(8, Math.round((deviation - ON_TIME_WINDOW) * 1.1))
+      );
+      verdict = 'Late';
+    }
+
+    const points = stopPoints + timingPoints;
+    this.score = Math.max(0, this.score + points);
+
+    this.arrivalTiming = state.timing;
+    this.arrivalKind = state.kind;
+    this.log.push({ label: `${station.name} · ${state.timing}`, points });
+
+    const headline =
+      state.kind === 'ontime'
+        ? `On time at ${station.name}`
+        : `${verdict} by ${Math.abs(Math.round(deviation))}s at ${station.name}`;
+    this.flash(`${headline} · ${points >= 0 ? '+' : ''}${points}`, state.kind === 'ontime' ? 'good' : state.kind === 'early' ? 'warn' : 'bad');
+
+    successTone();
+    haptic('stationStop');
+  }
+
+  departStation() {
+    this.stopPhase = 'approach';
+    this.stationIndex += 1;
+    this.dwell = 0;
+    this.waiting = 0;
+    this.boarded = 0;
+    this.boardClock = 0;
+    this.arrivalTiming = '';
+    this.arrivalKind = 'none';
+
+    if (this.stationIndex >= STATIONS.length) {
+      this.finish();
+      return;
+    }
+    this.flash(`Next stop ${STATIONS[this.stationIndex].name}`, 'info');
+  }
+
+  // -------------------------------------------------------------------------
+  // frame
+  // -------------------------------------------------------------------------
+
+  update(dt) {
+    this.time += dt;
+
+    if (this.state === 'running') {
+      // The service clock only advances while the train is in the driver's
+      // hands: it stops for a pause and never runs on the title card.
+      this.clock += dt;
+      this.readHeldKeys(dt);
+      this.stepTrain(dt);
+      this.updateRoute(dt);
+    }
+
+    this.positionCamera(dt);
+    this.cab.sync(dt, this.cabState());
+    this.refreshHUD();
+    this.updateMessage(dt);
+  }
+
+  readHeldKeys(dt) {
+    const powerUp = this.keys.has('ArrowUp') || this.keys.has('KeyW');
+    const brakeDown = this.keys.has('ArrowDown') || this.keys.has('KeyS');
+    const lookLeft = this.keys.has('ArrowLeft') || this.keys.has('KeyA');
+    const lookRight = this.keys.has('ArrowRight') || this.keys.has('KeyD');
+
+    if (powerUp) this.setController(this.controller + dt * 1.0);
+    if (brakeDown) this.setController(this.controller - dt * 1.9);
+
+    this.lookTarget = (lookLeft ? 1 : 0) * 0.5 + (lookRight ? 1 : 0) * -0.5;
+  }
+
+  stepTrain(dt) {
+    const power = Math.max(0, this.controller);
+    const brake = Math.max(0, -this.controller);
+    const canPower = this.reverser === 1;
+
+    // The rails are the same, but a wet one gives less grip, so the brake has
+    // to go on earlier and the train takes longer to pull up. The emergency
+    // brake pulls harder than the service brake, and hard enough to stop the
+    // train before anything it is headed for.
+    const grip = this.weather.brake * (this.emergency ? 1.35 : 1);
+    let accel =
+      (canPower && !this.emergency ? power * MAX_POWER_ACCEL : 0) -
+      brake * MAX_BRAKE_ACCEL * grip;
+    accel -= 0.02 + 0.00034 * this.speed * this.speed;
+
+    if (this.speed <= 0.001 && accel <= 0) {
+      this.speed = 0;
+    } else {
+      this.speed = Math.max(0, Math.min(MAX_SPEED, this.speed + accel * dt));
+      if (this.speed < 0.01 && accel <= 0) this.speed = 0;
+    }
+
+    this.distance += this.speed * dt;
+
+    if (this.distance > BUFFER_STOP_AT - 6) {
+      this.distance = BUFFER_STOP_AT - 6;
+      if (this.speed > 1.5) {
+        this.speed = 0;
+        this.addPenalty(150, 'Struck the buffer stops', true);
+        this.finish();
+      } else {
+        this.speed = 0;
+      }
+    }
+
+    setRailNoise((this.speed / 50) * 0.22 + (this.speed > 0.2 ? 0.02 : 0));
+  }
+
+  /// The speed restriction the train is running through, if any.
+  currentRestriction() {
+    for (const restriction of this.restrictions) {
+      if (this.distance >= restriction.from && this.distance <= restriction.to) {
+        return restriction;
+      }
+    }
+    return null;
+  }
+
+  updateRoute(dt) {
+    for (const signal of this.signals) {
+      const remaining = signal.at - this.distance;
+
+      if (!signal.awsFired && remaining < 130 && remaining > 0) {
+        signal.awsFired = true;
+        this.raiseAWS();
+      }
+
+      if (!signal.passed && remaining <= 0) {
+        signal.passed = true;
+        if (signal.red) {
+          this.addPenalty(80, `Passed a signal at danger`, true);
+        }
+      }
+
+      if (signal.red && !signal.passed) {
+        if (remaining < SIGNAL_CLEAR_RANGE && this.speed <= SIGNAL_CLEAR_SPEED) {
+          signal.clearTimer += dt;
+          if (signal.clearTimer > 1.1) {
+            this.setSignal(signal, false);
+            this.flash('Signal cleared — proceed', 'good');
+          }
+        } else {
+          signal.clearTimer = 0;
+        }
+      }
+    }
+
+    // Distant boards repeat the signal ahead, so the driver reads the board
+    // on the way up to it rather than the signal itself. Passing one that is
+    // at caution at speed is what costs, once for each board.
+    for (let i = 0; i < this.distants.length; i++) {
+      const distant = this.distants[i];
+      const signal = this.signals[i];
+      const caution = signal.red;
+      if (distant.caution !== caution) this.setDistant(distant, caution);
+
+      if (!distant.passed && this.distance >= distant.at) {
+        distant.passed = true;
+        if (caution && this.speed > DISTANT_APPROACH_MAX) {
+          this.addPenalty(DISTANT_PENALTY, 'Passed a distant at caution at speed', true);
+        }
+      }
+    }
+
+    if (this.awsPending) {
+      this.awsTimer -= dt;
+      if (this.awsTimer <= 0) {
+        this.awsPending = false;
+        this.addPenalty(25, 'AWS not acknowledged', true);
+      }
+    }
+
+    // Lineside speed restrictions: the limit in force over this piece of line,
+    // and what it costs to carry on through one regardless.
+    const mph = this.speed * 2.23694;
+    const restriction = this.currentRestriction();
+    this.limit = restriction ? restriction.limit : 0;
+    this.overLimit = restriction ? mph > restriction.limit + SPEED_LIMIT_GRACE : false;
+
+    for (const entry of this.restrictions) {
+      if (!entry.entered && this.distance >= entry.from) {
+        entry.entered = true;
+        if (this.distance <= entry.to) {
+          this.flash(`Speed restriction ${entry.limit} mph`, 'warn');
+        }
+      }
+      if (entry.exceeded || !entry.entered) continue;
+      if (this.distance > entry.to) continue;
+      if (mph > entry.limit + SPEED_LIMIT_GRACE) {
+        entry.exceeded = true;
+        this.addPenalty(
+          OVERSPEED_PENALTY,
+          `Exceeded the ${entry.limit} mph restriction`,
+          true
+        );
+      }
+    }
+
+    if (this.doorsOpen && this.stopPhase === 'stopped') {
+      this.dwell += dt;
+
+      // They come aboard a passenger at a time while the doors are open, so
+      // the wait is the size of the crowd, not a fixed pause.
+      if (this.boarded < this.waiting) {
+        this.boardClock += dt;
+        while (this.boarded < this.waiting && this.boardClock >= BOARD_SECONDS) {
+          this.boardClock -= BOARD_SECONDS;
+          this.boarded += 1;
+          this.crowd.setBoarded(this.stationIndex, this.boarded);
+        }
+        if (this.boarded >= this.waiting) {
+          this.flash(`All ${this.waiting} aboard — close the doors`, 'good');
+          haptic('doorChime');
+        }
+      }
+    }
+
+    const station = STATIONS[this.stationIndex];
+    if (!station) return;
+
+    const remaining = station.at - this.distance;
+    if (this.stopPhase === 'approach' && this.speed < 0.08 && Math.abs(remaining) <= STOP_TOLERANCE) {
+      this.arriveAtStation(station, remaining);
+    }
+  }
+
+  positionCamera(dt) {
+    const camera = this.game.camera;
+    const trainZ = -this.distance;
+
+    this.train.group.position.z = trainZ;
+    this.train.sync(dt, {
+      speed: this.speed,
+      headlights: this.headlights,
+      glow: this.timeOfDay.headlightGlow
+    });
+
+    // The sun and the headlight beam ride with the train, so the shadows and
+    // the lit stretch of line stay where the driving is.
+    const offset = this.timeOfDay.sunOffset;
+    this.sunTarget.position.set(0, 0, trainZ - 20);
+    this.sun.position.set(offset[0], offset[1], trainZ - 20 + offset[2]);
+
+    this.beam.position.set(0, 1.9, trainZ - 2.9);
+    this.beam.target.position.set(0, 0.2, trainZ - 80);
+    this.beam.intensity = this.headlights ? this.timeOfDay.beam : 0;
+
+    if (this.view === 'outside') {
+      // Behind and above the train, looking along it: the line it is running
+      // and the platform it is standing at, with the cab out of the way. The
+      // camera rides below the footbridges and clear of the catenary masts.
+      this.train.group.visible = true;
+      this.cab.group.visible = false;
+      this.look = 0;
+
+      camera.position.set(-5.0, 5.6, trainZ + 36);
+      camera.lookAt(0, 2.4, trainZ + 4);
+      this.sky.position.copy(camera.position);
+      return;
+    }
+
+    this.train.group.visible = false;
+    this.cab.group.visible = true;
+
+    this.look += (this.lookTarget - this.look) * Math.min(1, dt * 6);
+
+    const speedRatio = Math.min(this.speed / 40, 1);
+    const bob = Math.sin(this.time * 8.4) * 0.009 * speedRatio;
+    const sway = Math.cos(this.time * 3.1) * 0.006 * speedRatio;
+    const shudder = Math.sin(this.time * 47) * 0.0025 * Math.max(0, -this.controller);
+
+    camera.position.set(sway, CAB_FLOOR_Y + EYE_Y + bob + shudder, trainZ + EYE_Z);
+    camera.rotation.y = this.look;
+    camera.rotation.x = EYE_PITCH;
+    camera.rotation.z = Math.sin(this.time * 5.3) * 0.0022 * speedRatio;
+
+    this.cab.group.position.z = trainZ;
+    this.sky.position.copy(camera.position);
+  }
+
+  cabState() {
+    return {
+      controller: this.controller,
+      reverser: this.reverser,
+      headlights: this.headlights,
+      wipers: this.wipers,
+      cabLight: this.cabLight,
+      doorsOpen: this.doorsOpen,
+      awsPending: this.awsPending,
+      horn: this.hornOn,
+      speed: this.speed,
+      limit: this.state === 'running' ? this.limit : 0,
+      overLimit: this.state === 'running' && this.overLimit,
+      emergency: this.emergency,
+      rain: this.weather.rain,
+      time: this.time
+    };
+  }
+
+  updateMessage(dt) {
+    if (this.messageTimer > 0) {
+      this.messageTimer -= dt;
+      if (this.messageTimer <= 0) this.messageText = '';
+    }
+    this.ui.message.textContent = this.messageText;
+    this.ui.message.className = `sr-message sr-${this.messageKind}`;
+    if (this.messageTimer > 0) this.ui.message.classList.add('sr-visible');
+  }
+
+  refreshHUD() {
+    const ui = this.ui;
+    const running = this.state === 'running';
+    const overLimit = running && this.overLimit;
+    const limitMph = running ? this.limit : 0;
+
+    ui.speedValue.textContent = String(Math.round(this.speed * 2.23694));
+    ui.speedValue.classList.toggle('sr-speed-over', overLimit);
+    ui.scoreValue.textContent = String(Math.round(this.score));
+    ui.powerFill.style.width = `${Math.max(0, this.controller) * 100}%`;
+    ui.brakeFill.style.width = `${Math.max(0, -this.controller) * 100}%`;
+
+    ui.limitValue.textContent = limitMph > 0 ? `${limitMph} mph` : '—';
+    ui.limit.classList.toggle('sr-limit-active', limitMph > 0);
+    ui.limit.classList.toggle('sr-limit-over', overLimit);
+
+    const chip = (entry, active, text) => {
+      entry.chip.classList.toggle('sr-chip-on', active);
+      entry.text.textContent = text;
+    };
+    chip(ui.lamps.doors, this.doorsOpen, this.doorsOpen ? 'OPEN' : 'CLOSED');
+    chip(ui.lamps.aws, this.awsPending, this.awsPending ? 'RESET' : 'CLEAR');
+    chip(ui.lamps.lights, this.headlights, this.headlights ? 'ON' : 'OFF');
+    chip(ui.lamps.wipers, this.wipers, this.wipers ? 'ON' : 'OFF');
+    chip(ui.lamps.emergency, this.emergency, this.emergency ? 'ON' : 'OFF');
+
+    // The distant board in view, named with the aspect it is showing.
+    let distantShown = false;
+    let distantCaution = false;
+    let distantText = '—';
+    if (this.state === 'running') {
+      const range = Math.min(650, this.weather.signalRange);
+      for (const distant of this.distants) {
+        const remaining = distant.at - this.distance;
+        if (distant.passed || remaining <= 0 || remaining > range) continue;
+        distantShown = true;
+        distantCaution = distant.caution;
+        distantText = distant.caution ? 'CAUTION' : 'CLEAR';
+        break;
+      }
+    }
+    chip(ui.lamps.distant, distantShown, distantText);
+    ui.lamps.distant.chip.classList.toggle(
+      'sr-chip-warn',
+      distantShown && distantCaution
+    );
+    ui.lamps.distant.chip.style.display = distantShown ? '' : 'none';
+
+    const station = STATIONS[this.stationIndex];
+    ui.nextWeather.textContent = `${this.weather.name} · ${this.timeOfDay.name}`;
+    ui.nextWeather.className = `sr-next-weather sr-${this.weather.id}`;
+    if (station) {
+      ui.nextName.textContent = station.name;
+      ui.nextPlatform.textContent = `Platform ${station.platform}`;
+      ui.nextDistance.textContent =
+        this.stopPhase === 'stopped'
+          ? 'At the platform'
+          : `in ${formatDistance(station.at - this.distance)}`;
+
+      const booked = `Due ${formatClock(this.serviceStart + station.due)}`;
+      if (this.state === 'running') {
+        const state =
+          this.stopPhase === 'stopped' && this.arrivalTiming
+            ? { timing: this.arrivalTiming, kind: this.arrivalKind }
+            : punctualityState(this.clock - station.due);
+        ui.nextDue.textContent = `${booked} · ${state.timing}`;
+        ui.nextDue.className = `sr-next-due sr-${state.kind}`;
+      } else {
+        ui.nextDue.textContent = booked;
+        ui.nextDue.className = 'sr-next-due';
+      }
+
+      // The crowd on the platform, and the count as they come aboard.
+      const crowd = this.stopPhase === 'stopped' && this.waiting > 0;
+      ui.nextPassengers.textContent = crowd
+        ? this.boarded >= this.waiting
+          ? `All ${this.waiting} aboard`
+          : this.doorsOpen
+            ? `Boarding ${this.boarded} of ${this.waiting}`
+            : `${this.waiting} waiting`
+        : '';
+      ui.nextPassengers.classList.toggle('sr-shown', crowd);
+      ui.nextPassengers.classList.toggle(
+        'sr-boarded',
+        crowd && this.boarded >= this.waiting
+      );
+    } else {
+      ui.nextName.textContent = 'Terminus';
+      ui.nextPlatform.textContent = 'Baarn';
+      ui.nextDistance.textContent = 'Service complete';
+      ui.nextDue.textContent = '';
+      ui.nextDue.className = 'sr-next-due';
+      ui.nextPassengers.textContent = '';
+      ui.nextPassengers.classList.remove('sr-shown', 'sr-boarded');
+    }
+
+    ui.clock.textContent = formatClock(this.serviceStart + this.clock);
+
+    // The line diagram: the train's place on it, and the stops made so far.
+    const lastAt = STATIONS[STATIONS.length - 1].at;
+    const travelled = Math.max(0, Math.min(1, this.distance / lastAt));
+    ui.routeMarker.style.left = `${8 + travelled * 84}%`;
+    for (let i = 0; i < ui.routeStops.length; i++) {
+      ui.routeStops[i].classList.toggle('sr-route-passed', i < this.stationIndex);
+      ui.routeStops[i].classList.toggle('sr-route-current', i === this.stationIndex);
+    }
+
+    let warning = '';
+    if (this.state === 'running') {
+      for (const signal of this.signals) {
+        if (signal.red && !signal.passed) {
+          const remaining = signal.at - this.distance;
+          // Fog hides the signals until they are close, so the cab does not
+          // call one that the driver could not possibly have seen.
+          if (remaining > -5 && remaining < this.weather.signalRange) {
+            warning = `SIGNAL AT DANGER · ${formatDistance(remaining)}`;
+            break;
+          }
+        }
+      }
+
+      if (!warning && station && this.stopPhase === 'approach') {
+        const remaining = station.at - this.distance;
+        if (this.speed > 2 && remaining > 0) {
+          const needed = (this.speed * this.speed) / (2 * Math.max(remaining, 1));
+          if (needed > MAX_BRAKE_ACCEL * this.weather.brake * 0.8) warning = 'BRAKE NOW';
+        }
+      }
+
+      if (!warning && this.stopPhase === 'stopped' && !this.doorsOpen) {
+        warning = 'OPEN THE DOORS';
+      }
+      if (!warning && this.doorsOpen && this.boarded >= this.waiting && this.stopPhase === 'stopped') {
+        warning = 'CLOSE THE DOORS TO DEPART';
+      }
+      if (!warning && this.reverser !== 1 && Math.max(0, this.controller) > 0.1) {
+        warning = 'REVERSER IS NOT IN FORWARD';
+      }
+    }
+
+    ui.warning.textContent = warning;
+    ui.warning.classList.toggle('sr-visible', warning !== '');
+
+    ui.overspeed.textContent = overLimit ? `OVER LIMIT · ${this.limit} mph` : '';
+    ui.overspeed.classList.toggle('sr-visible', overLimit);
+  }
+
+  resize(width, height) {
+    if (!width || !height) return;
+    const aspect = width / height;
+    const targetHorizontal = THREE.MathUtils.degToRad(88);
+    const vertical = 2 * Math.atan(Math.tan(targetHorizontal / 2) / aspect);
+    this.game.camera.fov = THREE.MathUtils.clamp(
+      THREE.MathUtils.radToDeg(vertical),
+      44,
+      96
+    );
+    this.game.camera.updateProjectionMatrix();
+  }
+
+  dispose() {
+    const canvas = this.canvas;
+    if (canvas) {
+      canvas.removeEventListener('pointerdown', this.onPointerDown);
+      canvas.removeEventListener('pointermove', this.onPointerMove);
+      canvas.removeEventListener('pointerup', this.onPointerUp);
+      canvas.removeEventListener('pointercancel', this.onPointerUp);
+      canvas.removeEventListener('pointerleave', this.onPointerLeave);
+    }
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
+
+    this.stopHorn();
+    setRailNoise(0);
+    if (this.ui) this.ui.root.remove();
+  }
+}

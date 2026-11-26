@@ -305,8 +305,7 @@ export function hornStart() {
   hornNodes = { amp, oscs };
 }
 
-export function hornStop() {
-  if (!ctx || !hornNodes) return;
+export function hornStop() {  if (!ctx || !hornNodes) return;
   const now = ctx.currentTime;
   const stopping = hornNodes;
   hornNodes = null;
@@ -320,4 +319,44 @@ export function hornStop() {
       // Already stopped; nothing to do.
     }
   }
+}
+
+
+// ---------------------------------------------------------------------------
+// the goods workings
+// ---------------------------------------------------------------------------
+
+let freightNoise = null;
+
+/// The rumble of a goods train: a low, heavy beat under the line, set by how
+/// close the workings are.
+export function setFreightNoise(level) {
+  if (!ctx || !master) return;
+  if (!freightNoise) {
+    const source = ctx.createBufferSource();
+    source.buffer = rumbleBuffer();
+    source.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 160;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(master);
+    source.start();
+    freightNoise = { gain, filter, last: -1 };
+  }
+  const clamped = Math.max(0, Math.min(0.22, level));
+  if (Math.abs(clamped - freightNoise.last) < 0.004) return;
+  freightNoise.last = clamped;
+  freightNoise.gain.gain.value = clamped;
+  freightNoise.filter.frequency.value = 120 + clamped * 500;
+}
+
+/// The goods horn: a deeper two-tone than the passenger units'.
+export function freightHorn() {
+  if (!ctx) return;
+  blip(196, 0.7, { type: 'sawtooth', gain: 0.17 });
+  window.setTimeout(() => blip(247, 0.8, { type: 'sawtooth', gain: 0.15 }), 520);
 }

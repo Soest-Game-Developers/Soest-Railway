@@ -1,0 +1,223 @@
+// The goods workings: a container flat set drawn by an electric locomotive,
+// working the other way down the far road, and a rake of coal wagons coming
+// the driver's way and put into the loop to stand there. They are long, they
+// sound like goods trains, and one of them is always somewhere ahead on the
+// line, which is why the signals are read as well as the next stop.
+
+import * as THREE from 'three';
+import { routePoint, ROUTE_LENGTH } from './route.js';
+import { RAIL_TOP } from './world.js';
+
+const WHEEL_RADIUS = 0.45;
+const WHEEL_Y = RAIL_TOP + WHEEL_RADIUS;
+const FAR_ROAD = 8.4;
+/// Where the loop lies, in route metres, and how far off the running line.
+export const LOOP = { from: 1440, to: 1660, lateral: 11.8 };
+
+const CONTAINERS = [0xb3402f, 0x2f5f8a, 0x3f7a4f, 0xc99a3a, 0x6a6f75, 0x8a4f6a];
+
+const steel = new THREE.MeshStandardMaterial({ color: 0x2a3038, roughness: 0.8 });
+const under = new THREE.MeshStandardMaterial({ color: 0x23272c, roughness: 0.9 });
+const roof = new THREE.MeshStandardMaterial({ color: 0x5b626b, roughness: 0.7 });
+const brass = new THREE.MeshStandardMaterial({ color: 0x8a7a4a, roughness: 0.6 });
+const wagonWood = new THREE.MeshStandardMaterial({ color: 0x6a4a34, roughness: 0.95 });
+const coal = new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 1 });
+
+function box(parent, width, height, depth, x, y, z, material) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+  mesh.position.set(x, y, z);
+  parent.add(mesh);
+  return mesh;
+}
+
+function bogies(group, length) {
+  for (const z of [-length / 2 + 3.2, length / 2 - 3.2]) {
+    box(group, 2.2, 0.62, 3.0, 0, 0.95, z, under);
+    for (const axle of [-1, 1]) {
+      for (const side of [-1, 1]) {
+        const wheel = new THREE.Mesh(
+          new THREE.CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.16, 16),
+          under
+        );
+        wheel.rotation.z = Math.PI / 2;
+        wheel.position.set(side * 0.72, WHEEL_Y, z + axle);
+        group.add(wheel);
+      }
+    }
+  }
+}
+
+/// The electric locomotive at the head of the container set: a boxy body in
+/// dark red with its cab at the front and its pantograph on the wire.
+function buildLoco() {
+  const group = new THREE.Group();
+  box(group, 2.9, 3.0, 16, 0, 2.7, 0, new THREE.MeshStandardMaterial({ color: 0x8c3b2e, roughness: 0.65 }));
+  box(group, 2.7, 0.5, 15.6, 0, 4.35, 0, roof);
+  box(group, 2.6, 1.5, 2.6, 0, 1.7, -7.2, under);
+  for (const side of [-1, 1]) {
+    box(group, 0.1, 0.9, 1.6, side * 1.45, 3.4, -4.6, new THREE.MeshStandardMaterial({ color: 0x121a24, roughness: 0.3 }));
+  }
+  // Its own pantograph, up to the contact wire.
+  box(group, 1.4, 0.1, 0.4, 0, 4.66, 3, roof);
+  for (const x of [-0.45, 0.45]) {
+    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.2), brass);
+    strut.position.set(x, 4.9, 2.4);
+    strut.rotation.x = -0.3;
+    group.add(strut);
+  }
+  box(group, 1.9, 0.05, 0.12, 0, 5.02, 2.0, brass);
+  bogies(group, 16);
+  box(group, 2.6, 0.35, 15, 0, 1.2, 0, under);
+  return { group };
+}
+
+/// A flat wagon with a container on it.
+function buildFlat(colour) {
+  const group = new THREE.Group();
+  box(group, 2.8, 0.28, 18, 0, 1.25, 0, steel);
+  box(
+    group,
+    2.55,
+    2.6,
+    12,
+    0,
+    2.65,
+    0,
+    new THREE.MeshStandardMaterial({ color: colour, roughness: 0.8 })
+  );
+  for (const side of [-1, 1]) {
+    box(group, 0.05, 2.4, 0.05, side * 1.29, 2.6, -5.9, steel);
+    box(group, 0.05, 2.4, 0.05, side * 1.29, 2.6, 5.9, steel);
+  }
+  bogies(group, 18);
+  return { group };
+}
+
+/// An open coal wagon with its heap.
+function buildCoalWagon() {
+  const group = new THREE.Group();
+  box(group, 2.8, 1.7, 12, 0, 2.05, 0, wagonWood);
+  box(group, 2.5, 0.7, 10.6, 0, 2.85, 0, coal);
+  for (const side of [-1, 1]) {
+    box(group, 0.08, 1.7, 12, side * 1.34, 2.05, 0, steel);
+  }
+  bogies(group, 12);
+  return { group };
+}
+
+/// One set: a locomotive and its wagons behind it, with each car's place in
+/// the formation.
+function buildSet(kind, wagons) {
+  const group = new THREE.Group();
+  const cars = [];
+  let offset = 0;
+  const add = (model, length) => {
+    group.add(model.group);
+    cars.push({ group: model.group, offset });
+    offset += length + 1.0;
+  };
+
+  add(buildLoco(), 16);
+  for (let i = 0; i < wagons; i++) {
+    add(kind === 'container' ? buildFlat(CONTAINERS[i % CONTAINERS.length]) : buildCoalWagon(), kind === 'container' ? 18 : 12);
+  }
+  return { group, cars, length: offset };
+}
+
+export function buildFreight() {
+  const group = new THREE.Group();
+
+  // The container set, working the other way down the far road.
+  const container = buildSet('container', 5);
+  group.add(container.group);
+  const passing = {
+    set: container,
+    distance: ROUTE_LENGTH * 0.35,
+    lateral: FAR_ROAD,
+    speed: 22,
+    backs: true,
+    sound: 0,
+    horns: new Set()
+  };
+
+  // The coal rake, ahead of the driver on the running line and then put into
+  // the loop to stand there.
+  const coalSet = buildSet('coal', 6);
+  group.add(coalSet.group);
+  const loop = {
+    set: coalSet,
+    distance: 1180 + coalSet.length,
+    lateral: 0,
+    speed: 18,
+    backs: false,
+    phase: 'run',
+    standing: false,
+    sound: 0
+  };
+
+  return {
+    group,
+    passing,
+    loop,
+
+    /// One frame of the goods workings. Returns the gap to the rake standing
+    /// on the driver's own road, in metres, and how loud the goods trains are.
+    update(dt, playerDistance) {
+      // The container set runs the other way and is drawn round again once
+      // it has gone off the far end of the line.
+      passing.distance -= passing.speed * dt;
+      if (passing.distance < -passing.set.length - 120) {
+        passing.distance = ROUTE_LENGTH + 260;
+        passing.horns.clear();
+      }
+
+      // The rake works slowly ahead of the driver, then draws into the loop
+      // and stands there for the rest of the day.
+      if (loop.phase === 'run') {
+        loop.distance += loop.speed * dt;
+        if (loop.distance >= LOOP.from + loop.set.length) {
+          loop.phase = 'loop';
+          loop.lateral = LOOP.lateral;
+        }
+      }
+      loop.standing = loop.phase === 'loop';
+
+      // The cars of each set stand along the line, each in its own place.
+      const place = (entry) => {
+        for (const car of entry.set.cars) {
+          const at = entry.backs
+            ? entry.distance + car.offset
+            : entry.distance - car.offset;
+          const point = routePoint(at, entry.lateral);
+          car.group.visible = at > -60 && at < ROUTE_LENGTH + 60;
+          car.group.position.set(point.x, point.y, point.z);
+          car.group.rotation.order = 'YXZ';
+          car.group.rotation.set(
+            0,
+            -point.theta + (entry.backs ? Math.PI : 0),
+            0
+          );
+        }
+        entry.set.group.visible = false;
+      };
+      place(passing);
+      place(loop);
+
+      // How loud the workings are: the nearer one, on either road.
+      const near = (entry) => {
+        const gap = Math.abs(entry.distance - playerDistance);
+        return Math.max(0, 1 - gap / 260) * 0.16;
+      };
+      const sound = Math.max(near(passing), near(loop));
+      passing.sound = near(passing);
+      loop.sound = near(loop);
+
+      // The gap to the tail of the rake on the driver's own road, which is
+      // what catching it up means: positive while it is still ahead.
+      const tail = loop.distance - loop.set.length;
+      const gap = loop.phase === 'run' ? tail - playerDistance : Infinity;
+
+      return { sound, gap, loop, passing };
+    }
+  };
+}

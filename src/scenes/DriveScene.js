@@ -24,6 +24,7 @@ import { recordRun } from '../scores.js';
 import { routePoint, routeCurvature, routeGrade, ROUTE_LENGTH } from '../route.js';
 import { unitById, UNITS } from '../units.js';
 import { buildTraffic } from '../traffic.js';
+import { buildFreight } from '../freight.js';
 import { buildHUD } from '../ui.js';
 import {
   unlockAudio,
@@ -31,6 +32,8 @@ import {
   awsAlert,
   chime,
   radioCall,
+  setFreightNoise,
+  freightHorn,
   guardWhistle as guardWhistleSound,
   successTone,
   failTone,
@@ -414,8 +417,14 @@ export class DriveScene extends Scene {
       this.root.add(this.traffic.group);
       this.setupDisruption();
       this.setupRadio();
+      // The goods workings: a container set the other way down the far road,
+      // and a coal rake put into the loop ahead of the driver.
+      this.freight = buildFreight();
+      this.root.add(this.freight.group);
+      this.freightHorned = false;
     } else {
       this.traffic = null;
+      this.freight = null;
     }
 
     // The crowd waiting on every platform.
@@ -1630,6 +1639,7 @@ export class DriveScene extends Scene {
       this.readHeldKeys(dt);
       this.stepTrain(dt);
       if (this.traffic) this.updateTraffic(dt);
+      if (this.freight) this.updateFreight(dt);
       this.updateRoute(dt);
       this.updateRadio(dt);
       this.crowd.update(dt);
@@ -2023,6 +2033,31 @@ export class DriveScene extends Scene {
     if (!this.radioMade && this.distance >= this.radioAt) {
       this.radioMade = true;
       this.ringSignaller();
+    }
+  }
+
+  /// The goods workings: the container set passing on the far road and the
+  /// coal rake standing in the loop. Catching the rake up is a collision,
+  /// which is why the signals and the next stop are read for it.
+  updateFreight(dt) {
+    const freight = this.freight;
+    const result = freight.update(dt, this.distance);
+    setFreightNoise(result.sound);
+
+    if (Number.isFinite(result.gap) && result.gap < 16) {
+      this.addPenalty(250, 'Caught up the coal rake', true);
+      this.speed = 0;
+      this.finish();
+      return;
+    }
+
+    // The goods horn as the container set comes past on the far road.
+    const gap = Math.abs(freight.passing.distance - this.distance);
+    if (!this.freightHorned && gap < 10) {
+      this.freightHorned = true;
+      freightHorn();
+    } else if (this.freightHorned && gap > 60) {
+      this.freightHorned = false;
     }
   }
 
@@ -2722,6 +2757,7 @@ export class DriveScene extends Scene {
 
     this.stopHorn();
     setRailNoise(0);
+    setFreightNoise(0);
     if (this.ui) this.ui.root.remove();
   }
 }

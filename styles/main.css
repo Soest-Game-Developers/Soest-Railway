@@ -747,6 +747,74 @@ html, body {
 
 .sr-button:active { transform: scale(0.96); }
 
+/* A second button on a card, quieter than the one that takes the train. */
+.sr-button-quiet {
+  margin-top: 4px;
+  padding: 11px 26px;
+  font-size: 14px;
+  color: #dbeeff;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(140, 190, 240, 0.32);
+  box-shadow: none;
+}
+
+/* --- the best runs kept on the device ----------------------------------- */
+
+.sr-board {
+  width: min(430px, 92%);
+  margin: 10px 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sr-board-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 13px;
+  color: #b6cbe2;
+}
+
+.sr-board-rank {
+  flex: none;
+  min-width: 20px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #7f97b4;
+}
+
+.sr-board-score {
+  flex: 1;
+  font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #eaf6ff;
+  text-align: right;
+}
+
+.sr-board-ontime {
+  flex: none;
+  min-width: 104px;
+  font-size: 11px;
+  color: #8ef0c0;
+  text-align: right;
+}
+
+/* The run just finished is outlined in the line's blue. */
+.sr-board-row.sr-board-mine {
+  border-color: #6cc0ff;
+  background: rgba(63, 143, 212, 0.18);
+  box-shadow: 0 0 0 1px rgba(108, 192, 255, 0.4);
+}
+
+.sr-board-row.sr-board-mine .sr-board-score { color: #d9ecff; }
+.sr-board-row.sr-board-mine .sr-board-rank { color: #a9d8f5; }
+
 .sr-results {
   width: min(420px, 92%);
   margin: 6px 0 2px;
@@ -833,6 +901,10 @@ html, body {
   .sr-departure-time { font-size: 14px; min-width: 54px; }
   .sr-departure-weather { font-size: 11px; }
   .sr-departure-day { font-size: 9px; }
+  .sr-board-row { padding: 6px 9px; gap: 8px; }
+  .sr-board-score { font-size: 14px; }
+  .sr-board-ontime { min-width: 86px; font-size: 10px; }
+  .sr-button-quiet { padding: 9px 20px; font-size: 12px; }
   .sr-controls { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
   .sr-button { padding: 11px 26px; font-size: 14px; }
 }

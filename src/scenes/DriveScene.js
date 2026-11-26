@@ -19,6 +19,7 @@ import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
 import { buildTrain } from '../train.js';
 import { buildPassengers } from '../passenger.js';
 import { buildRainfall } from '../rainfall.js';
+import { recordRun } from '../scores.js';
 import { buildHUD } from '../ui.js';
 import {
   unlockAudio,
@@ -72,7 +73,7 @@ const HANDLED_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'Space', 'Enter', 'Escape', 'KeyP', 'KeyE', 'KeyF', 'KeyQ',
-  'KeyL', 'KeyV', 'KeyC', 'KeyM', 'KeyR', 'KeyT', 'KeyX'
+  'KeyL', 'KeyV', 'KeyC', 'KeyM', 'KeyR', 'KeyT', 'KeyX', 'KeyB'
 ]);
 
 /// What each control on the desk does, said beside the pointer on hover.
@@ -173,6 +174,8 @@ export class DriveScene extends Scene {
     this.boarded = 0;
     this.boardClock = 0;
     this.emergency = false;
+    this.board = null;
+    this.boardOpen = false;
 
     // The time of day, which sets the sky, the colour and strength of the
     // light and how hard the headlights have to work.
@@ -301,6 +304,8 @@ export class DriveScene extends Scene {
     this.chooseDeparture(this.departureIndex, true);
     this.ui.resumeButton.addEventListener('click', () => this.resetView());
     this.ui.restartButton.addEventListener('click', () => this.restart());
+    this.ui.resultBoardButton.addEventListener('click', () => this.openBoard());
+    this.ui.boardBackButton.addEventListener('click', () => this.closeBoard());
     this.ui.viewButton.addEventListener('click', () => this.toggleView());
 
     const camera = this.game.camera;
@@ -452,6 +457,21 @@ export class DriveScene extends Scene {
         return;
       }
       if (this.state === 'results') {
+        if (this.boardOpen) {
+          if (
+            code === 'Escape' ||
+            code === 'Enter' ||
+            code === 'Space' ||
+            code === 'KeyB'
+          ) {
+            this.closeBoard();
+          }
+          return;
+        }
+        if (code === 'KeyB') {
+          this.openBoard();
+          return;
+        }
         if (code === 'Enter' || code === 'Space' || code === 'KeyR') this.restart();
         return;
       }
@@ -854,6 +874,67 @@ export class DriveScene extends Scene {
 
     this.ui.resultCard.style.display = 'flex';
     successTone();
+
+    // The best runs kept on this device, with this one on the board if it
+    // earned a place.
+    this.board = recordRun({
+      score: this.score,
+      onTime: this.onTimeCount,
+      stops: STATIONS.length
+    });
+    this.boardOpen = false;
+    this.ui.boardCard.style.display = 'none';
+  }
+
+  /// The board of best runs, a card of its own reached from the result.
+  openBoard() {
+    if (this.boardOpen) return;
+    this.boardOpen = true;
+    this.renderBoard();
+    this.ui.resultCard.style.display = 'none';
+    this.ui.boardCard.style.display = 'flex';
+    click();
+  }
+
+  closeBoard() {
+    if (!this.boardOpen) return;
+    this.boardOpen = false;
+    this.ui.boardCard.style.display = 'none';
+    this.ui.resultCard.style.display = 'flex';
+    click();
+  }
+
+  /// Paints the five best runs, ranking first, with the run just finished
+  /// outlined in the line's blue.
+  renderBoard() {
+    const board = this.board || { runs: [], index: -1 };
+    this.ui.boardRows.replaceChildren();
+
+    board.runs.forEach((run, position) => {
+      const row = document.createElement('div');
+      row.className = 'sr-board-row';
+      if (position === board.index) row.classList.add('sr-board-mine');
+
+      const rank = document.createElement('span');
+      rank.className = 'sr-board-rank';
+      rank.textContent = String(position + 1);
+
+      const score = document.createElement('span');
+      score.className = 'sr-board-score';
+      score.textContent = String(run.score);
+
+      const onTime = document.createElement('span');
+      onTime.className = 'sr-board-ontime';
+      onTime.textContent = `${run.onTime} of ${run.stops} on time`;
+
+      row.append(rank, score, onTime);
+      this.ui.boardRows.append(row);
+    });
+
+    this.ui.boardNote.textContent =
+      board.index >= 0
+        ? `This run stands at number ${board.index + 1}.`
+        : 'This run did not make the five.';
   }
 
   addPenalty(points, reason, sound) {

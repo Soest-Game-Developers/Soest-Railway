@@ -183,6 +183,23 @@ export function buildHUD(stations, lines) {
   const resultRows = make('div', 'sr-results', resultCard);
   const restartButton = make('button', 'sr-button', resultCard, 'Drive again');
   restartButton.type = 'button';
+  const resultBoardButton = make(
+    'button',
+    'sr-button sr-button-quiet',
+    resultCard,
+    'Best runs'
+  );
+  resultBoardButton.type = 'button';
+  make('p', 'sr-card-hint', resultCard, 'Enter drives again · B shows the best runs');
+
+  // The best runs kept on the device, a card of its own from the result.
+  const boardCard = card('sr-card-board');
+  make('h2', 'sr-card-heading', boardCard, 'Best runs');
+  make('p', 'sr-card-hint', boardCard, 'The five best runs on this device.');
+  const boardRows = make('div', 'sr-board', boardCard);
+  const boardNote = make('p', 'sr-card-hint', boardCard, '');
+  const boardBackButton = make('button', 'sr-button', boardCard, 'Back to the result');
+  boardBackButton.type = 'button';
 
   return {
     root,
@@ -223,6 +240,11 @@ export function buildHUD(stations, lines) {
     resultSummary,
     resultPunctuality,
     resultRows,
-    restartButton
+    restartButton,
+    resultBoardButton,
+    boardCard,
+    boardRows,
+    boardNote,
+    boardBackButton
   };
 }

@@ -144,6 +144,40 @@ export const UNITS = [
       seat: '#2f6f7a',
       floor: '#66625a'
     }
+  },
+  {
+    id: 'freight',
+    name: 'Freight set',
+    note: 'the goods working',
+    topSpeed: 62,
+    seats: 0,
+    power: 0.62,
+    brake: 0.55,
+    rail: 1.15,
+    length: 118,
+    decks: 1,
+    livery: {
+      body: '#6a6f75',
+      band: '#3a4048',
+      skirt: '#2a3038',
+      doors: '#4a5058',
+      roof: 0x6b7079
+    },
+    desk: {
+      wall: 0x2b3038,
+      wallLight: 0x363c44,
+      ceiling: 0xbfc4c2,
+      desk: 0x39404a,
+      deskTop: 0x282e36,
+      panel: 0x11161c,
+      trim: 0x8a8f95,
+      dialX: 0
+    },
+    saloon: {
+      light: '#d8d6cc',
+      seat: '#4a4f55',
+      floor: '#5a5650'
+    }
   }
 ];
 

@@ -289,7 +289,7 @@ export function buildHUD(stations, lines) {
     row.type = 'button';
     row.setAttribute('aria-pressed', 'false');
     const time = make('span', 'sr-departure-time', row, clockFace(entry.start));
-    make('span', 'sr-departure-weather', row, 'to Baarn');
+    make('span', 'sr-departure-weather', row, entry.cargo || 'to Baarn');
     make('span', 'sr-departure-day', row, timeName(entry.time));
     return { row, time };
   });

@@ -88,7 +88,10 @@ export const SERVICE_START = 9 * 3600;
 export let DEPARTURES = [
   { start: 9 * 3600, time: 'morning', unit: 'sprinter' },
   { start: 17 * 3600 + 40 * 60, time: 'dusk', unit: 'virm' },
-  { start: 21 * 3600 + 5 * 60, time: 'night', unit: 'flirt' }
+  { start: 21 * 3600 + 5 * 60, time: 'night', unit: 'flirt' },
+  // The goods working: its own running time and the cargo it carries, named
+  // on the picker beside the passenger services.
+  { start: 6 * 3600 + 40 * 60, time: 'morning', unit: 'freight', cargo: 'Containers for Baarn yard' }
 ];
 
 /// Where the colour-light signals stand, in route metres. Each one sits out
@@ -2114,7 +2117,8 @@ const VELUWE_LINE = {
   departures: [
     { start: 9 * 3600, time: 'morning', unit: 'protos' },
     { start: 17 * 3600 + 30 * 60, time: 'dusk', unit: 'protos' },
-    { start: 21 * 3600 + 20 * 60, time: 'night', unit: 'protos' }
+    { start: 21 * 3600 + 20 * 60, time: 'night', unit: 'protos' },
+    { start: 7 * 3600 + 10 * 60, time: 'morning', unit: 'freight', cargo: 'Coal for Barneveld yard' }
   ],
   signals: [860, 1520, 2140, 2640],
   restrictions: [

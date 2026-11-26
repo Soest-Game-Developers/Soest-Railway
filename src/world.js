@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { ROUTE_LENGTH, routeAt, routePoint } from './route.js';
 import { UNITS } from './units.js';
+import { buildPerson } from './person.js';
 
 /// The service runs the Utrecht – Baarn line by way of Den Dolder, which is
 /// where Soest and its neighbours sit. Each station carries its own accent
@@ -2693,6 +2694,37 @@ function buildDepot(parent) {
   );
   face.position.set(0, 2.1, 0);
   board.add(face);
+
+  // The shunter, in a high-vis vest, standing by the shed road at the stop
+  // mark and waving the unit back with a raised hand: the driver watches
+  // for the signal as the unit is put away.
+  const shunter = buildPerson({
+    coat: 0x2f3a4a,
+    trousers: 0x232b36,
+    skin: 0xe8c3a0,
+    hair: 0x2a1d16
+  });
+  const shunterPoint = routePoint(DEPOT.markAt, -3.4);
+  shunter.position.set(shunterPoint.x, shunterPoint.y, shunterPoint.z);
+  shunter.rotation.y = -shunterPoint.theta + Math.PI / 2;
+  group.add(shunter);
+
+  const vest = new THREE.Mesh(
+    new THREE.BoxGeometry(0.54, 0.5, 0.34),
+    new THREE.MeshStandardMaterial({ color: 0xc8e02a, roughness: 0.8 })
+  );
+  vest.position.set(0, 1.1, 0);
+  shunter.add(vest);
+
+  const waving = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 0.62, 0.18),
+    new THREE.MeshStandardMaterial({ color: 0xc8e02a, roughness: 0.8 })
+  );
+  waving.position.set(0.36, 1.5, 0);
+  waving.rotation.z = -1.1;
+  shunter.add(waving);
+
+  DEPOT.shunter = { group: shunter, arm: waving };
 }
 
 // ---------------------------------------------------------------------------

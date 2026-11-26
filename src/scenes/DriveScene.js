@@ -2036,7 +2036,7 @@ export class DriveScene extends Scene {
   beginShunt() {
     this.stopPhase = 'shunt';
     this.shuntStep = 'draw';
-    this.flash('Put the unit away — draw forward to the shunt board', 'info');
+    this.flash('Put the unit away — draw forward to the board, watch the shunter', 'info');
     chime();
   }
 
@@ -2535,10 +2535,20 @@ export class DriveScene extends Scene {
       const depot = this.depot;
       const standing = Math.abs(this.speed) < 0.08;
 
+      // The shunter waves the unit back to the mark, faster as it comes in.
+      if (depot.shunter) {
+        const close = Math.max(
+          0,
+          1 - Math.abs(depot.markAt - this.distance) / 60
+        );
+        depot.shunter.arm.rotation.z =
+          -1.1 + Math.sin(this.time * (4 + close * 5)) * (0.4 + close * 0.35);
+      }
+
       if (this.shuntStep === 'draw') {
         if (standing && Math.abs(this.distance - depot.boardAt) <= this.stopTolerance()) {
           this.shuntStep = 'setback';
-          this.flash('Now set back into the shed and stop at the mark', 'info');
+          this.flash('Set back and stop where the shunter waves you', 'info');
           chime();
         }
       } else if (standing && Math.abs(this.distance - depot.markAt) <= this.stopTolerance()) {

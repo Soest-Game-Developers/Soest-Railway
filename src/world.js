@@ -3087,26 +3087,50 @@ function buildYard(parent, yard, shared) {
     place(buffer, 2.8, 0.34, 0.2, 0, 1.55, -0.65, stopLamp);
   }
 
-  // The crane: a mast standing between the two roads, its jib reaching out
-  // over the wagon on the dock road and its hoist hanging over the load.
+  // The crane: a mast standing between the two roads, and a jib on its top
+  // that swings out over the wagon on the dock road, with the hoist and its
+  // spreader hanging under it and a container on the spreader.
   const crane = new THREE.Group();
   crane.position.set(-10, 0, 10);
   group.add(crane);
   place(crane, 0.34, 5.6, 0.34, 0, 2.85, 0, steel).castShadow = true;
   place(crane, 1.0, 1.4, 1.0, 0, 0.85, 0, steel);
-  place(crane, 3.0, 0.28, 0.28, 1.5, 5.5, 0, steel).castShadow = true;
-  place(crane, 1.2, 0.5, 0.5, -0.9, 5.35, 0, steel);
-  place(crane, 0.06, 2.5, 0.06, 2.6, 4.2, 0, steel);
-  place(crane, 1.1, 0.16, 0.6, 2.6, 2.9, 0, steel);
 
-  // The cargo waiting to be moved: containers stacked on the dock, and a
-  // stack standing between the two roads, ready to be picked up.
+  const arm = new THREE.Group();
+  arm.position.set(0, 5.2, 0);
+  crane.add(arm);
+  place(arm, 3.0, 0.28, 0.28, 1.5, 0.3, 0, steel).castShadow = true;
+  place(arm, 1.2, 0.5, 0.5, -0.9, 0.15, 0, steel);
+  place(arm, 0.06, 2.5, 0.06, 2.6, -1.0, 0, steel);
+  place(arm, 1.1, 0.16, 0.6, 2.6, -2.3, 0, steel);
+
+  // The container on the spreader, which only shows while the load is being
+  // handed over — it is the one the crane swings across.
+  const load = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.2, 5.6), crate);
+  load.position.set(2.6, -3.7, 0);
+  load.visible = false;
+  arm.add(load);
+
+  // The cargo waiting to be moved: containers stacked on the dock, which the
+  // work empties one at a time, and a stack between the two roads.
+  const stack = [];
   for (let i = 0; i < 6; i++) {
-    place(group, 2.4, 2.4, 6.0, -4.0, 2.3, -12 + i * 6.6, crate).castShadow = true;
+    const container = place(group, 2.4, 2.4, 6.0, -4.0, 2.3, -12 + i * 6.6, crate);
+    container.castShadow = true;
+    stack.push(container);
   }
   for (let i = 0; i < 4; i++) {
     place(group, 2.0, 2.4, 6.0, -10.0, 1.0 + (i % 2) * 2.4, -8 + (i >> 1) * 7, crate).castShadow = true;
   }
+
+  return {
+    at: yard.at,
+    name: yard.name,
+    cargo: yard.cargo,
+    arm,
+    load,
+    stack
+  };
 }
 
 /// Lays one of the yard's roads along the line: the ballast apron it stands
@@ -3512,6 +3536,8 @@ function buildPolder(parent) {
 export function buildWorld(root, time, weather) {
   const world = new THREE.Group();
   root.add(world);
+  // The goods yards, each with the crane that works the load over the wagon.
+  const yards = [];
 
   const sky = buildSky(time);
   root.add(sky);
@@ -3648,7 +3674,7 @@ export function buildWorld(root, time, weather) {
   // A freight working calls at the goods yards: a dock to pull alongside,
   // a crane over the wagon and a stack of the cargo waiting beside it.
   if (working === 'freight') {
-    for (const yard of STATIONS) buildYard(world, yard, shared);
+    for (const yard of STATIONS) yards.push(buildYard(world, yard, shared));
   }
 
   // The country the line runs through, and the terminus it starts from.
@@ -3744,6 +3770,7 @@ export function buildWorld(root, time, weather) {
     lampGlow,
     landmarks: LANDMARKS,
     depot: DEPOT,
-    crossing
+    crossing,
+    yards
   };
 }

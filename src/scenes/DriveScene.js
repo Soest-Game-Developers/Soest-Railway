@@ -87,6 +87,14 @@ const OVERSPEED_PENALTY = 45;
 const LEFT_BEHIND_PENALTY = 10;
 const ALL_ABOARD_BONUS = 90;
 
+// The goods yard is worked by its crane: a container is swung across every
+// few seconds, and the wagons are only ready to go once the load is off them.
+// A wagon drawn away with the load still on it is the load left there.
+const CARGO_SWING = 3.2;
+const CARGO_HANDOVER = 40;
+const CARGO_DELIVERED = 70;
+const CARGO_LEFT = 60;
+
 // The overhead line can give so much current; a unit that draws more than
 // that for too long has its power cut off until the handle is brought back.
 const TRACTION_LIMIT = 1150;
@@ -383,6 +391,10 @@ export class DriveScene extends Scene {
 
     const world = buildWorld(this.root, this.timeOfDay, this.weather);
     this.sky = world.sky;
+    // The goods yards, and the load the crane works at each of them.
+    this.yards = world.yards || [];
+    this.cargoWork = null;
+    this.cargoTotals = { loaded: 0, done: 0, left: 0 };
     this.landmarks = world.landmarks;
     this.depot = world.depot;
     this.shuntStep = null;
@@ -1381,6 +1393,12 @@ export class DriveScene extends Scene {
   }
 
   toggleDoors() {
+    // A freight has no one to take on and no doors to work: the crane at the
+    // dock does the work, and the wagon goes when the load is off it.
+    if (this.working === 'freight') {
+      this.flash('The crane works the load at the dock', 'info');
+      return;
+    }
     if (this.doorsOpen) {
       this.doorsOpen = false;
       chime();
@@ -1595,15 +1613,31 @@ export class DriveScene extends Scene {
     this.radio = null;
     setRailNoise(0);
 
-    this.ui.resultSummary.textContent =
-      this.score >= 900
-        ? 'A clean run, driver. Every platform called at to the second, every signal taken properly.'
-        : 'Service complete. The platforms were all made, but the railway noticed the rough edges.';
+    // A goods working is down as what it carried and what it left behind; a
+    // service is down as the book it kept.
+    if (this.working === 'freight') {
+      const carried = this.cargoTotals.done;
+      const left = this.cargoTotals.left;
+      this.ui.resultSummary.textContent =
+        left === 0 && carried > 0
+          ? 'A clean working, driver. Every yard made, and the load off the wagons at each of them.'
+          : 'Working complete. The yards were all made, but the load was left on the wagon.';
+      this.ui.resultPunctuality.textContent =
+        `${carried} of ${this.cargoTotals.loaded} handed over · ` +
+        (left > 0
+          ? `${left} left on the wagon${left === 1 ? '' : 's'}`
+          : 'nothing left on the wagons');
+    } else {
+      this.ui.resultSummary.textContent =
+        this.score >= 900
+          ? 'A clean run, driver. Every platform called at to the second, every signal taken properly.'
+          : 'Service complete. The platforms were all made, but the railway noticed the rough edges.';
 
-    this.ui.resultPunctuality.textContent =
-      this.onTimeCount === STATIONS.length
-        ? `On time at all ${STATIONS.length} stops.`
-        : `On time at ${this.onTimeCount} of ${STATIONS.length} stops.`;
+      this.ui.resultPunctuality.textContent =
+        this.onTimeCount === STATIONS.length
+          ? `On time at all ${STATIONS.length} stops.`
+          : `On time at ${this.onTimeCount} of ${STATIONS.length} stops.`;
+    }
 
     this.ui.resultRows.replaceChildren();
     for (const entry of this.log) {
@@ -1954,9 +1988,8 @@ export class DriveScene extends Scene {
     return false;
   }
 
-  /// The freight comes to a stand at the dock: the cargo is handed over
-  /// where the wagon is put right alongside it, and it is what the stop was
-  /// for.
+  /// The freight comes to a stand at the dock: the work of loading or
+  /// unloading starts as the wagon is put alongside it, a container at a time.
   arriveAtYard(station, remaining) {
     this.stopPhase = 'stopped';
     this.waiting = 0;
@@ -1966,15 +1999,107 @@ export class DriveScene extends Scene {
     this.dispatchLeft = 0;
 
     const accuracy = Math.max(0, 1 - Math.abs(remaining) / this.stopTolerance());
-    const points = 180 + Math.round(120 * accuracy);
+    const points = 120 + Math.round(80 * accuracy);
     this.score += points;
     this.onTimeCount += 1;
 
     const cargo = station.cargo === 'coal' ? 'Coal' : 'Containers';
-    this.log.push({ label: `${cargo} dropped at ${station.name}`, points });
-    this.flash(`${cargo} dropped at ${station.name} · +${points}`, 'good');
+    const loaded = cargo === 'Coal' ? 5 : 4;
+    this.cargoWork = {
+      index: this.stationIndex,
+      name: station.name,
+      at: station.at,
+      loaded,
+      done: 0,
+      clock: 0,
+      yard: this.yards[this.stationIndex] || null
+    };
+    this.cargoTotals.loaded += loaded;
+
+    this.log.push({ label: `At the dock · ${station.name}`, points });
+    this.flash(`${cargo} at the dock · working the load`, 'info');
     successTone();
     haptic('stationStop');
+  }
+
+  /// One frame at the dock: the crane swings a container across, and the
+  /// count on the card climbs as each one is handed over.
+  updateCargo(dt) {
+    const work = this.cargoWork;
+    if (!work) return;
+
+    // The train has been drawn away with the wagons still loaded, which is
+    // the load left there for someone else to shift.
+    if (this.distance > work.at + 20) {
+      const left = work.loaded - work.done;
+      this.cargoTotals.left += left;
+      this.addPenalty(
+        left * CARGO_LEFT,
+        left === 1
+          ? `Load left on the wagon at ${work.name}`
+          : `${left} left on the wagons at ${work.name}`,
+        true
+      );
+      this.clearCargo();
+      this.departStation();
+      return;
+    }
+
+    work.clock += dt;
+
+    // The jib swings out over the wagon and comes back for the next one.
+    if (work.yard) {
+      const phase = Math.min(1, work.clock / CARGO_SWING);
+      work.yard.arm.rotation.y = -Math.sin(phase * Math.PI) * 1.1;
+      work.yard.load.visible = true;
+    }
+
+    while (work.clock >= CARGO_SWING && work.done < work.loaded) {
+      work.clock -= CARGO_SWING;
+      work.done += 1;
+      this.cargoTotals.done += 1;
+
+      // The container comes off the dock's stack as it is handed over.
+      if (work.yard) {
+        const index = work.yard.stack.length - work.done;
+        if (index >= 0) work.yard.stack[index].visible = false;
+      }
+
+      this.score += CARGO_HANDOVER;
+      this.log.push({
+        label: `${work.done} of ${work.loaded} at ${work.name}`,
+        points: CARGO_HANDOVER
+      });
+      this.flash(
+        `${work.done} of ${work.loaded} handed over · +${CARGO_HANDOVER}`,
+        'good'
+      );
+      click();
+      haptic('tick');
+    }
+
+    // The load is off: the wagons are ready to go, and the delivery is down
+    // as it was made.
+    if (work.done >= work.loaded) {
+      this.score += CARGO_DELIVERED;
+      this.log.push({ label: `Load off at ${work.name}`, points: CARGO_DELIVERED });
+      this.flash(`Load off at ${work.name} · +${CARGO_DELIVERED}`, 'good');
+      successTone();
+      haptic('stationStop');
+      this.clearCargo();
+      this.departStation();
+    }
+  }
+
+  /// The crane is put back where it stands, and the container it was
+  /// carrying is taken out of the picture.
+  clearCargo() {
+    const work = this.cargoWork;
+    if (work && work.yard) {
+      work.yard.arm.rotation.y = 0;
+      work.yard.load.visible = false;
+    }
+    this.cargoWork = null;
   }
 
   departStation() {
@@ -1990,8 +2115,9 @@ export class DriveScene extends Scene {
 
     if (this.stationIndex >= STATIONS.length) {
       // Every platform has been worked: in a service the unit is put away in
-      // the depot, and the run is over only when that is done.
-      if (this.mode === 'service') this.beginShunt();
+      // the depot, and the run is over only when that is done. A freight has
+      // nowhere to be put away, so its run ends with the last yard.
+      if (this.mode === 'service' && this.working !== 'freight') this.beginShunt();
       else this.finish();
       return;
     }
@@ -2038,6 +2164,7 @@ export class DriveScene extends Scene {
       this.updateRoute(dt);
       this.updateRadio(dt);
       this.crowd.update(dt);
+      this.updateCargo(dt);
       this.updateTutorial();
     }
 
@@ -3189,19 +3316,25 @@ export class DriveScene extends Scene {
         ui.nextDue.className = 'sr-next-due';
       }
 
-      // The crowd on the platform, and the count as they come aboard.
+      // The crowd on the platform, and the count as they come aboard. At a
+      // goods yard it is the load being handed over that climbs.
       const crowd = this.stopPhase === 'stopped' && this.waiting > 0;
-      ui.nextPassengers.textContent = crowd
-        ? this.boarded >= this.waiting
-          ? `All ${this.waiting} aboard`
-          : this.doorsOpen
-            ? `Boarding ${this.boarded} of ${this.waiting}`
-            : `${this.waiting} waiting`
-        : '';
-      ui.nextPassengers.classList.toggle('sr-shown', crowd);
+      const handover = this.working === 'freight' ? this.cargoWork : null;
+      ui.nextPassengers.textContent = handover
+        ? `${handover.done} of ${handover.loaded} handed over`
+        : crowd
+          ? this.boarded >= this.waiting
+            ? `All ${this.waiting} aboard`
+            : this.doorsOpen
+              ? `Boarding ${this.boarded} of ${this.waiting}`
+              : `${this.waiting} waiting`
+          : '';
+      ui.nextPassengers.classList.toggle('sr-shown', crowd || Boolean(handover));
       ui.nextPassengers.classList.toggle(
         'sr-boarded',
-        crowd && this.boarded >= this.waiting
+        handover
+          ? handover.done >= handover.loaded
+          : crowd && this.boarded >= this.waiting
       );
     } else {
       ui.nextName.textContent = 'Terminus';

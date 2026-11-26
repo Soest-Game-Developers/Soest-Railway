@@ -1648,3 +1648,16 @@ html, body {
   color: #eaf6ff;
   font-variant-numeric: tabular-nums;
 }
+
+
+/* The goods workings, named on the next-stop card with where each one is. */
+.sr-next-freight {
+  display: none;
+  margin-top: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #cfe6ff;
+}
+
+.sr-next-freight.sr-shown { display: block; }

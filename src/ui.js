@@ -123,6 +123,8 @@ export function buildHUD(stations, lines) {
   const nextDue = make('div', 'sr-next-due', next, '');
   // The weather the run is given, so the driver knows what is coming.
   const nextWeather = make('div', 'sr-next-weather', next, '');
+  // The goods workings, and where each of them is.
+  const nextFreight = make('div', 'sr-next-freight', next, '');
 
   // Swapping the camera: from outside the cab its desk is out of reach, so the
   // way back has to be a control on screen.
@@ -435,6 +437,7 @@ export function buildHUD(stations, lines) {
     nextDisruption,
     nextDue,
     nextWeather,
+    nextFreight,
     viewButton,
     viewLabel,
     homeButton,

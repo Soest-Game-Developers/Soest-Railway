@@ -1664,6 +1664,30 @@ export class DriveScene extends Scene {
     });
   }
 
+  /// Where the goods workings are, for the next-stop card: the container
+  /// set ahead, passing or gone by on the far road, and the coal rake ahead,
+  /// at the loop or gone by on the driver's own road.
+  freightNote() {
+    const passing = this.freight.passing;
+    const loop = this.freight.loop;
+
+    const where = (entry, label) => {
+      const gap = entry.distance - this.distance;
+      if (Math.abs(gap) < 40) return `${label} alongside`;
+      if (gap > 0) return `${label} ${Math.round(gap / 0.9144)} yd ahead`;
+      return `${label} gone by`;
+    };
+
+    const rake =
+      loop.phase === 'loop'
+        ? this.distance < loop.distance - loop.set.length
+          ? 'rake at the loop'
+          : 'rake in the loop, gone by'
+        : where(loop, 'rake');
+
+    return `${where(passing, 'container set')} · ${rake}`;
+  }
+
   /// The board of best runs, a card of its own reached from the result.
   openBoard() {
     if (this.boardOpen) return;
@@ -2991,10 +3015,18 @@ export class DriveScene extends Scene {
     if (call) ui.radioCall.textContent = call.text;
 
     const station = STATIONS[this.stationIndex];
+    // The goods workings, named on the card: where the container set is and
+    // where the coal rake is, so the freight is read from the card as well as
+    // from the signals.
+    const freightNote =
+      this.state === 'running' && this.freight ? this.freightNote() : '';
     // The formation and the weather the run is given, so the driver knows what
     // is on the front and what it is being driven into. Working in multiple
     // names the count of units.
     const units = this.multiple ? `2 × ${this.unit.name}` : this.unit.name;
+    ui.nextFreight.textContent = freightNote;
+    ui.nextFreight.classList.toggle('sr-shown', freightNote !== '');
+
     ui.nextWeather.textContent =
       `${units} · ${this.weather.name} · ${this.timeOfDay.name}`;
     ui.nextWeather.className = `sr-next-weather sr-${this.weather.id}`;

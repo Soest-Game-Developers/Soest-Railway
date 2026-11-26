@@ -59,6 +59,8 @@ export function buildHUD(stations, lines) {
   const lampEmergency = lamp('EMERGENCY');
   // The aspect of the distant board in view, named while it is there.
   const lampDistant = lamp('DISTANT');
+  // The guard's whistle, which is only a whistle once it has been given.
+  const lampGuard = lamp('GUARD');
 
   // --- top centre: the line diagram ---------------------------------------
   const route = make('div', 'sr-route');
@@ -391,7 +393,8 @@ export function buildHUD(stations, lines) {
       lights: lampLights,
       wipers: lampWipers,
       emergency: lampEmergency,
-      distant: lampDistant
+      distant: lampDistant,
+      guard: lampGuard
     },
     routeStops,
     routeMarker,

@@ -671,6 +671,8 @@ export function buildCab(root, unit) {
       buttons.aws.capMaterial.emissiveIntensity = awsGlow;
 
       buttons.horn.capMaterial.emissiveIntensity = state.horn ? 1.3 : 0.12;
+      // The guard's whistle shows on its own button once it has been given.
+      buttons.guard.capMaterial.emissiveIntensity = state.whistle ? 1.3 : 0.12;
 
       cabLight.intensity = state.cabLight ? 9 : 0;
 

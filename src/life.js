@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { routePoint } from './route.js';
+import { guardWhistle as staffWhistle } from './audio.js';
 
 const PAINT = [0xb3402f, 0x2f5f8a, 0xdfe3e6, 0x3b3f44, 0x8a8f95, 0x6a7f4a];
 const COATS = [0x22304a, 0x3b4450, 0x4a4034, 0x53303a, 0x2c3a3a];
@@ -92,6 +93,21 @@ export function buildLife(stations, crossing) {
     }
   });
 
+  // --- the staff at every station, off the train and back on again --------
+  const crew = [];
+  stations.forEach((station, stationIndex) => {
+    const model = person(0xd9a521);
+    model.visible = false;
+    group.add(model);
+    crew.push({
+      model,
+      at: station.at,
+      phase: 'rest',
+      timer: 2 + stationIndex * 1.6,
+      lateral: -1.35
+    });
+  });
+
   // --- the queue at the level crossing -----------------------------------
   const queue = [];
   if (crossing) {
@@ -131,6 +147,50 @@ export function buildLife(stations, crossing) {
         const point = routePoint(walk.distance, walk.lateral);
         walk.model.position.set(point.x, 0, point.z);
         walk.model.rotation.y = -point.theta + (walk.speed < 0 ? Math.PI : 0);
+      }
+
+      // The staff: one steps off the train at every station, blows the
+      // whistle along the platform, and steps back aboard again.
+      for (let i = 0; i < crew.length; i++) {
+        const member = crew[i];
+        if (member.phase === 'rest') {
+          member.timer -= dt;
+          if (member.timer <= 0) {
+            member.phase = 'out';
+            member.timer = 0;
+            member.model.visible = true;
+          }
+          continue;
+        }
+
+        member.timer += dt;
+        if (member.phase === 'out') {
+          const step = Math.min(1, member.timer / 1.2);
+          member.lateral = -1.35 - step * 2.3;
+          if (step >= 1) {
+            member.phase = 'whistle';
+            member.timer = 0;
+            staffWhistle();
+          }
+        } else if (member.phase === 'whistle') {
+          if (member.timer > 1.5) {
+            member.phase = 'back';
+            member.timer = 0;
+          }
+        } else {
+          const step = Math.min(1, member.timer / 1.2);
+          member.lateral = -3.65 + step * 2.3;
+          if (step >= 1) {
+            member.phase = 'rest';
+            member.model.visible = false;
+            member.timer = 7 + Math.random() * 7;
+          }
+        }
+
+        const point = routePoint(member.at, member.lateral);
+        member.model.position.set(point.x, 0, point.z);
+        member.model.rotation.y =
+          -point.theta + (member.phase === 'whistle' ? Math.PI / 2 : 0);
       }
 
       // The barriers drop as the train comes up to the crossing and lift

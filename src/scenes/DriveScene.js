@@ -946,6 +946,16 @@ export class DriveScene extends Scene {
     unlockAudio();
     if (this.state !== 'running') return;
 
+    // A free drive has no platform, so the whistle goes whenever the driver
+    // wants it.
+    if (this.mode === 'drive') {
+      this.whistle = true;
+      guardWhistleSound();
+      haptic('doorChime');
+      this.flash('Guard’s whistle', 'info');
+      return;
+    }
+
     if (this.stopPhase !== 'stopped' && this.stopPhase !== 'dispatch') {
       click();
       this.flash('There is no platform to dispatch from', 'warn');
@@ -2738,6 +2748,7 @@ export class DriveScene extends Scene {
       limit: this.state === 'running' ? this.limit : 0,
       overLimit: this.state === 'running' && this.overLimit,
       emergency: this.emergency,
+      whistle: this.whistle,
       rain: this.weather.rain,
       time: this.time
     };
@@ -2825,6 +2836,7 @@ export class DriveScene extends Scene {
     chip(ui.lamps.lights, this.headlights, this.headlights ? 'ON' : 'OFF');
     chip(ui.lamps.wipers, this.wipers, this.wipers ? 'ON' : 'OFF');
     chip(ui.lamps.emergency, this.emergency, this.emergency ? 'ON' : 'OFF');
+    chip(ui.lamps.guard, this.whistle, this.whistle ? 'BLOWN' : '—');
 
     // The distant board in view, named with the aspect it is showing.
     let distantShown = false;

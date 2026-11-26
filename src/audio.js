@@ -360,3 +360,11 @@ export function freightHorn() {
   blip(196, 0.7, { type: 'sawtooth', gain: 0.17 });
   window.setTimeout(() => blip(247, 0.8, { type: 'sawtooth', gain: 0.15 }), 520);
 }
+
+
+/// The crackle of the pantograph at the wire: a short, sharp spit.
+export function sparkCrackle() {
+  if (!ctx) return;
+  blip(2400, 0.06, { type: 'square', gain: 0.05, sweep: -1600 });
+  window.setTimeout(() => blip(1800, 0.05, { type: 'square', gain: 0.04, sweep: -1100 }), 55);
+}

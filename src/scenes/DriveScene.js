@@ -34,6 +34,7 @@ import {
   radioCall,
   setFreightNoise,
   freightHorn,
+  sparkCrackle,
   guardWhistle as guardWhistleSound,
   successTone,
   failTone,
@@ -213,6 +214,12 @@ export class DriveScene extends Scene {
     this.amps = 0;
     this.overload = 0;
     this.powerCut = false;
+    // The spark at the pantograph, and the neutral sections it comes up to.
+    this.sparkLevel = 0;
+    this.sparkClock = 0;
+    this.neutralFlash = 0;
+    this.sparkCrackleTimer = 0;
+    this.neutralSections = [1120, 1820, 2460].map((at) => ({ at, done: false }));
 
     // The walk-round, which happens before the service is taken: the unit is
     // checked over from the outside, and the card is dark until it has been.
@@ -1705,6 +1712,7 @@ export class DriveScene extends Scene {
       this.clock += dt;
       this.readHeldKeys(dt);
       this.stepTrain(dt);
+      this.updateSparks(dt);
       if (this.traffic) this.updateTraffic(dt);
       if (this.freight) this.updateFreight(dt);
       this.updateRoute(dt);
@@ -2177,6 +2185,46 @@ export class DriveScene extends Scene {
     }
   }
 
+  /// The spark at the pantograph: it shows when the power is opened hard,
+  /// brighter under rain, snow and leaf fall, flickers rather than burning
+  /// steadily, and flashes at each neutral section where the wire meets the
+  /// pantograph again. It is only in the picture in the outside view.
+  updateSparks(dt) {
+    const wet =
+      this.weather.id === 'rain' ||
+      this.weather.id === 'snow' ||
+      this.weather.id === 'leaf';
+    const hard =
+      this.controller > 0.55 && !this.powerCut && Math.abs(this.speed) > 1;
+
+    this.sparkClock += dt;
+    let spark = hard ? (wet ? 1 : 0.6) : 0;
+    if (spark > 0) {
+      spark *= 0.55 + 0.45 * Math.abs(Math.sin(this.sparkClock * 17));
+    }
+
+    // A neutral section: the wire meets the pantograph again in a flash.
+    for (const section of this.neutralSections) {
+      if (section.done || this.distance < section.at - 3) continue;
+      section.done = true;
+      this.neutralFlash = 0.9;
+      sparkCrackle();
+    }
+    if (this.neutralFlash > 0) {
+      this.neutralFlash = Math.max(0, this.neutralFlash - dt * 2.2);
+      spark = Math.max(spark, this.neutralFlash);
+    }
+
+    // The crackle, now and then, while the unit is drawing hard.
+    if (this.sparkCrackleTimer > 0) this.sparkCrackleTimer -= dt;
+    if (hard && this.sparkCrackleTimer <= 0) {
+      sparkCrackle();
+      this.sparkCrackleTimer = 0.9 + Math.random() * 1.6;
+    }
+
+    this.sparkLevel = spark;
+  }
+
   updateRoute(dt) {
     for (const signal of this.signals) {
       const remaining = signal.at - this.distance;
@@ -2427,7 +2475,8 @@ export class DriveScene extends Scene {
       speed: this.speed,
       headlights: this.headlights,
       glow: this.timeOfDay.headlightGlow,
-      doorsOpen: this.doorsOpen
+      doorsOpen: this.doorsOpen,
+      spark: this.view === 'outside' ? this.sparkLevel : 0
     });
 
     // The second unit coupled behind the leading one, which is the formation
@@ -2450,7 +2499,8 @@ export class DriveScene extends Scene {
           speed: this.speed,
           headlights: this.headlights,
           glow: this.timeOfDay.headlightGlow,
-          doorsOpen: this.doorsOpen
+          doorsOpen: this.doorsOpen,
+          spark: this.view === 'outside' ? this.sparkLevel : 0
         });
         trailer.group.visible = this.view === 'outside';
       }

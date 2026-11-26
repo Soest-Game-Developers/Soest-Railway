@@ -224,6 +224,26 @@ export function buildTrain(unit) {
     group.add(horn);
   }
 
+  // The sparks at the collector head: a glow over the wire that only shows
+  // while the unit is drawing hard, and a flash when the wire meets it again.
+  const sparkMaterial = new THREE.MeshBasicMaterial({
+    color: 0xfff0b8,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide
+  });
+  const sparks = [];
+  for (const turn of [0, Math.PI / 2]) {
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.55), sparkMaterial);
+    glow.position.set(0, wireY + 0.12, panZ);
+    glow.rotation.y = turn;
+    glow.visible = false;
+    group.add(glow);
+    sparks.push(glow);
+  }
+
   // Underframe.
   group.add(
     meshFrom(new THREE.BoxGeometry(2.6, 0.34, length - 1.4), underMaterial, 0, 1.14, midZ)
@@ -373,6 +393,16 @@ export function buildTrain(unit) {
 
       const glow = state.glow || 1.8;
       headlightMaterial.emissiveIntensity = state.headlights ? glow : 0.12;
+
+      // The spark at the wire, which flickers rather than burning steadily.
+      const spark = state.spark || 0;
+      if (spark > 0.02) {
+        sparkMaterial.opacity = spark * (0.55 + Math.random() * 0.45);
+        for (const flare of sparks) flare.visible = true;
+      } else {
+        sparkMaterial.opacity = 0;
+        for (const flare of sparks) flare.visible = false;
+      }
 
       // The doors work: the leaves slide apart while they are released and
       // come back together on the chime.

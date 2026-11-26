@@ -780,24 +780,24 @@ html, body {
 }
 
 .sr-trains {
+  /* Every unit is listed at once and the card itself scrolls: a nested
+     scroller two rows deep is a list the driver cannot find, and on a touch
+     screen a list inside a card is one they cannot reach. */
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   width: min(430px, 92%);
-  /* The historical pack makes the list long: it wraps, and it scrolls rather
-     than running off the bottom of the card. */
-  max-height: 150px;
-  overflow-y: auto;
   margin: 4px 0 6px;
 }
 
 .sr-train {
-  flex: 1 1 118px;
-  min-width: 118px;
+  flex: 1 1 96px;
+  min-width: 96px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 8px;
+  gap: 1px;
+  padding: 6px 5px;
   border: 1px solid rgba(120, 172, 226, 0.25);
   border-radius: 10px;
   background: rgba(12, 22, 36, 0.7);
@@ -810,7 +810,7 @@ html, body {
 .sr-train:active { transform: scale(0.98); }
 
 .sr-train-name {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 800;
   color: #eaf6ff;
 }
@@ -1758,3 +1758,27 @@ html, body {
 }
 
 .sr-line:disabled { opacity: 0.62; cursor: default; }
+
+
+/* --- the opening cards: nothing in them is squeezed ----------------------- */
+
+/* The picker is taller than the window on a laptop, and a column of flex items
+   that overflows shrinks its own children — which is what took the list of
+   units away. Every row keeps its height and the card scrolls instead. */
+.sr-card-title > *,
+.sr-card-line > * {
+  flex-shrink: 0;
+}
+
+/* --- the opening cards: a finger drag scrolls them ----------------------- */
+
+.sr-card {
+  touch-action: pan-y;
+}
+
+/* While the line or the picker is up, the driving layer is out of the way:
+   read through the card it looked like part of it, and it covered the list. */
+.sr-hud.sr-picker-mode > *:not(.sr-card) {
+  opacity: 0;
+  pointer-events: none;
+}

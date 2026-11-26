@@ -1540,6 +1540,7 @@ export class DriveScene extends Scene {
     this.state = 'running';
     this.keys.clear();
     this.toCab();
+    this.ui.root.classList.remove('sr-picker-mode');
     this.ui.titleCard.style.display = 'none';
     this.ui.pauseCard.style.display = 'none';
     this.ui.resultCard.style.display = 'none';
@@ -1555,6 +1556,9 @@ export class DriveScene extends Scene {
     if (!ui) return;
     ui.lineCard.style.display = name === 'line' ? 'flex' : 'none';
     ui.titleCard.style.display = name === 'picker' ? 'flex' : 'none';
+    // The driving layer is put away while either card is up, so the cards are
+    // read on their own rather than over a half-drawn cab.
+    ui.root.classList.toggle('sr-picker-mode', name === 'line' || name === 'picker');
   }
 
   /// Picks what the picker offers: the passenger services, the goods
@@ -2522,7 +2526,10 @@ export class DriveScene extends Scene {
 
     for (const car of [ahead, traffic.branch, ...traffic.passers]) {
       const gap = Math.abs(car.distance - this.distance);
-      car.model.group.visible = gap < 720;
+      // Nothing is drawn right on top of the driver's own train: a unit that
+      // is standing in the same place is a train glitched into it, so it is
+      // kept out of the picture until there is a gap between them.
+      car.model.group.visible = gap < 720 && gap > 48;
 
       const point = routePoint(car.distance, car.lateral);
       car.model.group.position.set(point.x, point.y, point.z);

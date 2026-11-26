@@ -1377,8 +1377,11 @@ function buildLineside(parent) {
   const hedgeColour = new THREE.Color();
   for (let i = 0; i < hedgeCount; i++) {
     const side = i % 2 === 0 ? -1 : 1;
+    // The hedgerows stand clear of the bus road, which runs twenty metres
+    // out on the station side: a hedge in the carriageway is a hedge the bus
+    // cannot get past.
     const lateral = side < 0
-      ? -(16 + Math.random() * 3)
+      ? -(24 + Math.random() * 3)
       : 21 + Math.random() * 3;
     const point = routePoint(Math.random() * ROUTE_LENGTH, lateral);
     dummy.position.set(point.x, 1.0, point.z);

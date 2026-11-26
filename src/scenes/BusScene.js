@@ -91,6 +91,7 @@ export class BusScene extends Scene {
     this.lateral = LANE;
     this.speed = 0;
     this.steer = 0;
+    this.heading = 0;
     this.doors = 0;
     this.doorsTarget = 0;
     this.aboard = 6;
@@ -145,6 +146,24 @@ export class BusScene extends Scene {
     this.root.add(buildBusRoad());
     this.street = buildBusStops(this.stops, this.startClock);
     this.root.add(this.street.group);
+
+    // The next stop is marked over the road: a ring and an arrow, seen from a
+    // long way off, so it is clear where the bus has to go.
+    this.marker = new THREE.Group();
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(1.6, 0.18, 8, 24),
+      new THREE.MeshBasicMaterial({ color: 0xffd45c })
+    );
+    ring.rotation.x = Math.PI / 2;
+    this.marker.add(ring);
+    const arrow = new THREE.Mesh(
+      new THREE.ConeGeometry(0.62, 1.3, 12),
+      new THREE.MeshBasicMaterial({ color: 0xffd45c })
+    );
+    arrow.rotation.x = Math.PI;
+    arrow.position.y = -1.5;
+    this.marker.add(arrow);
+    this.root.add(this.marker);
     this.crowd = buildBusCrowd(this.stops);
     this.root.add(this.crowd.group);
 
@@ -406,6 +425,7 @@ export class BusScene extends Scene {
     this.moveOthers(dt);
     this.crowd.update(dt);
     this.placeBus();
+    this.markStop();
     this.positionCamera(dt);
     this.render();
   }
@@ -418,7 +438,7 @@ export class BusScene extends Scene {
     const right = this.hold.right || keys.has('KeyD') || keys.has('ArrowRight');
 
     this.steer +=
-      ((right ? 1 : 0) - (left ? 1 : 0) - this.steer) * Math.min(1, dt * 6);
+      ((right ? 1 : 0) - (left ? 1 : 0) - this.steer) * Math.min(1, dt * 5);
 
     // The book's speed is the top of it: nothing is gained by running past.
     const top = ROUTE.limit / 3.6;
@@ -435,11 +455,15 @@ export class BusScene extends Scene {
 
     this.speed = clamp(this.speed + accel * dt, 0, top + 0.6);
 
-    // The bus steers across the carriageway: the kerb holds it short of the
-    // footway, and a wheel put on the kerb costs the service.
+    // The bus steers like a road vehicle rather than sliding sideways: the
+    // front wheels turn with the wheel, the body follows them once it is
+    // rolling, and the weight comes back to the middle when the wheel does.
     if (this.speed > 0.3) {
-      this.lateral += this.steer * this.speed * 0.14 * dt;
+      this.heading += this.steer * 1.4 * Math.min(1, this.speed / 3) * dt;
+      this.heading = Math.max(-0.32, Math.min(0.32, this.heading));
+      this.lateral += Math.sin(this.heading) * this.speed * dt;
     }
+    this.heading *= 1 - Math.min(0.9, dt * (this.steer ? 0.15 : 1.6));
     const edge = KERB - 0.05;
     if (Math.abs(this.lateral) > edge) {
       this.lateral = clamp(this.lateral, -edge, edge);
@@ -613,8 +637,21 @@ export class BusScene extends Scene {
   placeBus() {
     const point = busPoint(this.distance, this.lateral);
     this.bus.group.position.set(point.x, point.y, point.z);
-    this.bus.group.rotation.y = -point.theta + this.steer * 0.1;
+    this.bus.group.rotation.y = -point.theta + this.heading;
     this.bus.setOpen(this.doors);
+  }
+
+  /// The mark over the next stop, which is where the bus has to be put.
+  markStop() {
+    const stop = this.stops[this.stopIndex];
+    if (!stop) {
+      this.marker.visible = false;
+      return;
+    }
+    const spot = busPoint(stop.at, 0, 9);
+    this.marker.position.set(spot.x, spot.y, spot.z);
+    this.marker.rotation.y = this.time * 0.6;
+    this.marker.visible = true;
   }
 
   /// The bus is seen from behind and above, so the road ahead of it reads as

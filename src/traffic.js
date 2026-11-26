@@ -33,5 +33,13 @@ export function buildTraffic() {
   passers[0].distance = ROUTE_LENGTH * 0.45;
   passers[1].distance = ROUTE_LENGTH * 0.9;
 
-  return { group, passers, ahead: car(0, 0, false), branch: car(2, 0, false) };
+  // The units on the driver's own road stand well down the line rather than
+  // on the platform the run starts from, so nothing is ever standing in the
+  // train at the start of the run.
+  const ahead = car(0, 0, false);
+  ahead.distance = 1450;
+  const branch = car(2, 0, false);
+  branch.distance = 1880;
+
+  return { group, passers, ahead, branch };
 }

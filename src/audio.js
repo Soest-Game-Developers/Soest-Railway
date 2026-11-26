@@ -236,7 +236,7 @@ export function setRailNoise(level) {
 }
 
 export function click() {
-  blip(1500, 0.05, { type: 'square', gain: 0.1, sweep: -700 });
+  // Quiet: the game is played to the music and the warnings alone.
 }
 
 export function awsAlert() {
@@ -247,37 +247,24 @@ export function awsAlert() {
 }
 
 export function chime() {
-  if (!ctx) return;
-  blip(1046, 0.3, { type: 'sine', gain: 0.16 });
-  window.setTimeout(() => blip(784, 0.42, { type: 'sine', gain: 0.16 }), 240);
+  // Quiet: the door chime is not sounded.
 }
 
 /// The signaller's radio: the squelch of the set opening, then a call tone.
 export function radioCall() {
-  if (!ctx) return;
-  blip(1400, 0.05, { type: 'square', gain: 0.09, sweep: -900 });
-  window.setTimeout(() => blip(1180, 0.09, { type: 'sine', gain: 0.17 }), 90);
-  window.setTimeout(() => blip(880, 0.12, { type: 'sine', gain: 0.17 }), 220);
+  // Quiet: the signaller's call is read on the screen, not heard.
 }
 
-/// The guard's whistle: two short, bright notes that carry down a platform.
 export function guardWhistle() {
-  if (!ctx) return;
-  blip(1760, 0.16, { type: 'square', gain: 0.17 });
-  window.setTimeout(() => blip(1760, 0.24, { type: 'square', gain: 0.17 }), 230);
+  // Quiet: the guard's whistle is seen on the desk, not heard.
 }
 
 export function successTone() {
-  if (!ctx) return;
-  [523, 659, 784, 1046].forEach((f, i) => {
-    window.setTimeout(() => blip(f, 0.26, { type: 'triangle', gain: 0.16 }), i * 105);
-  });
+  // Quiet: the score is read on the screen, not heard.
 }
 
 export function failTone() {
-  if (!ctx) return;
-  blip(320, 0.5, { type: 'sawtooth', gain: 0.14, sweep: -180 });
-  window.setTimeout(() => blip(200, 0.6, { type: 'sawtooth', gain: 0.14, sweep: -120 }), 180);
+  // Quiet: the score is read on the screen, not heard.
 }
 
 export function hornStart() {
@@ -364,15 +351,20 @@ export function freightHorn() {
 
 /// The crackle of the pantograph at the wire: a short, sharp spit.
 export function sparkCrackle() {
-  if (!ctx) return;
-  blip(2400, 0.06, { type: 'square', gain: 0.05, sweep: -1600 });
-  window.setTimeout(() => blip(1800, 0.05, { type: 'square', gain: 0.04, sweep: -1100 }), 55);
+  // Quiet: the spark at the pantograph is seen, not heard.
 }
 
 
 /// The bell at the level crossing: a bright, quick double ding.
 export function crossingDing() {
+  // Quiet: the crossing warns with its lamps alone.
+}
+
+
+/// The one warning the cab sounds: a clear beep when the train is running
+/// more than five kilometres an hour over the limit in force.
+export function speedWarning() {
   if (!ctx) return;
-  blip(1320, 0.16, { type: 'triangle', gain: 0.11 });
-  window.setTimeout(() => blip(990, 0.2, { type: 'triangle', gain: 0.09 }), 150);
+  blip(880, 0.12, { type: 'square', gain: 0.13 });
+  window.setTimeout(() => blip(880, 0.16, { type: 'square', gain: 0.13 }), 180);
 }

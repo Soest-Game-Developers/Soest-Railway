@@ -38,6 +38,7 @@ import {
   freightHorn,
   sparkCrackle,
   crossingDing,
+  speedWarning,
   guardWhistle as guardWhistleSound,
   successTone,
   failTone,
@@ -226,6 +227,7 @@ export class DriveScene extends Scene {
     // The bell at the level crossing, which only rings as the train comes up
     // to it with the barriers down.
     this.bellTimer = 0;
+    this.speedWarnTimer = 0;
 
     // The walk-round, which happens before the service is taken: the unit is
     // checked over from the outside, and the card is dark until it has been.
@@ -2450,6 +2452,21 @@ export class DriveScene extends Scene {
     const restriction = this.currentRestriction();
     this.limit = restriction ? restriction.limit : 0;
     this.overLimit = restriction ? mph > restriction.limit + SPEED_LIMIT_GRACE : false;
+
+    // The one beep the cab sounds while driving: it goes when the train is
+    // more than five kilometres an hour over the limit in force.
+    const overKmh = restriction
+      ? (mph - restriction.limit) * 1.60934
+      : 0;
+    if (restriction && overKmh > 5) {
+      this.speedWarnTimer -= dt;
+      if (this.speedWarnTimer <= 0) {
+        speedWarning();
+        this.speedWarnTimer = 2.2;
+      }
+    } else {
+      this.speedWarnTimer = 0;
+    }
 
     for (const entry of this.restrictions) {
       if (!entry.entered && this.distance >= entry.from) {

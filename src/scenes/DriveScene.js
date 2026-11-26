@@ -31,6 +31,7 @@ import { buildTraffic } from '../traffic.js';
 import { buildFreight } from '../freight.js';
 import { buildLife } from '../life.js';
 import { buildHUD } from '../ui.js';
+import { BusScene } from './BusScene.js';
 import {
   unlockAudio,
   click,
@@ -499,6 +500,7 @@ export class DriveScene extends Scene {
     this.screen = this.line ? 'picker' : 'line';
     this.ui.lineCard.style.display = this.line ? 'none' : 'flex';
     this.ui.lineButton.addEventListener('click', () => this.takeLine('soest'));
+    this.ui.lineBusButton.addEventListener('click', () => this.takeBus());
     this.ui.lineRows.forEach((entry, index) => {
       if (!entry.open) return;
       const id = index === 1 ? 'veluwe' : 'soest';
@@ -1528,6 +1530,14 @@ export class DriveScene extends Scene {
     }
 
     this.game.start(DriveScene, 0, null, false, this.mode, false, id);
+  }
+
+  /// Takes the bus out on the road beside the line picked, instead of a train:
+  /// the railway is built as it is and the bus works the stops along it.
+  takeBus() {
+    unlockAudio();
+    click();
+    this.game.start(BusScene, this.line || 'soest');
   }
 
   /// Chooses one of the day's departures on the opening screen.

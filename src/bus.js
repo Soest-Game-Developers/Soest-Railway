@@ -1,0 +1,617 @@
+// The bus, the road it works and the stops along it.
+//
+// The buses are the Dutch city buses of the photographs: a low floor, a
+// double-leaf middle door, and the number and destination lit in the display
+// above the windscreen. The stops are the ones beside the road — a pole with
+// its sign, a shelter on the busy ones, the timetable board, the bench and the
+// bin, with the people waiting under them.
+//
+// Every figure in the crowd is drawn through one InstancedMesh per part, as the
+// platform crowd is, so a stop full of people costs a handful of draw calls.
+
+import * as THREE from 'three';
+import { ROUTE_LENGTH } from './route.js';
+import { busPoint, ROAD_HALF, GROUND, LANE } from './busroute.js';
+import { blockSpecs, faceSpec, faceTexture } from './person.js';
+
+const COATS = [0x22304a, 0x3b4450, 0x4a4034, 0x53303a, 0x2c3a3a, 0x1d2230];
+const TROUSERS = [0x1e242e, 0x33383f, 0x2b3340, 0x1a1d24];
+const SKIN = [0xe8c3a0, 0xc99b74, 0x8d5f42, 0xf0d3b6];
+const HAIR = [0x2a1d16, 0x5b3a22, 0xa8792f, 0x6b6b6b];
+const BAGS = [0x8a5a2c, 0x33404d, 0x6b3f4a, 0x2f5f6a];
+
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+/// The two liveries of the photographs: the blue city bus and the teal
+/// regional one, both with the white panels and the lit display.
+export const BUS_LIVERIES = [
+  {
+    id: 'gvb',
+    name: 'GVB city bus',
+    body: 0xf2f4f5,
+    band: 0x1d3f8c,
+    trim: 0x2a2f36
+  },
+  {
+    id: 'arriva',
+    name: 'Arriva regional bus',
+    body: 0xf2f4f5,
+    band: 0x2fa5a0,
+    trim: 0x2a2f36
+  }
+];
+
+/// A canvas drawn as a texture: the stop's sign, its timetable and the
+/// destination display over the windscreen are all painted into one.
+function canvasTexture(width, height, paint) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  paint(context, width, height);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+/// The lines a piece of writing is broken into, so it fits the board.
+function wrapText(context, text, maxWidth) {
+  const words = String(text).split(' ');
+  const lines = [];
+  let line = '';
+  for (const word of words) {
+    const next = line ? `${line} ${word}` : word;
+    if (context.measureText(next).width > maxWidth && line) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = next;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/// The bus: its body, its saloon, its working doors and its display.
+export function buildBus(livery) {
+  const group = new THREE.Group();
+
+  const body = new THREE.MeshStandardMaterial({
+    color: livery.body,
+    roughness: 0.4,
+    metalness: 0.12
+  });
+  const band = new THREE.MeshStandardMaterial({ color: livery.band, roughness: 0.45 });
+  const trim = new THREE.MeshStandardMaterial({ color: livery.trim, roughness: 0.6 });
+  const glass = new THREE.MeshStandardMaterial({
+    color: 0x2a3742,
+    roughness: 0.12,
+    metalness: 0.55,
+    transparent: true,
+    opacity: 0.86
+  });
+  const lit = new THREE.MeshStandardMaterial({
+    color: 0xfff3d6,
+    emissive: 0xffe3ab,
+    emissiveIntensity: 0.9,
+    roughness: 0.5
+  });
+  const tyre = new THREE.MeshStandardMaterial({ color: 0x1c1f22, roughness: 0.95 });
+  const hub = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.4, metalness: 0.6 });
+
+  const box = (width, height, depth, x, y, z, material) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
+
+  // The saloon: the low floor, the white panels over it and the operator's
+  // band along the waist.
+  box(2.5, 2.2, 11.6, 0, 1.75, 0, body);
+  box(2.52, 0.8, 11.6, 0, 1.05, 0, band);
+  box(2.34, 0.18, 11.2, 0, 2.93, 0, body);
+  box(2.3, 0.42, 11.2, 0, 0.44, 0, trim);
+
+  // The glass: the windscreen, the saloon windows down both sides, and the
+  // interior lights that make the inside read once it is dark.
+  box(2.22, 1.12, 0.08, 0, 2.12, -5.79, glass);
+  box(0.08, 0.92, 9.4, -1.23, 2.16, -0.2, glass);
+  box(0.08, 0.92, 9.4, 1.23, 2.16, -0.2, glass);
+  box(1.7, 0.06, 8.6, 0, 2.82, -0.2, lit);
+
+  // The doors: two leaves on the middle door, on the kerb side, which slide
+  // apart when they are released.
+  const leaves = [
+    box(0.07, 1.9, 0.62, 1.27, 1.5, 0.35, glass),
+    box(0.07, 1.9, 0.62, 1.27, 1.5, 1.05, glass)
+  ];
+
+  // The wheels, and the hubs that read them from outside.
+  const wheelGeometry = new THREE.CylinderGeometry(0.5, 0.5, 0.32, 16);
+  const hubGeometry = new THREE.CylinderGeometry(0.2, 0.2, 0.34, 12);
+  for (const z of [-3.7, 3.7]) {
+    for (const x of [-1.14, 1.14]) {
+      const wheel = new THREE.Mesh(wheelGeometry, tyre);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(x, 0.5, z);
+      group.add(wheel);
+      const disc = new THREE.Mesh(hubGeometry, hub);
+      disc.rotation.z = Math.PI / 2;
+      disc.position.set(x, 0.5, z);
+      group.add(disc);
+    }
+  }
+
+  // The lamps, and the mirrors on their arms.
+  box(0.34, 0.22, 0.06, -0.88, 0.98, -5.82, lit);
+  box(0.34, 0.22, 0.06, 0.88, 0.98, -5.82, lit);
+  box(0.06, 0.06, 0.42, -1.32, 2.62, -5.5, trim);
+  box(0.06, 0.06, 0.42, 1.32, 2.62, -5.5, trim);
+  box(0.1, 0.34, 0.16, -1.36, 2.55, -5.72, glass);
+  box(0.1, 0.34, 0.16, 1.36, 2.55, -5.72, glass);
+
+  // The destination display, which is painted with the working.
+  const displayCanvas = document.createElement('canvas');
+  displayCanvas.width = 512;
+  displayCanvas.height = 96;
+  const displayTexture = new THREE.CanvasTexture(displayCanvas);
+  displayTexture.colorSpace = THREE.SRGBColorSpace;
+  const display = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.0, 0.38),
+    new THREE.MeshBasicMaterial({ map: displayTexture })
+  );
+  display.position.set(0, 2.62, -5.86);
+  display.rotation.y = Math.PI;
+  group.add(display);
+
+  return {
+    group,
+    /// The doors are worked by one figure: nothing, shut, or fully open.
+    setOpen(value) {
+      const open = Math.max(0, Math.min(1, value));
+      leaves[0].position.z = 0.35 - open * 0.62;
+      leaves[1].position.z = 1.05 + open * 0.62;
+    },
+    displayCanvas,
+    displayTexture
+  };
+}
+
+/// Paints the working on the display over the windscreen.
+export function setDestination(bus, text) {
+  const canvas = bus.displayCanvas;
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#0b0f14';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = '#ffd45c';
+  context.font = 'bold 50px system-ui, -apple-system, sans-serif';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillText(text, canvas.width / 2, canvas.height / 2);
+  bus.displayTexture.needsUpdate = true;
+}
+
+/// The road the bus runs on: the carriageway, the dashed line down it, the
+/// edge lines and the kerb the stop is on.
+export function buildBusRoad() {
+  const group = new THREE.Group();
+  const dummy = new THREE.Object3D();
+
+  const asphalt = new THREE.MeshStandardMaterial({ color: 0x3b3f45, roughness: 0.95 });
+  const paint = new THREE.MeshStandardMaterial({ color: 0xe6e3d8, roughness: 0.9 });
+  const kerb = new THREE.MeshStandardMaterial({ color: 0xa9a59a, roughness: 0.95 });
+
+  const step = 6;
+  const count = Math.ceil(ROUTE_LENGTH / step) + 1;
+  const surface = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(ROAD_HALF * 2, 0.12, step + 0.3),
+    asphalt,
+    count
+  );
+  const centre = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.14, 0.02, 2.6),
+    paint,
+    count
+  );
+  const edges = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.12, 0.02, step + 0.3),
+    paint,
+    count * 2
+  );
+  const kerbs = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.36, 0.24, step + 0.3),
+    kerb,
+    count * 2
+  );
+
+  let centreIndex = 0;
+  let edgeIndex = 0;
+  let kerbIndex = 0;
+
+  for (let i = 0; i < count; i++) {
+    const distance = i * step + step / 2;
+    const point = busPoint(distance);
+
+    dummy.position.set(point.x, GROUND - 0.04, point.z);
+    dummy.rotation.set(0, -point.theta, 0);
+    dummy.updateMatrix();
+    surface.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(point.x, GROUND + 0.025, point.z);
+    dummy.rotation.set(0, -point.theta, 0);
+    dummy.updateMatrix();
+    centre.setMatrixAt(centreIndex++, dummy.matrix);
+
+    for (const side of [-1, 1]) {
+      const edge = busPoint(distance, side * (ROAD_HALF - 0.4));
+      dummy.position.set(edge.x, GROUND + 0.025, edge.z);
+      dummy.rotation.set(0, -edge.theta, 0);
+      dummy.updateMatrix();
+      edges.setMatrixAt(edgeIndex++, dummy.matrix);
+
+      const stone = busPoint(distance, side * (ROAD_HALF + 0.12));
+      dummy.position.set(stone.x, GROUND + 0.09, stone.z);
+      dummy.rotation.set(0, -stone.theta, 0);
+      dummy.updateMatrix();
+      kerbs.setMatrixAt(kerbIndex++, dummy.matrix);
+    }
+  }
+
+  for (const mesh of [surface, centre, edges, kerbs]) {
+    mesh.instanceMatrix.needsUpdate = true;
+    group.add(mesh);
+  }
+
+  return group;
+}
+
+/// A stop's sign: the operator's blue, the route number and the stop's name.
+function signTexture(stop) {
+  return canvasTexture(128, 168, (context, width, height) => {
+    context.fillStyle = '#f4f6f7';
+    context.fillRect(0, 0, width, height);
+    context.fillStyle = '#1d3f8c';
+    context.fillRect(0, 0, width, 54);
+    context.fillStyle = '#ffd45c';
+    context.font = 'bold 26px system-ui, sans-serif';
+    context.textAlign = 'center';
+    context.fillText('BUS', width / 2, 37);
+    context.fillStyle = '#1d3f8c';
+    context.font = 'bold 22px system-ui, sans-serif';
+    context.fillText('5', width / 2, 78);
+    context.fillStyle = '#2a3340';
+    context.font = '600 15px system-ui, sans-serif';
+    const lines = wrapText(context, stop.name, width - 16);
+    lines.forEach((line, index) => {
+      context.fillText(line, width / 2, 108 + index * 18);
+    });
+    context.fillStyle = '#1d3f8c';
+    context.fillRect(8, height - 16, width - 16, 6);
+  });
+}
+
+/// A stop's timetable: the next few workings off it, and the hour they run.
+function timetableTexture(stop, serviceStart) {
+  return canvasTexture(256, 344, (context, width, height) => {
+    context.fillStyle = '#f7f8f9';
+    context.fillRect(0, 0, width, height);
+    context.fillStyle = '#1d3f8c';
+    context.fillRect(0, 0, width, 56);
+    context.fillStyle = '#ffd45c';
+    context.font = 'bold 22px system-ui, sans-serif';
+    context.textAlign = 'left';
+    context.fillText('Lijn 5 · Baarn', 14, 26);
+    context.font = '600 15px system-ui, sans-serif';
+    context.fillText('Vertrek', 14, 46);
+
+    context.fillStyle = '#2a3340';
+    for (let i = 0; i < 4; i++) {
+      const at = Math.round(serviceStart + stop.due + i * 450);
+      const hours = Math.floor(((at % 86400) + 86400) % 86400 / 3600);
+      const minutes = Math.floor((at % 3600) / 60);
+      const face = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+      context.font = 'bold 24px system-ui, sans-serif';
+      context.fillText(face, 14, 96 + i * 34);
+      context.font = '600 14px system-ui, sans-serif';
+      context.fillStyle = '#5a6b7c';
+      context.fillText('Baarn', 96, 94 + i * 34);
+      context.fillStyle = '#2a3340';
+    }
+
+    context.fillStyle = '#1d3f8c';
+    context.fillRect(12, height - 40, width - 24, 4);
+    context.fillStyle = '#5a6b7c';
+    context.font = '600 13px system-ui, sans-serif';
+    context.fillText('OV · Soest Openbaar Vervoer', 12, height - 20);
+  });
+}
+
+/// The stops along the road: the pole and its sign, the shelter on the busy
+/// ones, the bench, the bin and the timetable.
+export function buildBusStops(stops, serviceStart = 9 * 3600 + 5 * 60) {
+  const group = new THREE.Group();
+
+  const steel = new THREE.MeshStandardMaterial({
+    color: 0x8b9299,
+    roughness: 0.5,
+    metalness: 0.4
+  });
+  const post = new THREE.MeshStandardMaterial({ color: 0x2f3a44, roughness: 0.7 });
+  const glass = new THREE.MeshStandardMaterial({
+    color: 0xa9c6cc,
+    roughness: 0.1,
+    metalness: 0.2,
+    transparent: true,
+    opacity: 0.32
+  });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x9a7a4c, roughness: 0.9 });
+  const binMaterial = new THREE.MeshStandardMaterial({ color: 0x3b4a3f, roughness: 0.8 });
+
+  const place = (parent, width, height, depth, x, y, z, material) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+    mesh.position.set(x, y, z);
+    parent.add(mesh);
+    return mesh;
+  };
+
+  stops.forEach((stop) => {
+    const point = busPoint(stop.at);
+    const node = new THREE.Group();
+    node.position.set(point.x, GROUND, point.z);
+    node.rotation.y = -point.theta;
+    group.add(node);
+
+    // The pole with the sign on it, which the bus is stopped beside.
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 2.9, 10), post);
+    pole.position.set(ROAD_HALF + 0.85, 1.45, 0);
+    node.add(pole);
+
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.5, 0.66),
+      new THREE.MeshBasicMaterial({ map: signTexture(stop) })
+    );
+    sign.position.set(ROAD_HALF + 0.86, 2.6, -0.02);
+    sign.rotation.y = -Math.PI / 2;
+    node.add(sign);
+
+    // The timetable, on the pole under the sign, read from the road.
+    const board = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.92, 1.24),
+      new THREE.MeshBasicMaterial({ map: timetableTexture(stop, serviceStart) })
+    );
+    board.position.set(ROAD_HALF + 0.88, 1.55, -0.03);
+    board.rotation.y = -Math.PI / 2;
+    node.add(board);
+
+    // The shelter on the busy stops: the roof, the glass back and sides, and
+    // the bench along it.
+    if (stop.shelter) {
+      place(node, 2.8, 0.14, 4.4, ROAD_HALF + 2.8, 2.62, 0, steel);
+      for (const z of [-2.0, 2.0]) {
+        place(node, 0.12, 2.6, 0.12, ROAD_HALF + 1.5, 1.3, z, steel);
+        place(node, 0.12, 2.6, 0.12, ROAD_HALF + 4.1, 1.3, z, steel);
+      }
+      place(node, 0.08, 2.2, 4.1, ROAD_HALF + 4.15, 1.4, 0, glass);
+      place(node, 2.4, 0.1, 3.4, ROAD_HALF + 3.4, 0.55, 0, wood);
+      for (const z of [-1.4, 1.4]) {
+        place(node, 0.1, 0.5, 0.1, ROAD_HALF + 3.4, 0.25, z, steel);
+      }
+    }
+
+    // The bin at the head of the stop, on every one.
+    const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.8, 12), binMaterial);
+    bin.position.set(ROAD_HALF + 1.4, 0.4, 2.4);
+    node.add(bin);
+
+    // The bicycle rack beside the shelter, where the metro of the town parks.
+    if (stop.station >= 0) {
+      for (let i = 0; i < 4; i++) {
+        place(node, 0.06, 0.62, 0.5, ROAD_HALF + 5.6, 0.31, -2.6 + i * 0.8, steel);
+      }
+    }
+  });
+
+  return { group };
+}
+
+/// The crowd waiting at the stops: each figure is the same handful of blocks
+/// as the platform crowd, drawn through one InstancedMesh per part.
+export function buildBusCrowd(stops) {
+  const group = new THREE.Group();
+  const people = [];
+
+  stops.forEach((stop) => {
+    const count = Math.min(stop.waiting || 0, 8);
+    for (let i = 0; i < count; i++) {
+      const spread = count > 1 ? i / (count - 1) : 0.5;
+      const along = -3.6 + spread * 7.2 + (Math.random() - 0.5) * 1.4;
+      const across = 3.3 + Math.random() * 0.9;
+      const point = busPoint(stop.at + along, across);
+
+      people.push({
+        stop: stop.index,
+        at: stop.at,
+        order: i,
+        theta: point.theta,
+        x: point.x,
+        y: point.y,
+        z: point.z,
+        // Most of them turn to the road the bus comes down.
+        yaw: -point.theta - Math.PI / 2 + (Math.random() - 0.5) * 0.6,
+        state: 'waiting',
+        delay: 0,
+        progress: 0,
+        length: 1,
+        from: null,
+        to: null,
+        coat: pick(COATS),
+        trousers: pick(TROUSERS),
+        skin: pick(SKIN),
+        hair: pick(HAIR),
+        bag: pick(BAGS)
+      });
+    }
+  });
+
+  const parts = blockSpecs().map((spec) => {
+    const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+    const mesh = new THREE.InstancedMesh(
+      spec.geometry,
+      material,
+      Math.max(1, people.length)
+    );
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false;
+    group.add(mesh);
+    return { ...spec, mesh };
+  });
+
+  const face = faceSpec();
+  const faceMesh = new THREE.InstancedMesh(
+    face.geometry,
+    new THREE.MeshBasicMaterial({
+      map: faceTexture(),
+      transparent: true,
+      depthWrite: false
+    }),
+    Math.max(1, people.length)
+  );
+  faceMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  faceMesh.frustumCulled = false;
+  group.add(faceMesh);
+
+  // A bag at the feet of everyone waiting for a bus, which is what marks the
+  // crowd at the stop from the crowd on the platform.
+  const bags = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.3, 0.34, 0.22),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }),
+    Math.max(1, people.length)
+  );
+  bags.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  bags.frustumCulled = false;
+  group.add(bags);
+
+  const colour = new THREE.Color();
+  people.forEach((person, index) => {
+    for (const part of parts) {
+      colour.set(person[part.colour]);
+      part.mesh.setColorAt(index, colour);
+    }
+    colour.set(person.bag);
+    bags.setColorAt(index, colour);
+  });
+  for (const part of parts) {
+    if (part.mesh.instanceColor) part.mesh.instanceColor.needsUpdate = true;
+  }
+  if (bags.instanceColor) bags.instanceColor.needsUpdate = true;
+
+  const dummy = new THREE.Object3D();
+  const hide = (index) => {
+    for (const part of parts) {
+      dummy.position.set(0, -50, 0);
+      dummy.scale.setScalar(0.0001);
+      dummy.updateMatrix();
+      part.mesh.setMatrixAt(index, dummy.matrix);
+    }
+    dummy.position.set(0, -50, 0);
+    dummy.updateMatrix();
+    faceMesh.setMatrixAt(index, dummy.matrix);
+    bags.setMatrixAt(index, dummy.matrix);
+  };
+
+  const write = (person, index) => {
+    if (person.state === 'aboard') {
+      hide(index);
+      return;
+    }
+    for (const part of parts) {
+      dummy.position.set(person.x + part.x, person.y + part.y, person.z + part.z);
+      dummy.rotation.set(0, person.yaw, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      part.mesh.setMatrixAt(index, dummy.matrix);
+    }
+    dummy.position.set(person.x + face.x, person.y + face.y, person.z + face.z);
+    dummy.rotation.set(0, person.yaw, 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    faceMesh.setMatrixAt(index, dummy.matrix);
+
+    dummy.position.set(person.x + 0.28, person.y + 0.17, person.z + 0.12);
+    dummy.rotation.set(0, person.yaw, 0);
+    dummy.updateMatrix();
+    bags.setMatrixAt(index, dummy.matrix);
+  };
+
+  const flush = () => {
+    for (const part of parts) part.mesh.instanceMatrix.needsUpdate = true;
+    faceMesh.instanceMatrix.needsUpdate = true;
+    bags.instanceMatrix.needsUpdate = true;
+  };
+
+  people.forEach((person, index) => write(person, index));
+  flush();
+
+  return {
+    group,
+
+    /// The doors are released: the crowd walks to the door of the bus and goes
+    /// through it, one person every half second, so the stop empties.
+    openDoors(stopIndex, busDistance) {
+      const door = busPoint(busDistance, LANE + 1.1);
+      let queue = 0;
+      people.forEach((person) => {
+        if (person.stop !== stopIndex || person.state === 'aboard') return;
+        person.state = 'walking';
+        person.delay = queue * 0.5;
+        person.progress = 0;
+        person.from = { x: person.x, y: person.y, z: person.z };
+        person.to = { x: door.x, y: door.y + 0.15, z: door.z };
+        person.length = Math.max(0.4, Math.hypot(door.x - person.x, door.z - person.z));
+        person.yaw = Math.atan2(door.x - person.x, door.z - person.z);
+        queue += 1;
+      });
+    },
+
+    /// The doors are shut: whoever has not gone through the door yet turns
+    /// back to the road and watches the bus draw away.
+    closeDoors(stopIndex) {
+      people.forEach((person, index) => {
+        if (person.stop !== stopIndex) return;
+        if (person.state !== 'walking') return;
+        person.state = 'waiting';
+        person.yaw = -person.theta - Math.PI / 2;
+        write(person, index);
+      });
+      flush();
+    },
+
+    /// One frame of the crowd: everyone on their way to the door crosses
+    /// another step, and has gone through it when they reach it.
+    update(dt) {
+      let walked = false;
+      people.forEach((person, index) => {
+        if (person.state !== 'walking') return;
+
+        if (person.delay > 0) {
+          person.delay -= dt;
+          if (person.delay > 0) return;
+        }
+
+        person.progress = Math.min(1, person.progress + (1.6 * dt) / person.length);
+        const progress = person.progress;
+        person.x = person.from.x + (person.to.x - person.from.x) * progress;
+        person.y = person.from.y + (person.to.y - person.from.y) * progress;
+        person.z = person.from.z + (person.to.z - person.from.z) * progress;
+        if (progress >= 1) person.state = 'aboard';
+
+        write(person, index);
+        walked = true;
+      });
+      if (walked) flush();
+    }
+  };
+}

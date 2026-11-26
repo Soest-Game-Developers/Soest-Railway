@@ -269,6 +269,15 @@ export function buildHUD(stations, lines) {
     'Take the service on this line'
   );
   lineButton.type = 'button';
+  // The road beside the same line is worked by the town bus, so the driver can
+  // take that out instead of a train.
+  const lineBusButton = make(
+    'button',
+    'sr-button sr-button-quiet',
+    lineCard,
+    'Take the bus on this line'
+  );
+  lineBusButton.type = 'button';
   make(
     'p',
     'sr-card-hint',
@@ -530,6 +539,7 @@ export function buildHUD(stations, lines) {
     lineCard,
     lineRows,
     lineButton,
+    lineBusButton,
     startButton,
     lineBackButton,
     departureRows,

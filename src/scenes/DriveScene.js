@@ -22,6 +22,7 @@ import { buildPassengers } from '../passenger.js';
 import { buildRainfall, buildSnowfall, buildLeaffall } from '../rainfall.js';
 import { recordRun } from '../scores.js';
 import { recordLog, readLog } from '../log.js';
+import { addRun, readRecord } from '../record.js';
 import { routePoint, routeCurvature, routeGrade, ROUTE_LENGTH } from '../route.js';
 import { unitById, UNITS } from '../units.js';
 import { buildTraffic } from '../traffic.js';
@@ -99,7 +100,7 @@ const HANDLED_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'Space', 'Enter', 'Escape', 'KeyP', 'KeyE', 'KeyF', 'KeyQ',
   'KeyL', 'KeyV', 'KeyC', 'KeyM', 'KeyR', 'KeyT', 'KeyX', 'KeyB', 'KeyG',
-  'KeyH', 'KeyN', 'KeyO'
+  'KeyH', 'KeyN', 'KeyO', 'KeyJ'
 ]);
 
 /// What each control on the desk does, said beside the pointer on hover.
@@ -280,6 +281,9 @@ export class DriveScene extends Scene {
     // The log of the last ten runs, and whether its card is up.
     this.logOpen = false;
     this.logBook = null;
+    // The driver's record, and whether its card is up.
+    this.recordOpen = false;
+    this.recordBook = null;
     this.lean = 0;
     this.grade = 0;
     this.slipping = false;
@@ -511,6 +515,8 @@ export class DriveScene extends Scene {
     this.ui.resultBoardButton.addEventListener('click', () => this.openBoard());
     this.ui.resultLogButton.addEventListener('click', () => this.openLog());
     this.ui.logBackButton.addEventListener('click', () => this.closeLog());
+    this.ui.resultRecordButton.addEventListener('click', () => this.openRecord());
+    this.ui.recordBackButton.addEventListener('click', () => this.closeRecord());
     this.ui.boardBackButton.addEventListener('click', () => this.closeBoard());
     this.ui.viewButton.addEventListener('click', () => this.toggleView());
     this.ui.homeButton.addEventListener('click', () => this.goHome());
@@ -764,12 +770,27 @@ export class DriveScene extends Scene {
           }
           return;
         }
+        if (this.recordOpen) {
+          if (
+            code === 'Escape' ||
+            code === 'Enter' ||
+            code === 'Space' ||
+            code === 'KeyJ'
+          ) {
+            this.closeRecord();
+          }
+          return;
+        }
         if (code === 'KeyB') {
           this.openBoard();
           return;
         }
         if (code === 'KeyO') {
           this.openLog();
+          return;
+        }
+        if (code === 'KeyJ') {
+          this.openRecord();
           return;
         }
         if (code === 'Enter' || code === 'Space' || code === 'KeyR') this.restart();
@@ -1549,6 +1570,44 @@ export class DriveScene extends Scene {
     });
     this.logOpen = false;
     this.ui.logCard.style.display = 'none';
+
+    // The run goes on the driver's record as well: another run taken, the
+    // stops made on time added, and the best score kept if this one beats it.
+    this.recordBook = addRun({
+      onTime: this.onTimeCount,
+      score: this.score
+    });
+    this.recordOpen = false;
+    this.ui.recordCard.style.display = 'none';
+  }
+
+  /// The driver's record, a card of its own reached from the result beside
+  /// the log: the name at the top, the line on the front, and the figures.
+  openRecord() {
+    if (this.recordOpen) return;
+    this.recordOpen = true;
+    this.renderRecord();
+    this.ui.resultCard.style.display = 'none';
+    this.ui.recordCard.style.display = 'flex';
+    click();
+  }
+
+  closeRecord() {
+    if (!this.recordOpen) return;
+    this.recordOpen = false;
+    this.ui.recordCard.style.display = 'none';
+    this.ui.resultCard.style.display = 'flex';
+    click();
+  }
+
+  /// Paints the record: the runs taken, the stops made on time and the
+  /// best score, as the device remembers them.
+  renderRecord() {
+    const book = this.recordBook || readRecord();
+    this.ui.recordRuns.innerHTML = `Runs taken <span>${book.runs}</span>`;
+    this.ui.recordOnTime.innerHTML =
+      `Stops on time <span>${book.onTime}</span>`;
+    this.ui.recordBest.innerHTML = `Best score <span>${book.best}</span>`;
   }
 
   /// The log card: the last ten runs, a card of its own reached from the

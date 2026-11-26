@@ -1614,3 +1614,37 @@ html, body {
 }
 
 .sr-log-row.sr-log-mine .sr-log-score { color: #d9ecff; }
+
+
+/* --- the driver's record: three figures on a card of its own ------------ */
+
+.sr-record {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(400px, 90%);
+  margin: 4px 0;
+}
+
+.sr-record-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 14px;
+  border: 1px solid rgba(120, 172, 226, 0.22);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #b6cbe2;
+  text-align: left;
+}
+
+.sr-record-line span {
+  font-size: 20px;
+  font-weight: 900;
+  color: #eaf6ff;
+  font-variant-numeric: tabular-nums;
+}

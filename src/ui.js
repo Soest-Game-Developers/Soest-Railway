@@ -330,7 +330,14 @@ export function buildHUD(stations, lines) {
     'Run log'
   );
   resultLogButton.type = 'button';
-  make('p', 'sr-card-hint', resultCard, 'Enter drives again · B shows the best runs · O shows the log');
+  const resultRecordButton = make(
+    'button',
+    'sr-button sr-button-quiet',
+    resultCard,
+    'My record'
+  );
+  resultRecordButton.type = 'button';
+  make('p', 'sr-card-hint', resultCard, 'Enter drives again · B best runs · O log · J your record');
 
   // The best runs kept on the device, a card of its own from the result.
   const boardCard = card('sr-card-board');
@@ -348,6 +355,18 @@ export function buildHUD(stations, lines) {
   const logRows = make('div', 'sr-log', logCard);
   const logBackButton = make('button', 'sr-button', logCard, 'Back to the result');
   logBackButton.type = 'button';
+
+  // The driver's record, a card of its own beside the log: the name at the
+  // top, the line on the front, and the three figures under it.
+  const recordCard = card('sr-card-record');
+  make('div', 'sr-picker-kicker', recordCard, 'Soest Railway · Utrecht – Baarn');
+  make('h2', 'sr-card-heading', recordCard, 'Driver');
+  const record = make('div', 'sr-record', recordCard);
+  const recordRuns = make('div', 'sr-record-line', record, '');
+  const recordOnTime = make('div', 'sr-record-line', record, '');
+  const recordBest = make('div', 'sr-record-line', record, '');
+  const recordBackButton = make('button', 'sr-button', recordCard, 'Back to the result');
+  recordBackButton.type = 'button';
 
   // The walk-round: the unit checked over from the outside before the service
   // is taken. The unit behind the card is the one being looked at, so the card
@@ -462,6 +481,12 @@ export function buildHUD(stations, lines) {
     restartButton,
     resultBoardButton,
     resultLogButton,
+    resultRecordButton,
+    recordCard,
+    recordRuns,
+    recordOnTime,
+    recordBest,
+    recordBackButton,
     logCard,
     logRows,
     logBackButton,

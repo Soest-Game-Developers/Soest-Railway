@@ -15,7 +15,8 @@ import {
   WEATHERS,
   TIMES,
   buildEmergencyRestriction,
-  setWorldLine
+  setWorldLine,
+  setWorking
 } from '../world.js';
 import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
 import { buildTrain } from '../train.js';
@@ -191,6 +192,12 @@ export class DriveScene extends Scene {
     // A line already picked is the one the railway is laid along: its
     // alignment, its stations and its working are what the world is built to.
     if (this.line) setWorldLine(this.line);
+
+    // The working picked decides where the train calls: a service at the
+    // platforms, or a freight at the goods yards.
+    const cargo = (DEPARTURES[this.departureIndex] || {}).cargo;
+    this.working = cargo ? 'freight' : 'passengers';
+    setWorking(this.working);
 
     this.time = 0;
     this.state = 'title';
@@ -3113,7 +3120,10 @@ export class DriveScene extends Scene {
       ui.nextDue.className = 'sr-next-due sr-early';
     } else if (station) {
       ui.nextName.textContent = station.name;
-      ui.nextPlatform.textContent = `Platform ${this.platformOf(this.stationIndex)}`;
+      ui.nextPlatform.textContent =
+        this.working === 'freight'
+          ? `${station.cargo === 'coal' ? 'Coal' : 'Containers'} · dock`
+          : `Platform ${this.platformOf(this.stationIndex)}`;
       ui.nextDistance.textContent =
         this.stopPhase === 'stopped'
           ? 'At the platform'

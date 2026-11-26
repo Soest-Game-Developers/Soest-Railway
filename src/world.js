@@ -2136,6 +2136,84 @@ const VELUWE_LINE = {
 
 const LINES = { soest: SOEST_LINE, veluwe: VELUWE_LINE };
 
+// ---------------------------------------------------------------------------
+// the goods yards: the cargo stations a freight working calls at
+// ---------------------------------------------------------------------------
+
+/// The yards each line has to work at, laid as stops of their own: a dock to
+/// pull alongside, a crane over the wagon and a stack of containers.
+export const CARGO = {
+  soest: [
+    {
+      name: 'Soest yard',
+      platform: 1,
+      at: 1460,
+      due: 200,
+      waiting: 0,
+      colour: '#1f4535',
+      style: 'brickhalt',
+      length: 120,
+      cargo: 'containers',
+      palette: { paving: 0x8a8578, stripe: 0xf2f4f5, structure: 0x8c4a38, roof: 0x3f454e, trim: 0x2f5d4a }
+    },
+    {
+      name: 'Baarn yard',
+      platform: 1,
+      at: 2780,
+      due: 300,
+      waiting: 0,
+      colour: '#2a3444',
+      style: 'halt',
+      length: 120,
+      cargo: 'containers',
+      palette: { paving: 0x9a958a, stripe: 0xf2f4f5, structure: 0x7d5a42, roof: 0x4a525c, trim: 0x1f3f7a }
+    }
+  ],
+  veluwe: [
+    {
+      name: 'Barneveld yard',
+      platform: 1,
+      at: 1600,
+      due: 180,
+      waiting: 0,
+      colour: '#3a2f2a',
+      style: 'brickhalt',
+      length: 120,
+      cargo: 'coal',
+      palette: { paving: 0x8a8578, stripe: 0xf2f4f5, structure: 0x6a4a34, roof: 0x3b4046, trim: 0x1f3f7a }
+    },
+    {
+      name: 'Ede-Wageningen yard',
+      platform: 1,
+      at: 2780,
+      due: 300,
+      waiting: 0,
+      colour: '#2a3444',
+      style: 'halt',
+      length: 120,
+      cargo: 'coal',
+      palette: { paving: 0x9a958a, stripe: 0xf2f4f5, structure: 0x7d5a42, roof: 0x4a525c, trim: 0x1f3f7a }
+    }
+  ]
+};
+
+let working = 'passengers';
+
+/// Which working the railway is being driven as: a service calling at the
+/// platforms, or a freight calling at the goods yards.
+export function workingKind() {
+  return working;
+}
+
+/// Picks the working: a freight calls at the yards instead of the platforms.
+export function setWorking(kind) {
+  const freight = kind === 'freight';
+  working = freight ? 'freight' : 'passengers';
+  const line = lineId() === 'veluwe' ? VELUWE_LINE : SOEST_LINE;
+  STATIONS = freight ? CARGO[lineId() === 'veluwe' ? 'veluwe' : 'soest'] : line.stations;
+}
+
+
 /// Picks the line the railway is laid along: its alignment, its stations,
 /// its working and its landmarks all become the ones the world is built to.
 export function setWorldLine(id) {
@@ -2923,6 +3001,45 @@ function buildJunction(parent, at, shared) {
   boardGroup.add(boardFace);
 }
 
+/// The goods yard at a cargo station: a raised dock along the road, a crane
+/// over it, and the cargo stacked beside it — what a freight calls for.
+function buildYard(parent, yard, shared) {
+  const group = new THREE.Group();
+  const point = routePoint(yard.at);
+  group.position.set(point.x, point.y, point.z);
+  group.rotation.y = -point.theta;
+  parent.add(group);
+
+  const dock = new THREE.MeshStandardMaterial({ color: 0x8f918c, roughness: 0.95 });
+  const steel = new THREE.MeshStandardMaterial({
+    color: 0x6e7780,
+    roughness: 0.5,
+    metalness: 0.5
+  });
+  const crate = new THREE.MeshStandardMaterial({ color: 0x9a6a2c, roughness: 0.9 });
+
+  // The dock, just off the road at wagon floor height, and its coping.
+  place(group, 3.2, 1.1, 34, -3.9, 0.55, 0, dock).castShadow = true;
+  place(group, 0.24, 0.1, 34, -2.35, 1.12, 0, shared.postMat);
+  for (let i = -3; i <= 3; i++) {
+    place(group, 0.14, 1.1, 0.14, -2.3, 0.55, i * 5, shared.postMat);
+  }
+
+  // The crane: a post and its jib over the dock.
+  place(group, 0.3, 5.2, 0.3, -5.4, 2.6, 6, steel).castShadow = true;
+  const jib = place(group, 0.26, 0.26, 5.4, -5.4, 5.0, 3.4, steel);
+  jib.castShadow = true;
+  place(group, 0.5, 1.4, 0.5, -5.4, 3.2, 0.9, steel);
+
+  // The cargo waiting on the dock, and a stack beside the shed.
+  for (let i = 0; i < 6; i++) {
+    place(group, 2.4, 2.4, 6.0, -4.0, 2.3, -12 + i * 6.6, crate).castShadow = true;
+  }
+  for (let i = 0; i < 4; i++) {
+    place(group, 2.4, 2.4, 6.0, -7.6, 1.3 + (i % 2) * 2.4, -14 + (i >> 1) * 7, crate).castShadow = true;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // leaf fall: the autumn rail
 // ---------------------------------------------------------------------------
@@ -3391,6 +3508,12 @@ export function buildWorld(root, time, weather) {
   // The Veluwe line has its own junction north of Barneveld, where a single
   // lead diverges off the running line.
   if (lineId() === 'veluwe') buildJunction(world, 1580, shared);
+
+  // A freight working calls at the goods yards: a dock to pull alongside,
+  // a crane over the wagon and a stack of the cargo waiting beside it.
+  if (working === 'freight') {
+    for (const yard of STATIONS) buildYard(world, yard, shared);
+  }
 
   // The country the line runs through, and the terminus it starts from.
   buildLineside(world);

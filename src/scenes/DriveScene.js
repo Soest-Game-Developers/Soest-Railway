@@ -158,12 +158,15 @@ export class DriveScene extends Scene {
   /// `departureIndex` is the departure chosen on the picker and `unitIndex`
   /// the unit taken for it. `autoStart` is set when the line has just been
   /// built for that pair: the picker has been answered, so the run begins.
-  constructor(game, departureIndex = 0, unitIndex = null, autoStart = false, mode = 'service') {
+  constructor(game, departureIndex = 0, unitIndex = null, autoStart = false, mode = 'service', multiple = false) {
     super(game);
     this.departureIndex = departureIndex;
     this.unitIndex = unitIndex;
     this.autoStart = autoStart;
     this.mode = mode;
+    // A second unit of the same class coupled behind the first: the two work
+    // in multiple, and the train is twice as long and twice as heavy.
+    this.multiple = multiple;
   }
 
   create() {
@@ -373,7 +376,7 @@ export class DriveScene extends Scene {
     this.chase = {
       yaw: -0.42,
       pitch: 0.18,
-      distance: Math.max(44, this.unit.length + 16)
+      distance: Math.max(44, this.formationLength() + 16)
     };
     this.chaseFocus = new THREE.Vector3();
     this.chasePointers = new Map();
@@ -384,6 +387,9 @@ export class DriveScene extends Scene {
     this.trains = UNITS.map((unit) => buildTrain(unit));
     for (const model of this.trains) this.root.add(model.group);
     this.train = this.trains[this.unitIndex];
+    // The second unit of the same class behind the first, built the first time
+    // it is coupled and kept for the run.
+    this.trailerModels = UNITS.map(() => null);
     this.showChosenUnit();
 
     // The signaller's radio: one call in the run, with what is happening
@@ -436,6 +442,14 @@ export class DriveScene extends Scene {
       entry.row.addEventListener('click', () => this.chooseUnit(index));
     });
     this.chooseUnit(this.unitIndex, true);
+    // A service that starts working in multiple is already coupled up.
+    if (this.multiple) {
+      this.ui.multipleButton.setAttribute('aria-pressed', 'true');
+      this.ui.multipleButton.textContent = 'Uncouple the second unit';
+      this.ui.multipleNote.textContent =
+        `2 × ${UNITS[this.unitIndex].name} in multiple`;
+      this.ui.multipleNote.classList.add('sr-shown');
+    }
     this.ui.resumeButton.addEventListener('click', () => this.resetView());
     this.ui.restartButton.addEventListener('click', () => this.restart());
 
@@ -455,6 +469,7 @@ export class DriveScene extends Scene {
     this.ui.radioButton.addEventListener('click', () => this.answerRadio());
     this.ui.walkRoundButton.addEventListener('click', () => this.openWalkRound());
     this.ui.walkTakeButton.addEventListener('click', () => this.takeCharge());
+    this.ui.multipleButton.addEventListener('click', () => this.toggleMultiple());
     this.ui.walkRows.forEach((entry) => {
       entry.row.addEventListener('click', () => this.toggleWalkCheck(entry.id));
     });
@@ -673,6 +688,7 @@ export class DriveScene extends Scene {
         else if (code === 'ArrowDown' || code === 'KeyS') this.chooseDeparture(this.chosen + 1);
         else if (code === 'ArrowLeft' || code === 'KeyA') this.chooseUnit(this.chosenUnit - 1);
         else if (code === 'ArrowRight' || code === 'KeyD') this.chooseUnit(this.chosenUnit + 1);
+        else if (code === 'KeyM') this.toggleMultiple();
         else if (code === 'Enter' || code === 'Space') this.begin();
         return;
       }
@@ -892,7 +908,14 @@ export class DriveScene extends Scene {
   startMode(mode) {
     unlockAudio();
     if (this.state === 'running') return;
-    this.game.start(DriveScene, this.chosen, this.chosenUnit, true, mode);
+    this.game.start(
+      DriveScene,
+      this.chosen,
+      this.chosenUnit,
+      true,
+      mode,
+      this.multiple
+    );
   }
 
   /// Whether the picture is the unit seen from outside: the chase camera
@@ -915,6 +938,76 @@ export class DriveScene extends Scene {
     this.ui.drive.classList.remove('sr-shown');
     this.ui.root.classList.remove('sr-outside', 'sr-walk-mode');
     for (const model of this.trains) model.group.visible = false;
+  }
+
+  // -------------------------------------------------------------------------
+  // working in multiple
+  // -------------------------------------------------------------------------
+
+  /// How long the whole train is: two units of the class work in multiple, so
+  /// the formation is twice as long as one.
+  formationLength() {
+    return UNITS[this.chosenUnit].length * (this.multiple ? 2 : 1);
+  }
+
+  /// A formation of two is twice as heavy, so the power takes longer to tell
+  /// and the brake far longer to bite than a single unit's.
+  powerScale() {
+    return this.multiple ? 0.52 : 1;
+  }
+
+  brakeScale() {
+    return this.multiple ? 0.46 : 1;
+  }
+
+  /// The marks either side of a stop, which the longer train has to be put
+  /// down within more exactly than a single unit.
+  stopTolerance() {
+    return this.multiple ? STOP_TOLERANCE * 0.55 : STOP_TOLERANCE;
+  }
+
+  /// Where the train stands for the picture: on the opening screen a formation
+  /// is put a formation's length down the line, so both units are in view.
+  previewDistance() {
+    if (this.state === 'title' && this.multiple) return this.formationLength();
+    return this.distance;
+  }
+
+  /// The second unit of the same class behind the leading one, built when it
+  /// is first coupled and kept for the run.
+  trailerFor() {
+    const index = this.chosenUnit;
+    if (!this.trailerModels[index]) {
+      this.trailerModels[index] = buildTrain(UNITS[index]);
+      this.root.add(this.trailerModels[index].group);
+      this.trailerModels[index].group.visible = false;
+    }
+    return this.trailerModels[index];
+  }
+
+  /// Couples a second unit of the same class onto the train, or uncouples it:
+  /// the formation is twice as long and twice as heavy.
+  toggleMultiple() {
+    if (this.state !== 'title') return;
+    this.multiple = !this.multiple;
+    const ui = this.ui;
+    ui.multipleButton.setAttribute(
+      'aria-pressed',
+      this.multiple ? 'true' : 'false'
+    );
+    ui.multipleButton.textContent = this.multiple
+      ? 'Uncouple the second unit'
+      : 'Couple a second unit';
+    ui.multipleNote.textContent = this.multiple
+      ? `2 × ${UNITS[this.chosenUnit].name} in multiple`
+      : '';
+    ui.multipleNote.classList.toggle('sr-shown', this.multiple);
+
+    // The formation is longer, so the chase camera has to stand further off.
+    if (this.multiple) this.trailerFor();
+    this.setChaseDistance(this.chase.distance);
+    click();
+    haptic('switchClick');
   }
 
   /// The walk-round: the unit looked over from the outside before it is
@@ -1046,6 +1139,15 @@ export class DriveScene extends Scene {
       model.group.visible = index === this.chosenUnit;
     });
     this.train = this.trains[this.chosenUnit];
+    // A second unit belongs to the class picked, so a change of class drops
+    // the one behind until it is coupled again.
+    for (const model of this.trailerModels) {
+      if (model) model.group.visible = false;
+    }
+    if (this.multiple && this.ui) {
+      this.ui.multipleNote.textContent =
+        `2 × ${UNITS[this.chosenUnit].name} in multiple`;
+    }
   }
 
   /// Swaps the camera between the driving cab and a chase view behind and
@@ -1254,7 +1356,14 @@ export class DriveScene extends Scene {
   }
 
   restart() {
-    this.game.start(DriveScene, this.departureIndex, this.unitIndex, false, this.mode);
+    this.game.start(
+      DriveScene,
+      this.departureIndex,
+      this.unitIndex,
+      false,
+      this.mode,
+      this.multiple
+    );
   }
 
   finish() {
@@ -1418,8 +1527,9 @@ export class DriveScene extends Scene {
     this.whistlePending = false;
     this.dispatchLeft = 0;
 
-    // How well the cab was put beside the mark.
-    const accuracy = Math.max(0, 1 - Math.abs(remaining) / STOP_TOLERANCE);
+    // How well the cab was put beside the mark, which the longer train has to
+    // be put down within more exactly.
+    const accuracy = Math.max(0, 1 - Math.abs(remaining) / this.stopTolerance());
     const stopPoints = 120 + Math.round(80 * accuracy);
 
     // And how well the book was kept. An early arrival costs a little — the
@@ -1586,10 +1696,16 @@ export class DriveScene extends Scene {
 
     let accel = 0;
     if (direction !== 0 && !this.emergency) {
-      accel += direction * power * MAX_POWER_ACCEL * this.unit.power * wheelsGrip;
+      accel +=
+        direction *
+        power *
+        MAX_POWER_ACCEL *
+        this.unit.power *
+        this.powerScale() *
+        wheelsGrip;
     }
     if (moving) {
-      accel -= rolling * brake * MAX_BRAKE_ACCEL * grip;
+      accel -= rolling * brake * MAX_BRAKE_ACCEL * grip * this.brakeScale();
       accel -= rolling * (0.02 + 0.00034 * this.speed * this.speed);
     }
 
@@ -1962,8 +2078,14 @@ export class DriveScene extends Scene {
     if (this.awsPending) {
       this.awsTimer -= dt;
       if (this.awsTimer <= 0) {
+        // The AWS was not answered: the brake comes on by itself, and the
+        // driver has to release it and take the train on again.
         this.awsPending = false;
         this.addPenalty(25, 'AWS not acknowledged', true);
+        this.emergency = true;
+        this.controller = -1;
+        haptic('spad');
+        this.flash('AWS — emergency brake applied · X to release', 'bad');
       }
     }
 
@@ -2046,12 +2168,12 @@ export class DriveScene extends Scene {
       const standing = Math.abs(this.speed) < 0.08;
 
       if (this.shuntStep === 'draw') {
-        if (standing && Math.abs(this.distance - depot.boardAt) <= 6) {
+        if (standing && Math.abs(this.distance - depot.boardAt) <= this.stopTolerance()) {
           this.shuntStep = 'setback';
           this.flash('Now set back into the shed and stop at the mark', 'info');
           chime();
         }
-      } else if (standing && Math.abs(this.distance - depot.markAt) <= 6) {
+      } else if (standing && Math.abs(this.distance - depot.markAt) <= this.stopTolerance()) {
         this.finishShunt();
         return;
       }
@@ -2077,7 +2199,7 @@ export class DriveScene extends Scene {
       this.stopPhase === 'approach' &&
       this.speed >= 0 &&
       this.speed < 0.08 &&
-      Math.abs(remaining) <= STOP_TOLERANCE
+      Math.abs(remaining) <= this.stopTolerance()
     ) {
       this.arriveAtStation(station, remaining);
     } else if (this.stopPhase === 'approach' && remaining < -14) {
@@ -2092,7 +2214,7 @@ export class DriveScene extends Scene {
     const camera = this.game.camera;
 
     // Where the train is on the line, and which way the line runs there.
-    const here = routePoint(this.distance);
+    const here = routePoint(this.previewDistance());
     const forwardX = Math.sin(here.theta);
     const forwardZ = -Math.cos(here.theta);
     const rightX = Math.cos(here.theta);
@@ -2115,6 +2237,30 @@ export class DriveScene extends Scene {
       glow: this.timeOfDay.headlightGlow,
       doorsOpen: this.doorsOpen
     });
+
+    // The second unit coupled behind the leading one, which is the formation
+    // the chase camera has to clear. It is only in the picture once its own
+    // place on the line is behind the stops.
+    let trailer = null;
+    if (this.multiple) {
+      const behindAt = this.previewDistance() - UNITS[this.chosenUnit].length - 1;
+      if (behindAt > 2) {
+        const behind = routePoint(behindAt);
+        trailer = this.trailerFor();
+        trailer.group.position.set(behind.x, behind.y, behind.z);
+        trailer.group.rotation.set(0, -behind.theta, -this.lean);
+        trailer.sync(dt, {
+          speed: this.speed,
+          headlights: this.headlights,
+          glow: this.timeOfDay.headlightGlow,
+          doorsOpen: this.doorsOpen
+        });
+        trailer.group.visible = this.view === 'outside';
+      }
+    }
+    for (const model of this.trailerModels) {
+      if (model && model !== trailer) model.group.visible = false;
+    }
 
     // The sun and the headlight beam ride with the train, so the shadows and
     // the lit stretch of line stay where the driving is.
@@ -2172,6 +2318,9 @@ export class DriveScene extends Scene {
     }
 
     this.train.group.visible = false;
+    for (const model of this.trailerModels) {
+      if (model) model.group.visible = false;
+    }
     this.cab.group.visible = true;
 
     this.cab.group.position.set(here.x, here.y + CAB_FLOOR_Y, here.z);
@@ -2207,10 +2356,14 @@ export class DriveScene extends Scene {
     return Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
   }
 
-  /// How far the chase camera stands from the train, kept clear of the unit
-  /// itself so it never ends up inside it — a long unit needs more room.
+  /// How far the chase camera stands from the train, kept clear of the whole
+  /// formation so it never ends up inside it — a longer train needs more room.
   setChaseDistance(value) {
-    this.chase.distance = clamp(value, this.unit.length + 6, 90);
+    this.chase.distance = clamp(
+      value,
+      this.formationLength() + 6,
+      Math.max(90, this.formationLength() + 26)
+    );
   }
 
   /// The rain falling past the train, kept beyond the glass so no drop is ever
@@ -2274,12 +2427,14 @@ export class DriveScene extends Scene {
       Math.max(0, this.controller) *
       MAX_POWER_ACCEL *
       this.unit.power *
+      this.powerScale() *
       (this.slipping ? 0.26 : 1);
     const hold =
       Math.max(0, -this.controller) *
       MAX_BRAKE_ACCEL *
       this.weather.brake *
       this.unit.brake *
+      this.brakeScale() *
       (this.emergency ? 1.35 : 1) *
       (1 - 0.45 * this.brakeHeat);
 
@@ -2372,8 +2527,12 @@ export class DriveScene extends Scene {
     if (call) ui.radioCall.textContent = call.text;
 
     const station = STATIONS[this.stationIndex];
+    // The formation and the weather the run is given, so the driver knows what
+    // is on the front and what it is being driven into. Working in multiple
+    // names the count of units.
+    const units = this.multiple ? `2 × ${this.unit.name}` : this.unit.name;
     ui.nextWeather.textContent =
-      `${this.unit.name} · ${this.weather.name} · ${this.timeOfDay.name}`;
+      `${units} · ${this.weather.name} · ${this.timeOfDay.name}`;
     ui.nextWeather.className = `sr-next-weather sr-${this.weather.id}`;
     if (this.stopPhase === 'shunt') {
       const depot = this.depot;
@@ -2461,7 +2620,7 @@ export class DriveScene extends Scene {
         const remaining = station.at - this.distance;
         if (this.speed > 2 && remaining > 0) {
           const needed = (this.speed * this.speed) / (2 * Math.max(remaining, 1));
-          if (needed > MAX_BRAKE_ACCEL * this.weather.brake * this.unit.brake * 0.8) {
+          if (needed > MAX_BRAKE_ACCEL * this.weather.brake * this.unit.brake * this.brakeScale() * 0.8) {
             warning = 'BRAKE NOW';
           }
         }

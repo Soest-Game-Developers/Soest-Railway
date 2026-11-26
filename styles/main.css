@@ -1385,3 +1385,39 @@ html, body {
   .sr-walk-row { padding: 7px 11px; font-size: 13px; }
   .sr-walk-tick { width: 18px; height: 18px; }
 }
+
+
+/* --- working in multiple: a second unit of the same class ---------------- */
+
+.sr-train-multiple {
+  width: min(430px, 92%);
+  padding: 9px 12px;
+  border: 1px dashed rgba(120, 172, 226, 0.38);
+  border-radius: 10px;
+  background: rgba(12, 22, 36, 0.72);
+  font: 800 11px/1.2 -apple-system, system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  color: #a9c6e2;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, transform 90ms ease;
+}
+
+.sr-train-multiple:active { transform: scale(0.98); }
+
+.sr-train-multiple[aria-pressed="true"] {
+  border-style: solid;
+  border-color: #6cc0ff;
+  background: rgba(63, 143, 212, 0.28);
+  color: #d9ecff;
+}
+
+/* The formation that is coupled, named under the button. */
+.sr-train-multiple-note {
+  display: none;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #8fd0ff;
+}
+
+.sr-train-multiple-note.sr-shown { display: block; }

@@ -234,6 +234,18 @@ export function buildHUD(stations, lines) {
     return { row };
   });
 
+  // Working in multiple: a second unit of the same class coupled behind the
+  // one picked, which makes the formation twice as long and twice as heavy.
+  const multipleButton = make(
+    'button',
+    'sr-train-multiple',
+    titleCard,
+    'Couple a second unit'
+  );
+  multipleButton.type = 'button';
+  multipleButton.setAttribute('aria-pressed', 'false');
+  const multipleNote = make('p', 'sr-train-multiple-note', titleCard, '');
+
   const startButton = make('button', 'sr-button', titleCard, 'Take charge of the train');
   startButton.type = 'button';
   const tutorialButton = make(
@@ -257,7 +269,7 @@ export function buildHUD(stations, lines) {
     'p',
     'sr-card-hint',
     titleCard,
-    'Arrow keys choose the departure · left and right choose the train · Enter takes charge'
+    'Arrow keys choose the departure · left and right choose the train · M couples a second unit · Enter takes charge'
   );
   make(
     'p',
@@ -395,6 +407,8 @@ export function buildHUD(stations, lines) {
     startButton,
     departureRows,
     unitRows,
+    multipleButton,
+    multipleNote,
     pauseCard,
     resumeButton,
     resultCard,

@@ -434,6 +434,12 @@ html, body {
   background-image: var(--icon-house);
 }
 
+/* The driving mode, under the camera swap. */
+.sr-mode-button {
+  margin-top: 6px;
+  background-image: var(--icon-gauge);
+}
+
 /* The button names itself, so nothing on the screen is an icon alone. */
 .sr-view-label { white-space: nowrap; }
 

@@ -89,7 +89,7 @@ const HANDLED_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'Space', 'Enter', 'Escape', 'KeyP', 'KeyE', 'KeyF', 'KeyQ',
   'KeyL', 'KeyV', 'KeyC', 'KeyM', 'KeyR', 'KeyT', 'KeyX', 'KeyB', 'KeyG',
-  'KeyH'
+  'KeyH', 'KeyN'
 ]);
 
 /// What each control on the desk does, said beside the pointer on hover.
@@ -202,6 +202,8 @@ export class DriveScene extends Scene {
     this.messageKind = 'info';
     this.dragState = null;
     this.keys = new Set();
+    // The way the train is being worked: standard, speed, climbing or eco.
+    this.driveMode = 'standard';
 
     // The walk-round, which happens before the service is taken: the unit is
     // checked over from the outside, and the card is dark until it has been.
@@ -480,6 +482,7 @@ export class DriveScene extends Scene {
     this.ui.boardBackButton.addEventListener('click', () => this.closeBoard());
     this.ui.viewButton.addEventListener('click', () => this.toggleView());
     this.ui.homeButton.addEventListener('click', () => this.goHome());
+    this.ui.modeButton.addEventListener('click', () => this.cycleDriveMode());
     this.ui.radioButton.addEventListener('click', () => this.answerRadio());
     this.ui.walkRoundButton.addEventListener('click', () => this.openWalkRound());
     this.ui.walkTakeButton.addEventListener('click', () => this.takeCharge());
@@ -747,6 +750,7 @@ export class DriveScene extends Scene {
         case 'KeyX': this.toggleEmergency(); break;
         case 'KeyT': this.toggleView(); break;
         case 'KeyH': this.goHome(); break;
+        case 'KeyN': this.cycleDriveMode(); break;
         case 'KeyM': this.toggleMute(); break;
         case 'Space': this.startHorn(); break;
         case 'Escape':
@@ -1164,6 +1168,20 @@ export class DriveScene extends Scene {
       this.ui.multipleNote.textContent =
         `2 × ${UNITS[this.chosenUnit].name} in multiple`;
     }
+  }
+
+  /// The way the train is being worked, cycled on the button or N: standard
+  /// as it comes, speed for the fast runs, climbing for the bank, and eco to
+  /// get the best out of the current.
+  cycleDriveMode() {
+    const order = ['standard', 'speed', 'climb', 'eco'];
+    const names = { standard: 'Standard', speed: 'Speed', climb: 'Climbing', eco: 'Eco' };
+    const next = order[(order.indexOf(this.driveMode) + 1) % order.length];
+    this.driveMode = next;
+    this.ui.modeLabel.textContent = `Mode · ${names[next]}`;
+    click();
+    haptic('switchClick');
+    this.flash(`Driving mode: ${names[next]}`, 'info');
   }
 
   /// Back to the home screen, from wherever the run has got to.
@@ -1732,8 +1750,17 @@ export class DriveScene extends Scene {
     let accel = 0;
     if (direction !== 0 && !this.emergency) {
       // An empty train is a light one: with nobody aboard it gets away from
-      // a stand quicker than a loaded one.
+      // a stand quicker than a loaded one. The mode the train is being
+      // worked in changes how hard it pulls and how far it will coast.
       const load = this.load > 0 ? 1 : 1.12;
+      const modePower =
+        this.driveMode === 'speed'
+          ? 1.15
+          : this.driveMode === 'climb'
+            ? 1.0 + 0.4 * Math.max(0, 1 - Math.abs(this.speed) / 18)
+            : this.driveMode === 'eco'
+              ? 0.86
+              : 1;
       accel +=
         direction *
         power *
@@ -1741,11 +1768,13 @@ export class DriveScene extends Scene {
         this.unit.power *
         this.powerScale() *
         load *
+        modePower *
         wheelsGrip;
     }
     if (moving) {
       accel -= rolling * brake * MAX_BRAKE_ACCEL * grip * this.brakeScale();
-      accel -= rolling * (0.02 + 0.00034 * this.speed * this.speed);
+      const coast = this.driveMode === 'eco' ? 0.72 : 1;
+      accel -= rolling * (0.02 + 0.00034 * this.speed * this.speed) * coast;
     }
 
     // A gradient is a real weight on a train, so it is counted for more than
@@ -1762,8 +1791,17 @@ export class DriveScene extends Scene {
     } else if (!moving && Math.abs(accel) < 0.06) {
       this.speed = 0;
     } else {
-      // No unit runs faster than the one the driver took on.
-      const ceiling = Math.min(MAX_SPEED, this.unit.topSpeed / 2.23694);
+      // No unit runs faster than the one the driver took on, and the mode
+      // the train is worked in trims the top speed with it.
+      const ceiling =
+        Math.min(MAX_SPEED, this.unit.topSpeed / 2.23694) *
+        (this.driveMode === 'speed'
+          ? 1.08
+          : this.driveMode === 'climb'
+            ? 0.88
+            : this.driveMode === 'eco'
+              ? 0.92
+              : 1);
       this.speed = clamp(next, -ceiling, ceiling);
     }
 

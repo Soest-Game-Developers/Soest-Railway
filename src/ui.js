@@ -119,13 +119,20 @@ export function buildHUD(stations, lines) {
 
   // Swapping the camera: from outside the cab its desk is out of reach, so the
   // way back has to be a control on screen.
-  registerIcons(['video', 'arrow-left', 'house']);
+  registerIcons(['video', 'arrow-left', 'house', 'gauge']);
   const viewButton = make('button', 'sr-view-button', next, '');
   viewButton.type = 'button';
   viewButton.setAttribute('aria-label', 'Outside view');
   viewButton.title = 'Outside view';
   // The button says what it does, not only the picture on it.
   const viewLabel = make('span', 'sr-view-label', viewButton, 'Outside view');
+
+  // The way the train is being worked: standard, speed, climbing or eco.
+  const modeButton = make('button', 'sr-view-button sr-mode-button', next, '');
+  modeButton.type = 'button';
+  modeButton.setAttribute('aria-label', 'Driving mode');
+  modeButton.title = 'Driving mode';
+  const modeLabel = make('span', 'sr-view-label', modeButton, 'Mode · Standard');
 
   // Back to the home screen, from wherever the run has got to.
   const homeButton = make('button', 'sr-view-button sr-home-button', next, '');
@@ -388,6 +395,8 @@ export function buildHUD(stations, lines) {
     viewButton,
     viewLabel,
     homeButton,
+    modeButton,
+    modeLabel,
     nextPassengers,
     radio,
     radioCall,

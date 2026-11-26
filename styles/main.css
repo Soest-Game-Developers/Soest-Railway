@@ -645,28 +645,37 @@ html, body {
 /* In the outside view the driving moves onto the screen. */
 .sr-drive {
   position: absolute;
-  bottom: 14px;
+  bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
   display: none;
-  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  width: min(520px, 94%);
   pointer-events: none;
 }
 
 .sr-drive.sr-shown { display: flex; }
+
+/* The readouts step up while the strip is along the bottom of the picture. */
+.sr-hud.sr-outside .sr-speedo,
+.sr-hud.sr-outside .sr-next {
+  bottom: 132px;
+}
 
 .sr-drive-button {
   pointer-events: auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 78px;
-  height: 56px;
+  width: 68px;
+  height: 46px;
   border: 1px solid rgba(120, 172, 226, 0.35);
-  border-radius: 13px;
+  border-radius: 12px;
   background: rgba(12, 22, 36, 0.8);
-  font: 800 10px/1 -apple-system, system-ui, sans-serif;
-  letter-spacing: 0.1em;
+  font: 800 9px/1 -apple-system, system-ui, sans-serif;
+  letter-spacing: 0.08em;
   color: #eaf6ff;
   cursor: pointer;
   touch-action: none;
@@ -682,11 +691,17 @@ html, body {
 .sr-drive-power { color: #8ef0c0; border-color: rgba(120, 235, 180, 0.4); }
 .sr-drive-brake { color: #ff9c8a; border-color: rgba(255, 140, 120, 0.4); }
 .sr-drive-doors { color: #ffd98a; border-color: rgba(255, 200, 110, 0.4); }
+.sr-drive-horn { color: #ff9c8a; }
+.sr-drive-emergency { color: #ff6a52; border-color: rgba(255, 120, 96, 0.5); }
+.sr-drive-reverser { color: #f0c86a; }
+.sr-drive-headlights { color: #ffe08a; }
 
 /* A short panel keeps the strip clear of the speedo and the next stop. */
 @media (max-height: 560px) {
-  .sr-drive { bottom: 8px; gap: 6px; }
-  .sr-drive-button { width: 64px; height: 44px; font-size: 9px; }
+  .sr-drive { bottom: 6px; gap: 5px; width: min(460px, 96%); }
+  .sr-drive-button { width: 58px; height: 38px; font-size: 8px; }
+  .sr-hud.sr-outside .sr-speedo { bottom: 104px; }
+  .sr-hud.sr-outside .sr-next { bottom: auto; }
 }
 
 .sr-trains {

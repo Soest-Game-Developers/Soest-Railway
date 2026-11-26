@@ -20,7 +20,7 @@ import { buildTrain } from '../train.js';
 import { buildPassengers } from '../passenger.js';
 import { buildRainfall } from '../rainfall.js';
 import { recordRun } from '../scores.js';
-import { routePoint, routeCurvature, routeGrade } from '../route.js';
+import { routePoint, routeCurvature, routeGrade, ROUTE_LENGTH } from '../route.js';
 import { unitById, UNITS } from '../units.js';
 import { buildTraffic } from '../traffic.js';
 import { buildHUD } from '../ui.js';
@@ -341,7 +341,8 @@ export class DriveScene extends Scene {
     this.ui.viewButton.addEventListener('click', () => this.toggleView());
 
     // The outside view's own controls, since its desk is out of reach: power
-    // and brake while held, and the doors on a tap.
+    // and brake while held, and every desk button on a tap — all of them but
+    // the power and the brake themselves.
     for (const [button, hold] of [
       [this.ui.powerButton, 1],
       [this.ui.brakeButton, -1]
@@ -360,12 +361,37 @@ export class DriveScene extends Scene {
       button.addEventListener('pointerup', release);
       button.addEventListener('pointercancel', release);
       button.addEventListener('pointerleave', release);
+
+      // A tap is a notch of its own, so the button also works by click alone.
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        this.setController(this.controller + hold * 0.24);
+      });
     }
 
-    this.ui.driveDoors.addEventListener('click', (event) => {
-      event.preventDefault();
-      this.toggleDoors();
-    });
+    for (const [id, button] of Object.entries(this.ui.driveButtons)) {
+      if (id === 'horn') {
+        // The horn sounds while the button is held, as it does on the desk.
+        button.addEventListener('pointerdown', (event) => {
+          event.preventDefault();
+          unlockAudio();
+          this.startHorn();
+          button.classList.add('sr-drive-held');
+        });
+        for (const end of ['pointerup', 'pointercancel', 'pointerleave']) {
+          button.addEventListener(end, () => {
+            this.stopHorn();
+            button.classList.remove('sr-drive-held');
+          });
+        }
+        continue;
+      }
+
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        this.pressButton(id);
+      });
+    }
 
     const camera = this.game.camera;
     camera.rotation.order = 'YXZ';
@@ -730,6 +756,8 @@ export class DriveScene extends Scene {
     );
     this.ui.viewButton.title = outside ? 'Back to the cab' : 'Outside view';
     this.ui.drive.classList.toggle('sr-shown', outside);
+    // The readouts step up out of the way of the strip along the bottom.
+    this.ui.root.classList.toggle('sr-outside', outside);
     this.hideTooltip();
     this.flash(
       outside
@@ -1451,6 +1479,11 @@ export class DriveScene extends Scene {
       Math.abs(remaining) <= STOP_TOLERANCE
     ) {
       this.arriveAtStation(station, remaining);
+    } else if (this.stopPhase === 'approach' && remaining < -14) {
+      // The platform has gone by without a stand being made, so it is down as
+      // missed and the service goes on to the next one.
+      this.addPenalty(120, `Missed ${station.name}`, true);
+      this.departStation();
     }
   }
 

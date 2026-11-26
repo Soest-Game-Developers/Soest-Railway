@@ -134,8 +134,9 @@ export function buildHUD(stations, lines) {
   // Hovering a control in the cab: what it does, beside the pointer.
   const tooltip = make('div', 'sr-tooltip', root, '');
 
-  // In the outside view the desk is out of reach, so the driving moves onto
-  // the screen: power, the doors and the brake.
+  // In the outside view the desk is out of reach, so its controls move onto
+  // the screen: every button on it, and the power and the brake, which are
+  // held rather than tapped.
   const drive = make('div', 'sr-drive', root);
   const driveButton = (label, className) => {
     const button = make('button', `sr-drive-button ${className}`, drive);
@@ -144,8 +145,21 @@ export function buildHUD(stations, lines) {
     make('span', 'sr-drive-label', button, label);
     return button;
   };
+
   const powerButton = driveButton('POWER', 'sr-drive-power');
-  const driveDoors = driveButton('DOORS', 'sr-drive-doors');
+  const driveButtons = {};
+  for (const spec of [
+    { id: 'headlights', label: 'HEAD' },
+    { id: 'wipers', label: 'WIPER' },
+    { id: 'cablight', label: 'CAB' },
+    { id: 'doors', label: 'DOORS' },
+    { id: 'aws', label: 'AWS' },
+    { id: 'horn', label: 'HORN' },
+    { id: 'emergency', label: 'EMERG' },
+    { id: 'reverser', label: 'REVERSER' }
+  ]) {
+    driveButtons[spec.id] = driveButton(spec.label, `sr-drive-${spec.id}`);
+  }
   const brakeButton = driveButton('BRAKE', 'sr-drive-brake');
 
   // --- full screen cards --------------------------------------------------
@@ -269,8 +283,8 @@ export function buildHUD(stations, lines) {
     tooltip,
     drive,
     powerButton,
-    driveDoors,
     brakeButton,
+    driveButtons,
     titleCard,
     startButton,
     departureRows,

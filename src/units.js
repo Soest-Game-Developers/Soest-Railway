@@ -110,6 +110,40 @@ export const UNITS = [
       seat: '#2a5aa0',
       floor: '#6c6f70'
     }
+  },
+  {
+    id: 'protos',
+    name: 'Protos',
+    note: 'the Veluwe line’s own unit',
+    topSpeed: 87,
+    seats: 160,
+    power: 1.0,
+    brake: 1.15,
+    rail: 0.9,
+    length: 41,
+    decks: 1,
+    livery: {
+      body: '#e9edf0',
+      band: '#2f7a8a',
+      skirt: '#2f7a8a',
+      doors: '#f0c00d',
+      roof: 0x9aa3ad
+    },
+    desk: {
+      wall: 0x2f3a44,
+      wallLight: 0x3a4752,
+      ceiling: 0xd8dcdb,
+      desk: 0x39454f,
+      deskTop: 0x28313a,
+      panel: 0x121820,
+      trim: 0xa8c2c8,
+      dialX: 0.2
+    },
+    saloon: {
+      light: '#f2f0e2',
+      seat: '#2f6f7a',
+      floor: '#66625a'
+    }
   }
 ];
 

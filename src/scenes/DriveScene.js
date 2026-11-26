@@ -497,6 +497,16 @@ export class DriveScene extends Scene {
       const id = index === 1 ? 'veluwe' : 'soest';
       entry.row.addEventListener('click', () => this.takeLine(id));
     });
+
+    // Each line is worked by its own stock: the Veluwe line by the Protos,
+    // the Soest line by the three Dutch units.
+    const own = this.line === 'veluwe' ? 'protos' : null;
+    this.ui.unitRows.forEach((entry, index) => {
+      const unit = UNITS[index];
+      const mine = own ? unit.id === own : unit.id !== 'protos';
+      entry.row.style.display = mine ? '' : 'none';
+    });
+    this.ui.lineBackButton.addEventListener('click', () => this.backToLine());
     this.ui.startButton.addEventListener('click', () => this.begin());
     this.ui.tutorialButton.addEventListener('click', () => this.startMode('tutorial'));
     this.ui.freeButton.addEventListener('click', () => this.startMode('drive'));
@@ -1486,6 +1496,13 @@ export class DriveScene extends Scene {
     this.ui.pauseCard.style.display = 'none';
     this.ui.resultCard.style.display = 'none';
     this.flash('Power on with W, or drag the controller in front of you', 'info');
+  }
+
+  /// Goes back to the line card, so another line can be taken.
+  backToLine() {
+    if (this.state !== 'title') return;
+    click();
+    this.game.start(DriveScene);
   }
 
   /// Takes the service on the line picked: another line is laid afresh and the

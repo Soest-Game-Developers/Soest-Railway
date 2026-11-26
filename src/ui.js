@@ -322,6 +322,14 @@ export function buildHUD(stations, lines) {
 
   const startButton = make('button', 'sr-button', titleCard, 'Take charge of the train');
   startButton.type = 'button';
+  // The line can be changed from the departures as well as picked first.
+  const lineBackButton = make(
+    'button',
+    'sr-button sr-button-quiet',
+    titleCard,
+    'Change the line'
+  );
+  lineBackButton.type = 'button';
   const tutorialButton = make(
     'button',
     'sr-button sr-button-quiet',
@@ -523,6 +531,7 @@ export function buildHUD(stations, lines) {
     lineRows,
     lineButton,
     startButton,
+    lineBackButton,
     departureRows,
     unitRows,
     multipleButton,

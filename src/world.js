@@ -2112,9 +2112,9 @@ const VELUWE_LINE = {
     }
   ],
   departures: [
-    { start: 9 * 3600, time: 'morning', unit: 'sprinter' },
-    { start: 17 * 3600 + 30 * 60, time: 'dusk', unit: 'virm' },
-    { start: 21 * 3600 + 20 * 60, time: 'night', unit: 'flirt' }
+    { start: 9 * 3600, time: 'morning', unit: 'protos' },
+    { start: 17 * 3600 + 30 * 60, time: 'dusk', unit: 'protos' },
+    { start: 21 * 3600 + 20 * 60, time: 'night', unit: 'protos' }
   ],
   signals: [860, 1520, 2140, 2640],
   restrictions: [

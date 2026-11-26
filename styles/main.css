@@ -142,10 +142,13 @@ html, body {
 
 .sr-lamps {
   position: absolute;
-  top: 104px;
-  left: 14px;
+  /* The lamps sit under the score at the top right: the top left corner is
+     where the browser puts its own menus, and they were covering the chips. */
+  top: 92px;
+  right: 14px;
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
   max-width: 250px;
 }

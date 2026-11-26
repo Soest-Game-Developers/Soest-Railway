@@ -13,6 +13,22 @@ let railNoise = null;
 let hornNodes = null;
 let muted = false;
 
+// The songs the service is run to, played one after the other and round
+// again for as long as the game is up. Drop the two downloads from Suno into
+// assets/ under exactly these names and they play; until then the game simply
+// runs quietly.
+const SONGS = [
+  'assets/soest-railway-song.mp3',
+  'assets/soest-grote-spooravontuur.mp3'
+];
+
+let musicGain = null;
+let musicSource = null;
+let musicElement = null;
+let musicBuffers = [];
+let musicIndex = 0;
+let musicStarted = false;
+
 /// Creates or resumes the audio context. Safe to call on every input event.
 export function unlockAudio() {
   if (!ctx) {
@@ -25,11 +41,75 @@ export function unlockAudio() {
   }
   if (ctx.state === 'suspended') ctx.resume();
   startRailNoise();
+  startMusic();
+}
+
+/// Fetches the two songs and plays them in turn. A browser that cannot
+/// decode one of them still runs the game: it is simply quiet.
+export async function startMusic() {
+  if (!ctx || !master || musicStarted) return;
+  musicStarted = true;
+
+  musicGain = ctx.createGain();
+  musicGain.gain.value = 0.45;
+  musicGain.connect(master);
+
+  for (const path of SONGS) {
+    try {
+      const response = await fetch(path);
+      const data = await response.arrayBuffer();
+      musicBuffers.push(await ctx.decodeAudioData(data));
+    } catch (error) {
+      // The song file is not there yet, or this browser cannot decode it.
+      console.info(`Song not loaded: ${path}`);
+      musicBuffers.push(null);
+    }
+  }
+
+  if (musicBuffers.some((buffer) => buffer)) playSong();
+  else playSongElement();
+}
+
+function playSong() {
+  const buffer = musicBuffers[musicIndex];
+  if (!buffer) {
+    musicIndex = (musicIndex + 1) % SONGS.length;
+    if (musicBuffers.some((entry) => entry)) playSong();
+    return;
+  }
+
+  musicSource = ctx.createBufferSource();
+  musicSource.buffer = buffer;
+  musicSource.connect(musicGain);
+  musicSource.onended = () => {
+    musicIndex = (musicIndex + 1) % SONGS.length;
+    playSong();
+  };
+  musicSource.start();
+}
+
+/// The fallback: the browser plays the file itself when the game cannot
+/// decode it, so the songs still come out of the speakers.
+function playSongElement() {
+  try {
+    musicElement = new Audio(SONGS[musicIndex]);
+    musicElement.volume = 0.35;
+    musicElement.muted = muted;
+    musicElement.addEventListener('ended', () => {
+      musicIndex = (musicIndex + 1) % SONGS.length;
+      playSongElement();
+    });
+    const started = musicElement.play();
+    if (started && started.catch) started.catch(() => {});
+  } catch {
+    // No music at all: the game still runs.
+  }
 }
 
 export function setMuted(value) {
   muted = value;
   if (master) master.gain.value = muted ? 0 : 0.5;
+  if (musicElement) musicElement.muted = muted;
 }
 
 export function isMuted() {

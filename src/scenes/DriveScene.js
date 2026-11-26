@@ -193,6 +193,7 @@ export class DriveScene extends Scene {
     this.grade = 0;
     this.slipping = false;
     this.brakeHeat = 0;
+    this.driveHold = 0;
 
     // The time of day, which sets the sky, the colour and strength of the
     // light and how hard the headlights have to work.
@@ -332,6 +333,33 @@ export class DriveScene extends Scene {
     this.ui.resultBoardButton.addEventListener('click', () => this.openBoard());
     this.ui.boardBackButton.addEventListener('click', () => this.closeBoard());
     this.ui.viewButton.addEventListener('click', () => this.toggleView());
+
+    // The outside view's own controls, since its desk is out of reach: power
+    // and brake while held, and the doors on a tap.
+    for (const [button, hold] of [
+      [this.ui.powerButton, 1],
+      [this.ui.brakeButton, -1]
+    ]) {
+      const press = (event) => {
+        event.preventDefault();
+        unlockAudio();
+        this.driveHold = hold;
+        button.classList.add('sr-drive-held');
+      };
+      const release = () => {
+        if (this.driveHold === hold) this.driveHold = 0;
+        button.classList.remove('sr-drive-held');
+      };
+      button.addEventListener('pointerdown', press);
+      button.addEventListener('pointerup', release);
+      button.addEventListener('pointercancel', release);
+      button.addEventListener('pointerleave', release);
+    }
+
+    this.ui.driveDoors.addEventListener('click', (event) => {
+      event.preventDefault();
+      this.toggleDoors();
+    });
 
     const camera = this.game.camera;
     camera.rotation.order = 'YXZ';
@@ -695,6 +723,7 @@ export class DriveScene extends Scene {
       outside ? 'Back to the cab' : 'Outside view'
     );
     this.ui.viewButton.title = outside ? 'Back to the cab' : 'Outside view';
+    this.ui.drive.classList.toggle('sr-shown', outside);
     this.hideTooltip();
     this.flash(
       outside
@@ -1119,6 +1148,10 @@ export class DriveScene extends Scene {
 
     if (powerUp) this.setController(this.controller + dt * 1.0);
     if (brakeDown) this.setController(this.controller - dt * 1.9);
+
+    // The outside view's buttons work the controller exactly as the keys do.
+    if (this.driveHold > 0) this.setController(this.controller + dt * 1.0);
+    else if (this.driveHold < 0) this.setController(this.controller - dt * 1.9);
 
     this.lookTarget = (lookLeft ? 1 : 0) * 0.5 + (lookRight ? 1 : 0) * -0.5;
   }

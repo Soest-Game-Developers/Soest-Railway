@@ -134,6 +134,20 @@ export function buildHUD(stations, lines) {
   // Hovering a control in the cab: what it does, beside the pointer.
   const tooltip = make('div', 'sr-tooltip', root, '');
 
+  // In the outside view the desk is out of reach, so the driving moves onto
+  // the screen: power, the doors and the brake.
+  const drive = make('div', 'sr-drive', root);
+  const driveButton = (label, className) => {
+    const button = make('button', `sr-drive-button ${className}`, drive);
+    button.type = 'button';
+    button.setAttribute('aria-label', label);
+    make('span', 'sr-drive-label', button, label);
+    return button;
+  };
+  const powerButton = driveButton('POWER', 'sr-drive-power');
+  const driveDoors = driveButton('DOORS', 'sr-drive-doors');
+  const brakeButton = driveButton('BRAKE', 'sr-drive-brake');
+
   // --- full screen cards --------------------------------------------------
   const card = (className) => {
     const element = make('div', `sr-card ${className}`);
@@ -253,6 +267,10 @@ export function buildHUD(stations, lines) {
     message,
     warning,
     tooltip,
+    drive,
+    powerButton,
+    driveDoors,
+    brakeButton,
     titleCard,
     startButton,
     departureRows,

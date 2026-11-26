@@ -642,7 +642,52 @@ html, body {
   color: #7f97b4;
 }
 
-/* --- the three units to take, and what each can do --------------------- */
+/* In the outside view the driving moves onto the screen. */
+.sr-drive {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: none;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.sr-drive.sr-shown { display: flex; }
+
+.sr-drive-button {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 78px;
+  height: 56px;
+  border: 1px solid rgba(120, 172, 226, 0.35);
+  border-radius: 13px;
+  background: rgba(12, 22, 36, 0.8);
+  font: 800 10px/1 -apple-system, system-ui, sans-serif;
+  letter-spacing: 0.1em;
+  color: #eaf6ff;
+  cursor: pointer;
+  touch-action: none;
+  transition: background 110ms ease, transform 90ms ease;
+}
+
+.sr-drive-button:active,
+.sr-drive-button.sr-drive-held {
+  background: rgba(63, 143, 212, 0.55);
+  transform: scale(0.97);
+}
+
+.sr-drive-power { color: #8ef0c0; border-color: rgba(120, 235, 180, 0.4); }
+.sr-drive-brake { color: #ff9c8a; border-color: rgba(255, 140, 120, 0.4); }
+.sr-drive-doors { color: #ffd98a; border-color: rgba(255, 200, 110, 0.4); }
+
+/* A short panel keeps the strip clear of the speedo and the next stop. */
+@media (max-height: 560px) {
+  .sr-drive { bottom: 8px; gap: 6px; }
+  .sr-drive-button { width: 64px; height: 44px; font-size: 9px; }
+}
 
 .sr-trains {
   display: flex;

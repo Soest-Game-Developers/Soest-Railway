@@ -2079,6 +2079,168 @@ function buildSnowCover(parent) {
 }
 
 // ---------------------------------------------------------------------------
+// lineside furniture: cabinets, troughing, mileposts and the signal box
+// ---------------------------------------------------------------------------
+
+/// A small white plate with a number on it, in the line's own paint.
+function plateTexture(text) {
+  return signTexture([text], { background: '#f2f4f5', foreground: '#1b2029' });
+}
+
+function buildSignalBox(parent, at) {
+  const group = new THREE.Group();
+  const point = routePoint(at, -13.5);
+  group.position.set(point.x, point.y, point.z);
+  group.rotation.y = -point.theta;
+  parent.add(group);
+
+  const brick = new THREE.MeshStandardMaterial({ color: 0x8c4a38, roughness: 0.95 });
+  const slate = new THREE.MeshStandardMaterial({ color: 0x3b4450, roughness: 0.9 });
+  const pane = new THREE.MeshStandardMaterial({
+    map: glassTexture(),
+    transparent: true,
+    opacity: 0.4,
+    roughness: 0.2,
+    metalness: 0.4,
+    depthWrite: false
+  });
+
+  // The locking room below and the operating floor above it, which is glazed
+  // so the lever frame inside can be seen from the line.
+  place(group, 7, 3.2, 6, 0, 1.6, 0, brick).castShadow = true;
+  place(group, 7.4, 2.8, 6.4, 0, 4.6, 0, brick).castShadow = true;
+
+  for (const side of [-1, 1]) {
+    place(group, 0.06, 2.0, 5.6, side * 3.72, 4.8, 0, pane);
+    place(group, 6.4, 2.0, 0.06, 0, 4.8, side * 3.22, pane);
+  }
+
+  place(group, 8.4, 0.5, 7.4, 0, 6.25, 0, slate).castShadow = true;
+  place(group, 0.9, 1.7, 0.9, 2.6, 7.0, 1.6, brick).castShadow = true;
+
+  // The lever frame, which is what the operating floor is for: a row of
+  // levers with their own colours, in front of the long windows.
+  const leverColours = [0xd23b2a, 0xd9c25a, 0x2f5d9a, 0x2f5d9a, 0x4ade80];
+  place(group, 6.2, 0.16, 0.3, 0, 3.5, -1.5, slate);
+
+  for (let i = 0; i < 11; i++) {
+    const colour = leverColours[i % leverColours.length];
+    const lever = place(
+      group,
+      0.14,
+      0.95,
+      0.14,
+      -3.0 + i * 0.6,
+      4.0,
+      -1.5,
+      new THREE.MeshStandardMaterial({ color: colour, roughness: 0.6 })
+    );
+    lever.castShadow = true;
+  }
+}
+
+function buildLinesideFurniture(parent) {
+  const group = new THREE.Group();
+  parent.add(group);
+  const dummy = new THREE.Object3D();
+
+  // Cable troughing, in short concrete lengths down the cess.
+  const troughStep = 3.2;
+  const troughCount = Math.floor(ROUTE_LENGTH / troughStep);
+  const troughs = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.46, 0.3, troughStep + 0.06),
+    new THREE.MeshStandardMaterial({ color: 0x8a8880, roughness: 1 }),
+    troughCount
+  );
+
+  for (let i = 0; i < troughCount; i++) {
+    const distance = i * troughStep;
+    const spot = routePoint(distance, -5.4);
+    dummy.position.set(spot.x, spot.y + 0.16, spot.z);
+    dummy.rotation.set(0, -spot.theta, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    troughs.setMatrixAt(i, dummy.matrix);
+  }
+  troughs.instanceMatrix.needsUpdate = true;
+  group.add(troughs);
+
+  // Grey relay cabinets every couple of hundred metres, with their doors to
+  // the line and a concrete plinth under them.
+  const cabinetStep = 205;
+  const cabinetCount = Math.floor(ROUTE_LENGTH / cabinetStep);
+  const cabinetMat = new THREE.MeshStandardMaterial({ color: 0x9b9e99, roughness: 0.85 });
+  const plinthMat = new THREE.MeshStandardMaterial({ color: 0x6f6f6a, roughness: 1 });
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x868983, roughness: 0.8 });
+
+  for (let i = 0; i < cabinetCount; i++) {
+    const distance = 150 + i * cabinetStep;
+    const spot = routePoint(distance, -6.5);
+
+    const plinth = place(group, 1.8, 0.26, 1.2, spot.x, spot.y + 0.13, spot.z, plinthMat);
+    plinth.rotation.y = -spot.theta;
+
+    const cabinet = place(group, 1.5, 1.7, 0.9, spot.x, spot.y + 1.0, spot.z, cabinetMat);
+    cabinet.rotation.y = -spot.theta;
+    cabinet.castShadow = true;
+
+    const door = place(group, 0.06, 1.4, 0.7, spot.x, spot.y + 1.0, spot.z, doorMat);
+    door.rotation.y = -spot.theta;
+    // The door is on the face that looks at the line.
+    door.position.x += Math.cos(spot.theta) * 0.77;
+    door.position.z += Math.sin(spot.theta) * 0.77;
+  }
+
+  // White mileposts every half kilometre, with the number on them.
+  const mileStep = 500;
+  const mileCount = Math.floor(ROUTE_LENGTH / mileStep);
+  const white = new THREE.MeshStandardMaterial({ color: 0xeff1f2, roughness: 0.8 });
+
+  for (let i = 1; i <= mileCount; i++) {
+    const distance = i * mileStep;
+    const spot = routePoint(distance, -4.4);
+    const post = new THREE.Group();
+    post.position.set(spot.x, spot.y, spot.z);
+    post.rotation.y = -spot.theta;
+    group.add(post);
+
+    place(post, 0.16, 1.5, 0.16, 0, 0.75, 0, white).castShadow = true;
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.62, 0.62),
+      new THREE.MeshBasicMaterial({
+        map: plateTexture(String(i)),
+        side: THREE.DoubleSide
+      })
+    );
+    face.position.set(0, 1.75, 0);
+    post.add(face);
+  }
+
+  // A white speed repeater before each restriction, with the limit on it.
+  for (const restriction of SPEED_RESTRICTIONS) {
+    const spot = routePoint(restriction.from - 70, -3.9);
+    const repeater = new THREE.Group();
+    repeater.position.set(spot.x, spot.y, spot.z);
+    repeater.rotation.y = -spot.theta;
+    group.add(repeater);
+
+    place(repeater, 0.12, 1.7, 0.12, 0, 0.85, 0, white).castShadow = true;
+    const plate = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.0, 1.0),
+      new THREE.MeshBasicMaterial({
+        map: plateTexture(String(restriction.limit)),
+        side: THREE.DoubleSide
+      })
+    );
+    plate.position.set(0, 1.9, 0);
+    repeater.add(plate);
+  }
+
+  // The signal box at the junction, beside the pointwork.
+  buildSignalBox(group, POINTWORK.from);
+}
+
+// ---------------------------------------------------------------------------
 // the world
 // ---------------------------------------------------------------------------
 
@@ -2214,6 +2376,9 @@ export function buildWorld(root, time, weather) {
   // The country the line runs through, and the terminus it starts from.
   buildLineside(world);
   buildUtrecht(world, shared);
+
+  // The small things that make a line read as a railway.
+  buildLinesideFurniture(world);
 
   // --- landmarks: the tunnel, the viaduct and the level crossing ---------
   buildTunnel(world, LANDMARKS.tunnel.from, LANDMARKS.tunnel.to);

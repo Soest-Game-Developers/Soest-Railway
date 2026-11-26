@@ -401,12 +401,15 @@ export function buildCab(root) {
   });
   interactives.push(reverserLever);
 
-  // Windscreen wipers, drawn in front of the glass.
+  // Windscreen wipers, drawn in front of the glass. They park out of sight
+  // below the glass while they are switched off, so they are only in the
+  // picture while they are actually working.
   const wipers = [];
   for (const side of [-1, 1]) {
     const wiper = new THREE.Group();
-    wiper.position.set(side * 0.42, WIN_BOTTOM + 0.06, FRONT_Z - 0.07);
+    wiper.position.set(side * 0.42, WIN_BOTTOM + 0.06 - 1.0, FRONT_Z - 0.07);
     wiper.rotation.x = 0.2;
+    wiper.rotation.z = side * 1.15;
     group.add(wiper);
 
     const blade = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.78, 0.025), MATERIALS.dark);
@@ -630,13 +633,20 @@ export function buildCab(root) {
 
       cabLight.intensity = state.cabLight ? 9 : 0;
 
-      // Wipers sweep together, and stop where they are when switched off.
+      // Wipers sweep together while they are switched on, and drop out of
+      // sight below the glass the moment they are switched off.
       if (state.wipers) wiperPhase += dt * 3.4;
       for (const wiper of wipers) {
+        const parkedY = WIN_BOTTOM + 0.06 - 1.0;
+        const runningY = WIN_BOTTOM + 0.06;
+        const targetY = state.wipers ? runningY : parkedY;
+        wiper.group.position.y +=
+          (targetY - wiper.group.position.y) * Math.min(1, dt * 7);
+
         const swing = Math.sin(wiperPhase) * 0.85 * wiper.side + 0.15 * wiper.side;
-        wiper.group.rotation.z = state.wipers
-          ? swing
-          : wiper.group.rotation.z + (0.15 * wiper.side - wiper.group.rotation.z) * Math.min(1, dt * 4);
+        const target = state.wipers ? swing : wiper.side * 1.15;
+        wiper.group.rotation.z +=
+          (target - wiper.group.rotation.z) * Math.min(1, dt * 9);
       }
 
       // Rain keeps running down the glass until the wipers are switched on and

@@ -17,6 +17,7 @@ import {
   buildEmergencyRestriction,
   setWorldLine,
   setWorking,
+  setCalls,
   LANDMARKS
 } from '../world.js';
 import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
@@ -399,6 +400,13 @@ export class DriveScene extends Scene {
     this.yards = world.yards || [];
     this.cargoWork = null;
     this.cargoTotals = { loaded: 0, done: 0, left: 0 };
+
+    // The working booked: its own stopping pattern, and its own train number
+    // where the festival timetable books one. The world is laid out along the
+    // whole line, and the run is then worked at the calls it books.
+    this.departureNumber = (DEPARTURES[this.departureIndex] || {}).number || '';
+    this.callsKey = ((DEPARTURES[this.departureIndex] || {}).calls || []).join(',');
+    setCalls((DEPARTURES[this.departureIndex] || {}).calls);
     this.landmarks = world.landmarks;
     this.depot = world.depot;
     this.shuntStep = null;
@@ -513,8 +521,8 @@ export class DriveScene extends Scene {
     this.ui = buildHUD(STATIONS, DEPARTURES);
     // The line is picked first, on a card of its own, and the departures
     // come after it; a line already picked goes straight to the departures.
-    this.screen = this.line ? 'picker' : 'line';
-    this.ui.lineCard.style.display = this.line ? 'none' : 'flex';
+    this.ready = false;
+    this.showScreen(this.line ? 'picker' : 'line');
     this.ui.lineButton.addEventListener('click', () => this.takeLine('soest'));
     this.ui.lineBusButton.addEventListener('click', () => this.takeBus());
     this.ui.lineRows.forEach((entry, index) => {
@@ -539,7 +547,16 @@ export class DriveScene extends Scene {
     this.ui.departureRows.forEach((entry, index) => {
       entry.row.addEventListener('click', () => this.chooseDeparture(index));
     });
-    this.chooseDeparture(this.departureIndex, true);    this.ui.unitRows.forEach((entry, index) => {
+    this.chooseDeparture(this.departureIndex, true);
+    // What the picker offers: the passenger services, the goods workings, or
+    // the town bus out on the road beside the line.
+    this.ui.jobPassenger.addEventListener('click', () => this.chooseJob('passengers'));
+    this.ui.jobCargo.addEventListener('click', () => this.chooseJob('cargo'));
+    this.ui.jobBus.addEventListener('click', () => this.chooseJob('bus'));
+    this.chooseJob('passengers', true);
+    this.ready = true;
+
+    this.ui.unitRows.forEach((entry, index) => {
       entry.row.addEventListener('click', () => this.chooseUnit(index));
     });
     this.chooseUnit(this.unitIndex, true);
@@ -1529,6 +1546,52 @@ export class DriveScene extends Scene {
     this.flash('Power on with W, or drag the controller in front of you', 'info');
   }
 
+  /// Puts one screen up and takes the others down. The line card and the
+  /// departures are never on screen together, so the picker always reads as
+  /// one card rather than two cards laid over each other.
+  showScreen(name) {
+    this.screen = name;
+    const ui = this.ui;
+    if (!ui) return;
+    ui.lineCard.style.display = name === 'line' ? 'flex' : 'none';
+    ui.titleCard.style.display = name === 'picker' ? 'flex' : 'none';
+  }
+
+  /// Picks what the picker offers: the passenger services, the goods
+  /// workings, or the town bus on the road beside the line.
+  chooseJob(job, silent = false) {
+    if (job === 'bus') {
+      this.takeBus();
+      return;
+    }
+
+    const cargo = job === 'cargo';
+    this.jobs = cargo ? 'cargo' : 'passengers';
+    if (!silent) click();
+
+    // Each working is listed where it belongs: a goods working is not offered
+    // among the passenger services, or the other way round.
+    let first = -1;
+    this.ui.departureRows.forEach((entry, index) => {
+      const departure = DEPARTURES[index] || {};
+      const mine = Boolean(departure.cargo) === cargo;
+      entry.row.style.display = mine ? '' : 'none';
+      if (mine && first < 0) first = index;
+    });
+
+    const passengerChosen = !cargo;
+    this.ui.jobPassenger.setAttribute('aria-pressed', passengerChosen ? 'true' : 'false');
+    this.ui.jobCargo.setAttribute('aria-pressed', cargo ? 'true' : 'false');
+    this.ui.jobBus.setAttribute('aria-pressed', 'false');
+    this.ui.jobPassenger.classList.toggle('sr-job-chosen', passengerChosen);
+    this.ui.jobCargo.classList.toggle('sr-job-chosen', cargo);
+    this.ui.jobBus.classList.remove('sr-job-chosen');
+
+    // The working already chosen is kept while it is in the list.
+    const chosenIsMine = first >= 0 && Boolean((DEPARTURES[this.chosen] || {}).cargo) === cargo;
+    if (!chosenIsMine && first >= 0) this.chooseDeparture(first, true);
+  }
+
   /// Goes back to the line card, so another line can be taken.
   backToLine() {
     if (this.state !== 'title') return;
@@ -1545,9 +1608,7 @@ export class DriveScene extends Scene {
     click();
 
     if (id === this.line) {
-      this.screen = 'picker';
-      this.ui.lineCard.style.display = 'none';
-      this.ui.titleCard.style.display = 'flex';
+      this.showScreen('picker');
       return;
     }
 
@@ -1574,6 +1635,13 @@ export class DriveScene extends Scene {
       entry.row.setAttribute('aria-pressed', picked ? 'true' : 'false');
     });
     if (!silent) click();
+
+    // A working with a stopping pattern of its own is laid afresh, so the run
+    // is worked at the platforms its pattern books.
+    const key = ((DEPARTURES[this.chosen] || {}).calls || []).join(',');
+    if (this.ready && key !== this.callsKey) {
+      this.game.start(DriveScene, this.chosen, null, false, this.mode, false, this.line);
+    }
   }
 
   pause() {
@@ -3303,7 +3371,9 @@ export class DriveScene extends Scene {
       ui.nextPlatform.textContent =
         this.working === 'freight'
           ? `${station.cargo === 'coal' ? 'Coal' : 'Containers'} · dock`
-          : `Platform ${this.platformOf(this.stationIndex)}`;
+          : `Platform ${this.platformOf(this.stationIndex)}${
+              this.departureNumber ? ` · trein ${this.departureNumber}` : ''
+            }`;
       ui.nextDistance.textContent =
         this.stopPhase === 'stopped'
           ? (this.working === 'freight' ? 'At the dock' : 'At the platform')

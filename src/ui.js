@@ -292,6 +292,20 @@ export function buildHUD(stations, lines) {
   make('div', 'sr-picker-kicker', titleCard, 'Utrecht Centraal · departures');
   make('h1', 'sr-card-heading', titleCard, 'Soest Openbaar Vervoer');
 
+  // The work to take on: a passenger service, a goods working, or the town
+  // bus out on the road beside the line.
+  make('div', 'sr-picker-kicker', titleCard, 'The working');
+  const jobs = make('div', 'sr-jobs', titleCard);
+  const jobButton = (label) => {
+    const button = make('button', 'sr-job', jobs, label);
+    button.type = 'button';
+    button.setAttribute('aria-pressed', 'false');
+    return button;
+  };
+  const jobPassenger = jobButton('Passenger service');
+  const jobCargo = jobButton('Cargo working');
+  const jobBus = jobButton('Town bus');
+
   const departureList = make('div', 'sr-departures', titleCard);
   // A departure is the hour and the time of day. The weather is not listed:
   // every run draws its own, so there is nothing to promise on the card.
@@ -300,7 +314,12 @@ export function buildHUD(stations, lines) {
     row.type = 'button';
     row.setAttribute('aria-pressed', 'false');
     const time = make('span', 'sr-departure-time', row, clockFace(entry.start));
-    make('span', 'sr-departure-weather', row, entry.cargo || 'to Baarn');
+    make(
+      'span',
+      'sr-departure-weather',
+      row,
+      entry.number ? `Trein ${entry.number}` : entry.cargo || 'to Baarn'
+    );
     make('span', 'sr-departure-day', row, timeName(entry.time));
     return { row, time };
   });
@@ -545,6 +564,9 @@ export function buildHUD(stations, lines) {
     lineBusButton,
     startButton,
     lineBackButton,
+    jobPassenger,
+    jobCargo,
+    jobBus,
     departureRows,
     unitRows,
     multipleButton,

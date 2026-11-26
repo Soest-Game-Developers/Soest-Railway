@@ -91,7 +91,28 @@ export let DEPARTURES = [
   { start: 21 * 3600 + 5 * 60, time: 'night', unit: 'flirt' },
   // The goods working: its own running time and the cargo it carries, named
   // on the picker beside the passenger services.
-  { start: 6 * 3600 + 40 * 60, time: 'morning', unit: 'freight', cargo: 'Containers for Baarn yard' }
+  { start: 6 * 3600 + 40 * 60, time: 'morning', unit: 'freight', cargo: 'Containers for Baarn yard' },
+  // The festival workings: the old stock on workings of its own, each with its
+  // own train number, its own hour and its own stopping pattern, booked
+  // beside the normal service and calling where its pattern says.
+  {
+    start: 10 * 3600 + 15 * 60,
+    time: 'morning',
+    unit: 'hondekop',
+    festival: true,
+    number: '8042',
+    destination: 'Baarn',
+    calls: [0, 2, 4]
+  },
+  {
+    start: 15 * 3600,
+    time: 'dusk',
+    unit: 'mat64v',
+    festival: true,
+    number: '8210',
+    destination: 'Baarn',
+    calls: [1, 3, 4]
+  }
 ];
 
 /// Where the colour-light signals stand, in route metres. Each one sits out
@@ -939,35 +960,48 @@ function buildPoster(group, station, m) {
   ctx.font = 'bold 54px -apple-system, system-ui, sans-serif';
   ctx.fillText(station.name, 256, 120);
 
-  DEPARTURES.forEach((departure, index) => {
-    const top = 200 + index * 162;
+  // The day's workings, each with its hour and where it runs: a historical
+  // working is listed by its train number, beside the normal service.
+  const rows = DEPARTURES;
+  const rowHeight = Math.min(162, (760 - 200) / Math.max(1, rows.length));
+  const big = Math.round(rowHeight * 0.4);
+
+  rows.forEach((departure, index) => {
+    const top = 186 + index * rowHeight;
 
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(28, top + 124);
-    ctx.lineTo(484, top + 124);
+    ctx.moveTo(28, top + rowHeight - 14);
+    ctx.lineTo(484, top + rowHeight - 14);
     ctx.stroke();
 
     const hours = Math.floor(departure.start / 3600);
     const minutes = Math.floor((departure.start % 3600) / 60);
     ctx.textAlign = 'left';
     ctx.fillStyle = '#ffc917';
-    ctx.font = 'bold 62px -apple-system, system-ui, sans-serif';
+    ctx.font = `bold ${big}px -apple-system, system-ui, sans-serif`;
     ctx.fillText(
       `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`,
       30,
-      top + 76
+      top + big
     );
 
+    // A historical working is named by its number; the rest of the day by the
+    // unit it is worked with.
     const unit = UNITS.find((entry) => entry.id === departure.unit);
+    const small = Math.round(big * 0.6);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 34px -apple-system, system-ui, sans-serif';
-    ctx.fillText(unit ? unit.name : 'Sprinter', 484, top + 52);
-    ctx.font = '500 26px -apple-system, system-ui, sans-serif';
+    ctx.font = `bold ${small}px -apple-system, system-ui, sans-serif`;
+    ctx.fillText(
+      departure.number ? `Trein ${departure.number}` : unit ? unit.name : 'Sprinter',
+      484,
+      top + small
+    );
+    ctx.font = `500 ${Math.round(big * 0.48)}px -apple-system, system-ui, sans-serif`;
     ctx.fillStyle = '#cfe0f5';
-    ctx.fillText('Utrecht – Baarn', 484, top + 94);
+    ctx.fillText(departure.destination || 'Utrecht – Baarn', 484, top + big * 1.15);
   });
 
   ctx.textAlign = 'left';
@@ -2125,7 +2159,18 @@ const VELUWE_LINE = {
     { start: 9 * 3600, time: 'morning', unit: 'protos' },
     { start: 17 * 3600 + 30 * 60, time: 'dusk', unit: 'protos' },
     { start: 21 * 3600 + 20 * 60, time: 'night', unit: 'protos' },
-    { start: 7 * 3600 + 10 * 60, time: 'morning', unit: 'freight', cargo: 'Coal for Barneveld yard' }
+    { start: 7 * 3600 + 10 * 60, time: 'morning', unit: 'freight', cargo: 'Coal for Barneveld yard' },
+    // The festival working: the old diesel on a pattern of its own, booked
+    // beside the normal service.
+    {
+      start: 12 * 3600 + 30 * 60,
+      time: 'morning',
+      unit: 'planu',
+      festival: true,
+      number: '7225',
+      destination: 'Ede-Wageningen',
+      calls: [0, 2, 5]
+    }
   ],
   signals: [860, 1520, 2140, 2445, 2640],
   restrictions: [
@@ -2220,6 +2265,28 @@ export function setWorking(kind) {
   working = freight ? 'freight' : 'passengers';
   const line = lineId() === 'veluwe' ? VELUWE_LINE : SOEST_LINE;
   STATIONS = freight ? CARGO[lineId() === 'veluwe' ? 'veluwe' : 'soest'] : line.stations;
+}
+
+
+/// Picks the stations a working calls at. A historical working books its own
+/// stopping pattern, so the run is worked at those platforms alone, while the
+/// world itself is laid out along the whole line.
+export function setCalls(indexes) {
+  const line = lineId() === 'veluwe' ? VELUWE_LINE : SOEST_LINE;
+  const full = working === 'freight'
+    ? CARGO[lineId() === 'veluwe' ? 'veluwe' : 'soest']
+    : line.stations;
+
+  if (!indexes || !indexes.length) {
+    STATIONS = full;
+    return;
+  }
+
+  // Only the calls the pattern books, in the order the line runs.
+  STATIONS = indexes
+    .map((index) => full[index])
+    .filter(Boolean)
+    .sort((a, b) => a.at - b.at);
 }
 
 

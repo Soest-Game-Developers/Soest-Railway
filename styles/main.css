@@ -663,7 +663,36 @@ html, body {
   padding: 28px;
   text-align: center;
   overflow-y: auto;
-  background: radial-gradient(ellipse at 50% 38%, rgba(11, 22, 38, 0.62), rgba(3, 7, 13, 0.86));
+  /* Nearly opaque: a card that lets the one behind it read through is a card
+     the driver cannot read. */
+  background: radial-gradient(ellipse at 50% 38%, rgba(11, 22, 38, 0.97), rgba(3, 7, 13, 0.99));
+}
+
+/* --- the working: what the picker is offering --------------------------- */
+
+.sr-jobs {
+  display: flex;
+  gap: 8px;
+  width: min(430px, 92%);
+  margin: 2px 0 4px;
+}
+
+.sr-job {
+  flex: 1;
+  padding: 9px 8px;
+  border: 1px solid rgba(120, 172, 226, 0.25);
+  border-radius: 10px;
+  background: rgba(12, 22, 36, 0.75);
+  font: 700 12px/1.2 -apple-system, system-ui, sans-serif;
+  color: #dfeaf6;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.sr-job.sr-job-chosen {
+  background: rgba(63, 143, 212, 0.32);
+  border-color: #6cc0ff;
+  color: #eaf6ff;
 }
 
 .sr-card-heading {

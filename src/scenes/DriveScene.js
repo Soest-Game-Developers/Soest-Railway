@@ -26,6 +26,7 @@ import { routePoint, routeCurvature, routeGrade, ROUTE_LENGTH } from '../route.j
 import { unitById, UNITS } from '../units.js';
 import { buildTraffic } from '../traffic.js';
 import { buildFreight } from '../freight.js';
+import { buildLife } from '../life.js';
 import { buildHUD } from '../ui.js';
 import {
   unlockAudio,
@@ -370,6 +371,9 @@ export class DriveScene extends Scene {
     this.lampGlow = world.lampGlow;
     this.lampGlow.visible = time.lampGlow;
     this.signals = world.signals;
+    // The life about the stations and the crossing, which works by itself.
+    this.life = buildLife(STATIONS, world.crossing);
+    this.root.add(this.life.group);
     for (const signal of this.signals) {
       signal.passed = false;
       signal.awsFired = false;
@@ -1807,6 +1811,7 @@ export class DriveScene extends Scene {
       this.updateSparks(dt);
       if (this.traffic) this.updateTraffic(dt);
       if (this.freight) this.updateFreight(dt);
+      this.life.update(dt, this.distance);
       this.updateRoute(dt);
       this.updateRadio(dt);
       this.crowd.update(dt);

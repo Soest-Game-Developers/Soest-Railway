@@ -2140,14 +2140,24 @@ function buildCrossing(parent, at) {
     roughness: 0.4
   });
 
+  // The barrier arms, on their pivots, so they can lift once the train is
+  // past and drop again for the next one.
+  const barriers = [];
   for (const side of [-1, 1]) {
     const pole = place(group, 0.28, 3.0, 0.28, side * 10.5, 1.5, 5.6, post);
     pole.castShadow = true;
-    place(group, 2.0, 0.9, 0.16, side * 10.5, 3.4, 5.6, arm);
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 10.5, 3.0, 5.6);
+    group.add(pivot);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.12, 0.16), arm);
+    bar.position.set(side * 1.0, 0.4, 0);
+    pivot.add(bar);
+    barriers.push({ pivot, side });
     const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), lamp);
     beacon.position.set(side * 10.5, 3.1, 5.75);
     group.add(beacon);
   }
+  group.userData.barriers = barriers;
 
   // A lane of waiting cars on the near side, and two the other way.
   const carColours = [0x8a2c2c, 0x2f4a6b, 0x6b6b6b, 0x2f5d3f];
@@ -2165,6 +2175,8 @@ function buildCrossing(parent, at) {
   for (let i = 0; i < 2; i++) {
     car(-16 - i * 5.6, -10 + i * 0.5, carColours[(i + 2) % carColours.length]);
   }
+
+  return group;
 }
 
 // ---------------------------------------------------------------------------
@@ -3075,7 +3087,7 @@ export function buildWorld(root, time, weather) {
   // --- landmarks: the tunnel, the viaduct and the level crossing ---------
   buildTunnel(world, LANDMARKS.tunnel.from, LANDMARKS.tunnel.to);
   buildViaduct(world, LANDMARKS.viaduct.from, LANDMARKS.viaduct.to);
-  buildCrossing(world, LANDMARKS.crossing.at);
+  const crossing = buildCrossing(world, LANDMARKS.crossing.at);
 
   // Snow settles over the whole line when the day turns to it, and the leaves
   // of an autumn day blow across it.
@@ -3157,6 +3169,7 @@ export function buildWorld(root, time, weather) {
     restrictions,
     lampGlow,
     landmarks: LANDMARKS,
-    depot: DEPOT
+    depot: DEPOT,
+    crossing
   };
 }

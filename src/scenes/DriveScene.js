@@ -22,6 +22,7 @@ import { buildRainfall } from '../rainfall.js';
 import { recordRun } from '../scores.js';
 import { routePoint, routeCurvature, routeGrade } from '../route.js';
 import { unitById, UNITS } from '../units.js';
+import { buildTraffic } from '../traffic.js';
 import { buildHUD } from '../ui.js';
 import {
   unlockAudio,
@@ -307,6 +308,11 @@ export class DriveScene extends Scene {
     this.chasePinch = 0;
     this.train = buildTrain(this.unit);
     this.root.add(this.train.group);
+
+    // The other trains on the line: two passing the other way down the far
+    // road, and one standing beyond the next signal on our own road.
+    this.traffic = buildTraffic();
+    this.root.add(this.traffic.group);
 
     // The crowd waiting on every platform.
     this.crowd = buildPassengers(STATIONS);
@@ -1131,6 +1137,7 @@ export class DriveScene extends Scene {
       this.clock += dt;
       this.readHeldKeys(dt);
       this.stepTrain(dt);
+      this.updateTraffic(dt);
       this.updateRoute(dt);
     }
 
@@ -1266,6 +1273,72 @@ export class DriveScene extends Scene {
       }
     }
     return null;
+  }
+
+  /// The other trains on the line: two running the other way down the far
+  /// road, and the unit standing beyond the next signal on our own road.
+  updateTraffic(dt) {
+    const traffic = this.traffic;
+
+    for (const car of traffic.passers) {
+      car.distance -= 38 * dt;
+      if (car.distance < -320) car.distance = ROUTE_LENGTH + 420;
+      if (car.distance > ROUTE_LENGTH + 420) car.distance = -320;
+    }
+
+    const ahead = traffic.ahead;
+    const guard = this.signals.find((signal) => !signal.passed);
+
+    if (!guard) {
+      ahead.standing = false;
+      ahead.guard = null;
+    } else if (
+      guard.red &&
+      this.distance < guard.at - 20 &&
+      ahead.guard !== guard
+    ) {
+      // The signal is at danger for the unit standing beyond it.
+      ahead.guard = guard;
+      ahead.distance = guard.at + 130;
+      ahead.standing = true;
+    }
+
+    if (!ahead.standing && ahead.guard) {
+      // The signal has come off: the unit it was holding goes on ahead.
+      ahead.distance += 22 * dt;
+    }
+
+    // Catching up the unit ahead is a collision, which is what the signal
+    // was there to prevent in the first place.
+    if (
+      ahead.guard &&
+      ahead.guard.passed &&
+      Math.abs(this.distance - ahead.distance) < 18
+    ) {
+      this.addPenalty(250, 'Ran into the train ahead', true);
+      this.speed = 0;
+      this.finish();
+      return;
+    }
+
+    for (const car of [ahead, ...traffic.passers]) {
+      const gap = Math.abs(car.distance - this.distance);
+      car.model.group.visible = gap < 720;
+
+      const point = routePoint(car.distance, car.lateral);
+      car.model.group.position.set(point.x, point.y, point.z);
+      car.model.group.rotation.set(
+        0,
+        -point.theta + (car.backs ? Math.PI : 0),
+        0
+      );
+      car.model.sync(dt, {
+        speed: car.standing ? 0 : car.backs ? -30 : 22,
+        headlights: true,
+        glow: this.timeOfDay.headlightGlow,
+        doorsOpen: false
+      });
+    }
   }
 
   updateRoute(dt) {

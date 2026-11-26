@@ -37,6 +37,7 @@ import {
   setFreightNoise,
   freightHorn,
   sparkCrackle,
+  crossingDing,
   guardWhistle as guardWhistleSound,
   successTone,
   failTone,
@@ -222,6 +223,9 @@ export class DriveScene extends Scene {
     this.neutralFlash = 0;
     this.sparkCrackleTimer = 0;
     this.neutralSections = [1120, 1820, 2460].map((at) => ({ at, done: false }));
+    // The bell at the level crossing, which only rings as the train comes up
+    // to it with the barriers down.
+    this.bellTimer = 0;
 
     // The walk-round, which happens before the service is taken: the unit is
     // checked over from the outside, and the card is dark until it has been.
@@ -1822,6 +1826,17 @@ export class DriveScene extends Scene {
       if (this.traffic) this.updateTraffic(dt);
       if (this.freight) this.updateFreight(dt);
       this.life.update(dt, this.distance);
+      // The bell rings at the crossing only as the train comes up to it,
+      // and stops the moment the barriers are up.
+      if (this.life.ringing && Math.abs(this.distance - 250) < 230) {
+        this.bellTimer -= dt;
+        if (this.bellTimer <= 0) {
+          crossingDing();
+          this.bellTimer = 1.25;
+        }
+      } else {
+        this.bellTimer = 0;
+      }
       this.updateRoute(dt);
       this.updateRadio(dt);
       this.crowd.update(dt);

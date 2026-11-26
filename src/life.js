@@ -5,7 +5,6 @@
 
 import * as THREE from 'three';
 import { routePoint } from './route.js';
-import { guardWhistle as staffWhistle } from './audio.js';
 import { buildPerson } from './person.js';
 
 const PAINT = [0xb3402f, 0x2f5f8a, 0xdfe3e6, 0x3b3f44, 0x8a8f95, 0x6a7f4a];
@@ -109,15 +108,21 @@ export function buildLife(stations, crossing) {
   }
 
   let barriersOpen = false;
-  let held = 0;
-  let rest = 0;
+  let flashClock = 0;
+  let ringing = false;
 
   return {
     group,
 
+    /// Whether the crossing is warning: the lamps flash and the bell rings.
+    get ringing() {
+      return ringing;
+    },
+
     /// One frame of the life about the line: the cars and the people go
-    /// about their business, and the crossing queue waits, draws away and
-    /// comes back again as the barriers work.
+    /// about their business, and the crossing warns as the train comes up to
+    /// it — the red lamps flashing, the queue held with its brake lights
+    /// on — until it has passed and the barriers lift for the road again.
     update(dt, playerDistance) {
       for (const drive of drivers) {
         drive.distance += drive.speed * dt;
@@ -158,7 +163,6 @@ export function buildLife(stations, crossing) {
           if (step >= 1) {
             member.phase = 'whistle';
             member.timer = 0;
-            staffWhistle();
           }
         } else if (member.phase === 'whistle') {
           if (member.timer > 1.5) {
@@ -181,31 +185,28 @@ export function buildLife(stations, crossing) {
           -point.theta + (member.phase === 'whistle' ? Math.PI / 2 : 0);
       }
 
-      // The barriers drop as the train comes up to the crossing and lift
-      // once it has gone through it; the queue waits with its brake lights
-      // on while they are down.
       if (!crossing) return;
-      const at = crossing.position;
-      const near = Math.abs(playerDistance - 250) < 620;
 
-      if (!barriersOpen) {
-        if (playerDistance > 290) {
-          barriersOpen = true;
-          held = 0;
-        }
-      } else {
-        held += dt;
-        if (held > 11) {
-          barriersOpen = false;
-          rest = 0;
-          queue.forEach((entry, index) => {
-            entry.x = 8 - index * 5.4;
-            entry.model.group.visible = true;
-            entry.model.group.position.x = entry.x;
-            entry.model.brake.emissiveIntensity = 1.3;
-          });
-        }
+      // The crossing is closed for the train as it comes up to it, and the
+      // road runs again once it has gone through: the queue waits with its
+      // brake lights on, and then draws away.
+      const gap = playerDistance - 250;
+      if (!barriersOpen && gap >= 40) {
+        barriersOpen = true;
+        ringing = false;
+        queue.forEach((entry, index) => {
+          entry.model.brake.emissiveIntensity = 0.05;
+        });
       }
+
+      ringing = !barriersOpen && gap > -280 && gap < 40;
+
+      // The lamps flash on the posts while it is warning, and go out once
+      // the barriers are up.
+      const lamps = crossing.userData.lamps;
+      flashClock += dt;
+      const lit = ringing && Math.floor(flashClock / 0.26) % 2 === 0;
+      if (lamps) lamps.material.emissiveIntensity = lit ? 1.9 : 0.06;
 
       const target = barriersOpen ? 1.1 : 0;
       for (const barrier of crossing.userData.barriers || []) {
@@ -219,10 +220,9 @@ export function buildLife(stations, crossing) {
           entry.x -= 7 * dt;
           if (entry.x < -44) entry.model.group.visible = false;
           entry.model.group.position.x = entry.x;
+        } else {
+          entry.model.brake.emissiveIntensity = 1.3;
         }
-      }
-      if (!barriersOpen && near) {
-        for (const entry of queue) entry.model.brake.emissiveIntensity = 1.3;
       }
     }
   };

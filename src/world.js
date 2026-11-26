@@ -2141,8 +2141,10 @@ function buildCrossing(parent, at) {
   });
 
   // The barrier arms, on their pivots, so they can lift once the train is
-  // past and drop again for the next one.
+  // past and drop again for the next one, with the red lamps that flash on
+  // the posts while the crossing is closed.
   const barriers = [];
+  const beacons = [];
   for (const side of [-1, 1]) {
     const pole = place(group, 0.28, 3.0, 0.28, side * 10.5, 1.5, 5.6, post);
     pole.castShadow = true;
@@ -2153,11 +2155,17 @@ function buildCrossing(parent, at) {
     bar.position.set(side * 1.0, 0.4, 0);
     pivot.add(bar);
     barriers.push({ pivot, side });
-    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), lamp);
-    beacon.position.set(side * 10.5, 3.1, 5.75);
-    group.add(beacon);
+
+    for (const offset of [-0.34, 0.34]) {
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), lamp);
+      beacon.position.set(side * 10.5 + offset, 3.1, 5.78);
+      group.add(beacon);
+      beacons.push(beacon);
+    }
   }
   group.userData.barriers = barriers;
+  group.userData.lamps = { material: lamp, beacons };
+  lamp.emissiveIntensity = 0.15;
 
   // A lane of waiting cars on the near side, and two the other way.
   const carColours = [0x8a2c2c, 0x2f4a6b, 0x6b6b6b, 0x2f5d3f];

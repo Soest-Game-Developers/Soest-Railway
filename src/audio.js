@@ -368,3 +368,11 @@ export function sparkCrackle() {
   blip(2400, 0.06, { type: 'square', gain: 0.05, sweep: -1600 });
   window.setTimeout(() => blip(1800, 0.05, { type: 'square', gain: 0.04, sweep: -1100 }), 55);
 }
+
+
+/// The bell at the level crossing: a bright, quick double ding.
+export function crossingDing() {
+  if (!ctx) return;
+  blip(1320, 0.16, { type: 'triangle', gain: 0.11 });
+  window.setTimeout(() => blip(990, 0.2, { type: 'triangle', gain: 0.09 }), 150);
+}

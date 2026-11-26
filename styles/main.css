@@ -428,6 +428,12 @@ html, body {
   transition: transform 90ms ease, background-color 120ms ease;
 }
 
+/* Back to the home screen, which sits under the camera swap. */
+.sr-home-button {
+  margin-top: 6px;
+  background-image: var(--icon-house);
+}
+
 /* The button names itself, so nothing on the screen is an icon alone. */
 .sr-view-label { white-space: nowrap; }
 

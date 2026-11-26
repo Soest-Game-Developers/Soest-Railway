@@ -27,5 +27,7 @@ camera.position.set(0, 2.7, 0);
 
 // On window so the running game can be inspected from outside the module graph.
 window.game = new SceneManager(renderer, camera, stage);
+// The home screen is where the game opens, and the home button goes back to.
+window.game.home = BootScene;
 window.game.start(BootScene);
 window.game.run();

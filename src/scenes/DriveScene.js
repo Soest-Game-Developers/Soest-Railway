@@ -88,7 +88,8 @@ const HANDLED_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'Space', 'Enter', 'Escape', 'KeyP', 'KeyE', 'KeyF', 'KeyQ',
-  'KeyL', 'KeyV', 'KeyC', 'KeyM', 'KeyR', 'KeyT', 'KeyX', 'KeyB', 'KeyG'
+  'KeyL', 'KeyV', 'KeyC', 'KeyM', 'KeyR', 'KeyT', 'KeyX', 'KeyB', 'KeyG',
+  'KeyH'
 ]);
 
 /// What each control on the desk does, said beside the pointer on hover.
@@ -478,6 +479,7 @@ export class DriveScene extends Scene {
     this.ui.resultBoardButton.addEventListener('click', () => this.openBoard());
     this.ui.boardBackButton.addEventListener('click', () => this.closeBoard());
     this.ui.viewButton.addEventListener('click', () => this.toggleView());
+    this.ui.homeButton.addEventListener('click', () => this.goHome());
     this.ui.radioButton.addEventListener('click', () => this.answerRadio());
     this.ui.walkRoundButton.addEventListener('click', () => this.openWalkRound());
     this.ui.walkTakeButton.addEventListener('click', () => this.takeCharge());
@@ -744,6 +746,7 @@ export class DriveScene extends Scene {
         case 'KeyR': this.answerRadio(); break;
         case 'KeyX': this.toggleEmergency(); break;
         case 'KeyT': this.toggleView(); break;
+        case 'KeyH': this.goHome(); break;
         case 'KeyM': this.toggleMute(); break;
         case 'Space': this.startHorn(); break;
         case 'Escape':
@@ -1161,6 +1164,14 @@ export class DriveScene extends Scene {
       this.ui.multipleNote.textContent =
         `2 × ${UNITS[this.chosenUnit].name} in multiple`;
     }
+  }
+
+  /// Back to the home screen, from wherever the run has got to.
+  goHome() {
+    this.stopHorn();
+    setRailNoise(0);
+    setFreightNoise(0);
+    this.game.start(this.game.home);
   }
 
   /// Swaps the camera between the driving cab and a chase view behind and

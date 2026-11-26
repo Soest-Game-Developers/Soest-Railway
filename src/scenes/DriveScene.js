@@ -30,6 +30,7 @@ import {
   click,
   awsAlert,
   chime,
+  guardWhistle as guardWhistleSound,
   successTone,
   failTone,
   hornStart,
@@ -77,7 +78,7 @@ const HANDLED_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'Space', 'Enter', 'Escape', 'KeyP', 'KeyE', 'KeyF', 'KeyQ',
-  'KeyL', 'KeyV', 'KeyC', 'KeyM', 'KeyR', 'KeyT', 'KeyX', 'KeyB'
+  'KeyL', 'KeyV', 'KeyC', 'KeyM', 'KeyR', 'KeyT', 'KeyX', 'KeyB', 'KeyG'
 ]);
 
 /// What each control on the desk does, said beside the pointer on hover.
@@ -205,6 +206,9 @@ export class DriveScene extends Scene {
     this.slipping = false;
     this.brakeHeat = 0;
     this.driveHold = 0;
+    this.whistle = false;
+    this.whistlePending = false;
+    this.dispatchLeft = 0;
 
     // The time of day, which sets the sky, the colour and strength of the
     // light and how hard the headlights have to work.
@@ -603,6 +607,7 @@ export class DriveScene extends Scene {
         case 'KeyV': this.toggleWipers(); break;
         case 'KeyC': this.toggleCabLight(); break;
         case 'KeyQ': this.cycleReverser(); break;
+        case 'KeyG': this.guardWhistle(); break;
         case 'KeyX': this.toggleEmergency(); break;
         case 'KeyT': this.toggleView(); break;
         case 'KeyM': this.toggleMute(); break;
@@ -691,6 +696,7 @@ export class DriveScene extends Scene {
       case 'doors': this.toggleDoors(); break;
       case 'aws': this.resetAWS(); break;
       case 'horn': this.startHorn(); break;
+      case 'guard': this.guardWhistle(); break;
       case 'emergency': this.toggleEmergency(); break;
       case 'reverser': this.cycleReverser(); break;
       default: break;
@@ -750,6 +756,29 @@ export class DriveScene extends Scene {
     setMuted(!isMuted());
     click();
     this.flash(isMuted() ? 'Sound off' : 'Sound on', 'info');
+  }
+
+  /// The guard's whistle, which goes before the doors are shut: it is the
+  /// guard looking along the platform, and the doors wait for it.
+  guardWhistle() {
+    unlockAudio();
+    if (this.state !== 'running') return;
+
+    if (this.stopPhase !== 'stopped' && this.stopPhase !== 'dispatch') {
+      click();
+      this.flash('There is no platform to dispatch from', 'warn');
+      return;
+    }
+    if (this.stopPhase === 'dispatch') {
+      click();
+      this.flash('The right-away has been given', 'info');
+      return;
+    }
+
+    this.whistle = true;
+    guardWhistleSound();
+    haptic('doorChime');
+    this.flash('Guard’s whistle — close the doors', 'info');
   }
 
   /// Chooses one of the three units to take charge of on the opening screen.
@@ -863,6 +892,12 @@ export class DriveScene extends Scene {
         haptic('stationStop');
       } else {
         this.flash('Doors closed', 'info');
+      }
+
+      // The guard looks along the platform and gives the whistle before the
+      // doors go shut; doing it the other way round is not a dispatch.
+      if (stopped && !this.whistle) {
+        this.addPenalty(40, 'Doors shut without the whistle', true);
       }
 
       if (stopped) this.departStation();
@@ -1112,6 +1147,9 @@ export class DriveScene extends Scene {
     this.boarded = 0;
     this.boardClock = 0;
     this.crowd.setBoarded(this.stationIndex, 0);
+    this.whistle = false;
+    this.whistlePending = false;
+    this.dispatchLeft = 0;
 
     // How well the cab was put beside the mark.
     const accuracy = Math.max(0, 1 - Math.abs(remaining) / STOP_TOLERANCE);
@@ -1571,6 +1609,34 @@ export class DriveScene extends Scene {
       }
     }
 
+    // The guard's dispatch: the chime rings as the doors meet, the right-away
+    // comes with the end of it, and a train that moves before then has not
+    // waited for it.
+    if (this.stopPhase === 'dispatch') {
+      this.dispatchLeft -= dt;
+
+      if (this.dispatchLeft > 0 && Math.abs(this.speed) > 0.1) {
+        this.dispatchLeft = 0;
+        this.whistlePending = false;
+        this.addPenalty(50, 'Pulled away before the right-away', true);
+      }
+
+      if (this.dispatchLeft <= 0) {
+        const station = STATIONS[this.stationIndex];
+        if (this.whistlePending && station) {
+          this.score += 60;
+          this.log.push({
+            label: `Clean dispatch at ${station.name}`,
+            points: 60
+          });
+          this.flash('Clean dispatch · +60', 'good');
+        }
+        this.whistlePending = false;
+        this.departStation();
+        return;
+      }
+    }
+
     const station = STATIONS[this.stationIndex];
     if (!station) return;
 
@@ -1767,6 +1833,24 @@ export class DriveScene extends Scene {
     ui.powerFill.style.width = `${Math.max(0, this.controller) * 100}%`;
     ui.brakeFill.style.width = `${Math.max(0, -this.controller) * 100}%`;
 
+    // The numbers the controller is giving: what the unit is pulling with and
+    // what the brake is holding it back with, in metres per second squared.
+    const pull =
+      Math.max(0, this.controller) *
+      MAX_POWER_ACCEL *
+      this.unit.power *
+      (this.slipping ? 0.26 : 1);
+    const hold =
+      Math.max(0, -this.controller) *
+      MAX_BRAKE_ACCEL *
+      this.weather.brake *
+      this.unit.brake *
+      (this.emergency ? 1.35 : 1) *
+      (1 - 0.45 * this.brakeHeat);
+
+    ui.powerLabel.textContent = pull > 0.005 ? `POWER ${pull.toFixed(1)}` : 'POWER';
+    ui.brakeLabel.textContent = hold > 0.005 ? `BRAKE ${hold.toFixed(1)}` : 'BRAKE';
+
     ui.limitValue.textContent = limitMph > 0 ? `${limitMph} mph` : '—';
     ui.limit.classList.toggle('sr-limit-active', limitMph > 0);
     ui.limit.classList.toggle('sr-limit-over', overLimit);
@@ -1931,6 +2015,9 @@ export class DriveScene extends Scene {
       }
       if (!warning && this.reverser === 0 && Math.max(0, this.controller) > 0.1) {
         warning = 'REVERSER IS OFF';
+      }
+      if (!warning && this.stopPhase === 'dispatch') {
+        warning = 'WAIT FOR THE RIGHT-AWAY';
       }
       // The driving wheels have let go of the rail.
       if (!warning && this.slipping) warning = 'WHEELSLIP';

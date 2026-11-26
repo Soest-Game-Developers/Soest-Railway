@@ -33,7 +33,8 @@ const BUTTON_LAYOUT = [
   { id: 'cablight', x: -0.48, label: 'CAB', colour: 0xffe6b0 },
   { id: 'doors', x: 0.48, label: 'DOORS', colour: 0x4ade80 },
   { id: 'aws', x: 0.78, label: 'AWS', colour: 0xffb020 },
-  { id: 'horn', x: 1.08, label: 'HORN', colour: 0xef4444 }
+  { id: 'horn', x: 1.08, label: 'HORN', colour: 0xef4444 },
+  { id: 'guard', x: 1.38, label: 'GUARD', colour: 0xf2c40f }
 ];
 
 /// The cab is the unit's own: its desk is painted in that unit's colours and

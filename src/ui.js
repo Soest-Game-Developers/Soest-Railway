@@ -89,10 +89,10 @@ export function buildHUD(stations, lines) {
   const bars = make('div', 'sr-bars', speedo);
   const powerBar = make('div', 'sr-bar', bars);
   powerBar.appendChild(make('div', 'sr-bar-fill sr-bar-power'));
-  make('div', 'sr-bar-label', powerBar, 'POWER');
+  const powerLabel = make('div', 'sr-bar-label', powerBar, 'POWER');
   const brakeBar = make('div', 'sr-bar', bars);
   brakeBar.appendChild(make('div', 'sr-bar-fill sr-bar-brake'));
-  make('div', 'sr-bar-label', brakeBar, 'BRAKE');
+  const brakeLabel = make('div', 'sr-bar-label', brakeBar, 'BRAKE');
 
   // The speed restriction in force, so the driver can see what applies.
   const limit = make('div', 'sr-limit', speedo);
@@ -157,6 +157,7 @@ export function buildHUD(stations, lines) {
     { id: 'doors', label: 'DOORS' },
     { id: 'aws', label: 'AWS' },
     { id: 'horn', label: 'HORN' },
+    { id: 'guard', label: 'GUARD' },
     { id: 'emergency', label: 'EMERG' },
     { id: 'reverser', label: 'REVERSER' }
   ]) {
@@ -216,7 +217,7 @@ export function buildHUD(stations, lines) {
     'p',
     'sr-card-hint',
     titleCard,
-    'W / S power and brake · A / D look · E doors · T view · X emergency brake'
+    'W / S power and brake · A / D look · E doors · G guard’s whistle · T view · X emergency brake'
   );
   // The opening screen is the one card that is up before anything happens.
   titleCard.style.display = 'flex';
@@ -269,6 +270,8 @@ export function buildHUD(stations, lines) {
     speedValue,
     powerFill: powerBar.querySelector('.sr-bar-fill'),
     brakeFill: brakeBar.querySelector('.sr-bar-fill'),
+    powerLabel,
+    brakeLabel,
     limit,
     limitValue,
     gradientValue,

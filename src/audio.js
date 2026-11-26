@@ -252,6 +252,13 @@ export function chime() {
   window.setTimeout(() => blip(784, 0.42, { type: 'sine', gain: 0.16 }), 240);
 }
 
+/// The guard's whistle: two short, bright notes that carry down a platform.
+export function guardWhistle() {
+  if (!ctx) return;
+  blip(1760, 0.16, { type: 'square', gain: 0.17 });
+  window.setTimeout(() => blip(1760, 0.24, { type: 'square', gain: 0.17 }), 230);
+}
+
 export function successTone() {
   if (!ctx) return;
   [523, 659, 784, 1046].forEach((f, i) => {

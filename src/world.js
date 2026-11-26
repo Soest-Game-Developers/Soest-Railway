@@ -5,7 +5,7 @@
 // from z = 0 towards -z, so a feature at route metre D sits at z = -D.
 
 import * as THREE from 'three';
-import { ROUTE_LENGTH, routeAt, routePoint, setLine as setRouteLine } from './route.js';
+import { ROUTE_LENGTH, routeAt, routePoint, lineId, setLine as setRouteLine } from './route.js';
 import { UNITS } from './units.js';
 import { buildPerson } from './person.js';
 
@@ -2846,6 +2846,79 @@ function buildDepot(parent) {
   DEPOT.shunter = { group: shunter, arm: waving };
 }
 
+/// The junction on the Veluwe line at Barneveld: a single lead diverging off
+/// the running line, its own points and check rails, and its own ground signal
+/// and speed board — the working the second line has to itself.
+function buildJunction(parent, at, shared) {
+  const steel = new THREE.MeshStandardMaterial({
+    color: 0x9aa3ad,
+    roughness: 0.35,
+    metalness: 0.8
+  });
+  const sleeper = new THREE.MeshStandardMaterial({ color: 0x4a4034, roughness: 1 });
+
+  // The branch: it leaves the running line and curves away beside it.
+  for (let i = 0; i < 18; i++) {
+    const along = at + i * 3;
+    const lateral = -1.4 - i * 1.05;
+    const spot = routePoint(along, lateral);
+    const heading = -spot.theta + 0.24;
+
+    for (const side of [-0.72, 0.72]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 3.2), steel);
+      rail.position.set(
+        spot.x + Math.cos(spot.theta) * side,
+        spot.y + 0.15,
+        spot.z + Math.sin(spot.theta) * side
+      );
+      rail.rotation.y = heading;
+      parent.add(rail);
+    }
+
+    const timbers = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.1, 0.26), sleeper);
+    timbers.position.set(spot.x, spot.y + 0.06, spot.z);
+    timbers.rotation.y = heading;
+    parent.add(timbers);
+  }
+
+  // The points, drawn across the running line at the tips of the branch.
+  const tipPoint = routePoint(at, -1.2);
+  const pointBar = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.12, 0.16), steel);
+  pointBar.position.set(tipPoint.x, tipPoint.y + 0.18, tipPoint.z);
+  pointBar.rotation.y = -tipPoint.theta + 0.12;
+  parent.add(pointBar);
+
+  // The junction's own ground signal, and its speed board over the branch.
+  const signalGroup = new THREE.Group();
+  const signalPoint = routePoint(at + 6, -3.2);
+  signalGroup.position.set(signalPoint.x, signalPoint.y, signalPoint.z);
+  signalGroup.rotation.y = -signalPoint.theta + Math.PI / 2;
+  parent.add(signalGroup);
+  place(signalGroup, 0.12, 1.6, 0.12, 0, 0.8, 0, shared.postMat);
+  const disc = new THREE.Mesh(
+    new THREE.CircleGeometry(0.3, 16),
+    new THREE.MeshBasicMaterial({ color: 0xf2f4f5, side: THREE.DoubleSide })
+  );
+  disc.position.set(0, 1.7, 0);
+  signalGroup.add(disc);
+
+  const boardGroup = new THREE.Group();
+  const boardPoint = routePoint(at + 40, -3.4);
+  boardGroup.position.set(boardPoint.x, boardPoint.y, boardPoint.z);
+  boardGroup.rotation.y = -boardPoint.theta + Math.PI / 2;
+  parent.add(boardGroup);
+  place(boardGroup, 0.12, 2.2, 0.12, 0, 1.1, 0, shared.postMat);
+  const boardFace = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.1, 1.1),
+    new THREE.MeshBasicMaterial({
+      map: speedBoardTexture(40),
+      side: THREE.DoubleSide
+    })
+  );
+  boardFace.position.set(0, 2.2, 0);
+  boardGroup.add(boardFace);
+}
+
 // ---------------------------------------------------------------------------
 // leaf fall: the autumn rail
 // ---------------------------------------------------------------------------
@@ -3310,6 +3383,10 @@ export function buildWorld(root, time, weather) {
   for (const station of STATIONS) {
     buildStation(world, station, shared);
   }
+
+  // The Veluwe line has its own junction north of Barneveld, where a single
+  // lead diverges off the running line.
+  if (lineId() === 'veluwe') buildJunction(world, 1580, shared);
 
   // The country the line runs through, and the terminus it starts from.
   buildLineside(world);

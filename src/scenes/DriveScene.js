@@ -19,7 +19,9 @@ import {
   setWorking,
   setCalls,
   setCrowdScale,
-  setFestivalDay,
+  setEventDay,
+  eventById,
+  eventWords,
   LANDMARKS
 } from '../world.js';
 import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
@@ -402,10 +404,10 @@ export class DriveScene extends Scene {
     this.root.add(this.beam);
     this.root.add(this.beam.target);
 
-    // The stations are dressed for the day as the world is built: on a
-    // festival working the platforms are hung with the day, and on an
-    // ordinary one they are left as they always are.
-    setFestivalDay(Boolean((DEPARTURES[this.departureIndex] || {}).festival));
+    // The day's event, which dresses the stations and is what they say: it
+    // is chosen with the service, and an ordinary working books none.
+    this.event = eventById((DEPARTURES[this.departureIndex] || {}).event);
+    setEventDay(this.event ? this.event.id : null);
     const world = buildWorld(this.root, this.timeOfDay, this.weather);
     this.sky = world.sky;
     // The river bridge on the line ahead, and the cars working its far bank.
@@ -430,8 +432,10 @@ export class DriveScene extends Scene {
     const hourFactor =
       this.timeOfDay.id === 'morning' ? 1.35 : this.timeOfDay.id === 'night' ? 0.45 : 0.95;
     const weekendFactor = booked.weekend ? 1.25 : 1;
-    const festivalFactor = booked.festival ? 1.5 : 1;
-    setCrowdScale(hourFactor * weekendFactor * festivalFactor);
+    // Each event turns out its own crowd: a full platform for the festival and
+    // the national day, a lighter one for a trainspotting day.
+    const eventFactor = this.event ? this.event.crowd : 1;
+    setCrowdScale(hourFactor * weekendFactor * eventFactor);
     this.landmarks = world.landmarks;
     this.depot = world.depot;
     this.shuntStep = null;
@@ -1922,11 +1926,11 @@ export class DriveScene extends Scene {
     const terminus = STATIONS[STATIONS.length - 1].name;
     const booked = DEPARTURES[this.departureIndex] || {};
 
-    if (booked.festival) {
-      this.say(
-        `Dames en heren, het historische spoorwegfestival is nu aan de gang te ${station.name}.`,
-        `The historical railway festival is now taking place at ${station.name}.`
-      );
+    // The day's event is named at the station it is being held at, in the
+    // event's own words.
+    const words = eventWords(this.event, station.name);
+    if (words) {
+      this.say(words.nl, words.en);
       return;
     }
 
@@ -2419,7 +2423,7 @@ export class DriveScene extends Scene {
         this.driveMode === 'speed'
           ? 1.15
           : this.driveMode === 'climb'
-            ? 1.05 + 0.8 * Math.max(0, 1 - Math.abs(this.speed) / 11)
+            ? 1.15 + 1.15 * Math.max(0, 1 - Math.abs(this.speed) / 12)
             : this.driveMode === 'eco'
               ? 0.86
               : 1;
@@ -2440,8 +2444,10 @@ export class DriveScene extends Scene {
     }
 
     // A gradient is a real weight on a train, so it is counted for more than
-    // the slope alone says.
-    accel -= 9.81 * grade * 2.2;
+    // the slope alone says. Climbing works the bank with the power held up,
+    // which is what gets it over a climb the other modes cannot take.
+    const gradePull = this.driveMode === 'climb' ? 1.65 : 2.2;
+    accel -= 9.81 * grade * gradePull;
 
     // A brake on a train standing still holds it, on a hill as on the level.
     if (!moving && brake > 0.2) accel = 0;
@@ -3523,6 +3529,9 @@ export class DriveScene extends Scene {
       ui.nextDue.className = 'sr-next-due sr-early';
     } else if (station) {
       ui.nextName.textContent = station.name;
+      // The day's event is named on the card beside the stop it is at.
+      ui.nextEvent.textContent = this.event ? this.event.name : '';
+      ui.nextEvent.classList.toggle('sr-shown', Boolean(this.event));
       ui.nextPlatform.textContent =
         this.working === 'freight'
           ? `${station.cargo === 'coal' ? 'Coal' : 'Containers'} · dock`
@@ -3595,6 +3604,8 @@ export class DriveScene extends Scene {
       ui.nextPassengers.textContent = '';
       ui.nextPassengers.classList.remove('sr-shown', 'sr-boarded');
       ui.nextBridge.textContent = '';
+      ui.nextEvent.textContent = '';
+      ui.nextEvent.classList.remove('sr-shown');
     }
 
     ui.clock.textContent = formatClock(this.serviceStart + this.clock);

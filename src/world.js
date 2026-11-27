@@ -87,7 +87,7 @@ export const SERVICE_START = 9 * 3600;
 /// weather is not booked with the departure: every run draws its own.
 export let DEPARTURES = [
   { start: 9 * 3600, time: 'morning', unit: 'sprinter' },
-  { start: 17 * 3600 + 40 * 60, time: 'dusk', unit: 'virm', weekend: true },
+  { start: 17 * 3600 + 40 * 60, time: 'dusk', unit: 'virm', weekend: true, event: 'summer' },
   { start: 21 * 3600 + 5 * 60, time: 'night', unit: 'flirt', weekend: true },
   // The goods working: its own running time and the cargo it carries, named
   // on the picker beside the passenger services.
@@ -100,6 +100,7 @@ export let DEPARTURES = [
     time: 'morning',
     unit: 'hondekop',
     festival: true,
+    event: 'festival',
     number: '8042',
     destination: 'Baarn',
     calls: [0, 2, 4]
@@ -109,11 +110,143 @@ export let DEPARTURES = [
     time: 'dusk',
     unit: 'mat64v',
     festival: true,
+    event: 'festival',
     number: '8210',
     destination: 'Baarn',
     calls: [1, 3, 4]
+  },
+  // The other days of the working: each an event of its own, with the
+  // working it puts on the line — a trainspotting day, a museum train day
+  // and the national railway event.
+  {
+    start: 11 * 3600 + 20 * 60,
+    time: 'morning',
+    unit: 'sprinter',
+    event: 'spotting',
+    number: '4052',
+    destination: 'Baarn',
+    calls: [0, 1, 3, 4]
+  },
+  {
+    start: 13 * 3600 + 10 * 60,
+    time: 'dusk',
+    unit: 'locomotive',
+    event: 'museum',
+    number: '6010',
+    destination: 'Baarn',
+    calls: [0, 2, 4]
+  },
+  {
+    start: 14 * 3600 + 30 * 60,
+    time: 'dusk',
+    unit: 'mat64t',
+    event: 'national',
+    number: '9120',
+    destination: 'Baarn',
+    calls: [0, 1, 2, 3, 4]
   }
 ];
+
+/// The days the line runs to: an event is a day of its own, with its own
+/// crowd, its own extra workings, its own words at the stations and its own
+/// dress about them. A working that books no event is an ordinary day.
+export const EVENTS = [
+  {
+    id: 'festival',
+    name: 'Historical festival',
+    short: 'Festival',
+    crowd: 1.5,
+    banner: 'SPOORWEGFESTIVAL',
+    board: 'Historische dienstregeling',
+    cloth: '#7a2028',
+    trim: '#c9a24a',
+    ink: '#f6e7c6'
+  },
+  {
+    id: 'spotting',
+    name: 'Trainspotting day',
+    short: 'Spotting',
+    crowd: 1.25,
+    banner: 'SPOTTERSDAG',
+    board: 'Spoordersdag · dienstregeling',
+    cloth: '#123a5c',
+    trim: '#e8dfc8',
+    ink: '#eef4fa'
+  },
+  {
+    id: 'museum',
+    name: 'Museum train day',
+    short: 'Museum',
+    crowd: 1.3,
+    banner: 'MUSEUMTREINDAG',
+    board: 'Museumtreinen vandaag',
+    cloth: '#1f4535',
+    trim: '#c9a24a',
+    ink: '#f4efdc'
+  },
+  {
+    id: 'summer',
+    name: 'Busy summer weekend',
+    short: 'Summer',
+    crowd: 1.4,
+    banner: 'ZOMERWEEKEND',
+    board: 'Extra diensten',
+    cloth: '#b45a1c',
+    trim: '#f6e7c6',
+    ink: '#fff6e2'
+  },
+  {
+    id: 'national',
+    name: 'National railway event',
+    short: 'National',
+    crowd: 1.6,
+    banner: 'NATIONALE SPOORDAG',
+    board: 'Nationale dienstregeling',
+    cloth: '#20356b',
+    trim: '#ffc917',
+    ink: '#f4f7fb'
+  }
+];
+
+/// The day's event by its id, or nothing on an ordinary day.
+export function eventById(id) {
+  return EVENTS.find((entry) => entry.id === id) || null;
+}
+
+/// What the station says on an event day, in Dutch and in English. It is the
+/// event that is named, and the station it is being held at.
+export function eventWords(event, station) {
+  if (!event) return null;
+  switch (event.id) {
+    case 'festival':
+      return {
+        nl: `Dames en heren, het historische spoorwegfestival is nu aan de gang te ${station}.`,
+        en: `The historical railway festival is now taking place at ${station}.`
+      };
+    case 'spotting':
+      return {
+        nl: `Dames en heren, vandaag is het spoordersdag te ${station}; de oude treinen rijden weer.`,
+        en: `Today is trainspotting day at ${station}; the heritage workings are running again.`
+      };
+    case 'museum':
+      return {
+        nl: `Dames en heren, de museumtreinen rijden vandaag van en naar ${station}.`,
+        en: `The museum trains are running to and from ${station} today.`
+      };
+    case 'summer':
+      return {
+        nl: `Dames en heren, het is druk dit zomerweekend te ${station}; er rijden extra treinen.`,
+        en: `It is a busy summer weekend at ${station}; extra services are running.`
+      };
+    case 'national':
+      return {
+        nl: `Dames en heren, vandaag is het de nationale spoordag; extra treinen stoppen te ${station}.`,
+        en: `Today is the national railway event; extra services are calling at ${station}.`
+      };
+    default:
+      return null;
+  }
+}
 
 /// Where the colour-light signals stand, in route metres. Each one sits out
 /// between two platforms, so there is room to get moving before it appears.
@@ -644,9 +777,9 @@ function buildStation(parent, station, shared) {
   buildFurniture(group, station, materials);
   buildStationBoards(group, station, materials);
   buildPoster(group, station, materials);
-  // On a festival day the platform is hung with the day itself: the vintage
-  // posters, the banners over it and the historical workings at the entrance.
-  if (festivalDay) buildFestivalDressing(group, station, materials);
+  // On an event day the platform is hung with the day itself: the vintage
+  // posters, the banners over it and the day's workings at the entrance.
+  if (eventDay) buildFestivalDressing(group, station, materials, eventDay);
 
   // The stop mark the driver has to put the cab beside.
   const stopMark = new THREE.Mesh(
@@ -1031,24 +1164,27 @@ function buildPoster(group, station, m) {
 // the festival: how the stations are dressed for an event day
 // ---------------------------------------------------------------------------
 
-let festivalDay = false;
+let eventDay = null;
 
-/// Whether the line is dressed for a festival day. The dressing is built with
-/// the world, so it comes and goes with the working being driven: on a day the
-/// old stock is out the platforms are hung with it, and on an ordinary day
-/// they are as they always are.
-export function setFestivalDay(on) {
-  festivalDay = Boolean(on);
+/// Picks the day's event, which is how the stations are dressed and what the
+/// stations are saying. The dressing is built with the world, so it comes and
+/// goes with the working being driven: on an event day the platforms are hung
+/// with the day, and on an ordinary one they are as they always are.
+export function setEventDay(id) {
+  eventDay = eventById(id);
 }
 
-export function festivalIsOn() {
-  return festivalDay;
+/// The event the line is running to, or nothing on an ordinary day.
+export function eventIsOn() {
+  return eventDay;
 }
 
-/// The workings of the day that are festivals in their own right: the old
-/// stock on timetables of its own.
-function festivalWorkings() {
-  return DEPARTURES.filter((departure) => departure.festival);
+/// The workings the day's event puts on the line: its own extras beside the
+/// ordinary service.
+function eventWorkings(event) {
+  if (!event) return [];
+  const mine = DEPARTURES.filter((departure) => departure.event === event.id);
+  return mine.length ? mine : DEPARTURES.filter((departure) => departure.festival);
 }
 
 /// The stations of the line as laid, which is what a working's calls are
@@ -1208,24 +1344,24 @@ function vintagePosterTexture(index) {
 
 /// The cloth hung over the platform: the festival by name, and the station it
 /// is being held at.
-function festivalBannerTexture(station) {
+function festivalBannerTexture(station, event) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 320;
   const ctx = canvas.getContext('2d');
   const sans = '-apple-system, system-ui, sans-serif';
 
-  ctx.fillStyle = '#7a2028';
+  ctx.fillStyle = event.cloth;
   ctx.fillRect(0, 0, 1024, 320);
-  ctx.fillStyle = '#c9a24a';
+  ctx.fillStyle = event.trim;
   ctx.fillRect(0, 0, 1024, 16);
   ctx.fillRect(0, 304, 1024, 16);
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#f6e7c6';
-  ctx.font = `bold 92px ${sans}`;
-  ctx.fillText('SPOORWEGFESTIVAL', 512, 148);
-  ctx.fillStyle = '#e8c878';
+  ctx.fillStyle = event.ink;
+  ctx.font = `bold 84px ${sans}`;
+  ctx.fillText(event.banner, 512, 148);
+  ctx.fillStyle = event.trim;
   ctx.font = `bold 62px ${sans}`;
   ctx.fillText(station.name.toUpperCase(), 512, 246);
 
@@ -1237,52 +1373,58 @@ function festivalBannerTexture(station) {
 
 /// The board at the entrance: the day's historical workings, with their train
 /// numbers, their hours and where each of them calls.
-function festivalBoardTexture(station) {
+function festivalBoardTexture(station, event) {
   const canvas = document.createElement('canvas');
   canvas.width = 640;
   canvas.height = 460;
   const ctx = canvas.getContext('2d');
   const sans = '-apple-system, system-ui, sans-serif';
 
-  ctx.fillStyle = '#183a2c';
+  ctx.fillStyle = event.cloth;
   ctx.fillRect(0, 0, 640, 460);
-  ctx.strokeStyle = '#c9a24a';
+  ctx.strokeStyle = event.trim;
   ctx.lineWidth = 8;
   ctx.strokeRect(14, 14, 612, 432);
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#f6e7c6';
-  ctx.font = `bold 38px ${sans}`;
-  ctx.fillText('SPOORWEGFESTIVAL', 320, 68);
-  ctx.fillStyle = '#c9a24a';
-  ctx.font = `bold 24px ${sans}`;
-  ctx.fillText(`Historische dienstregeling · ${station.name}`, 320, 104);
+  ctx.fillStyle = event.ink;
+  ctx.font = `bold 34px ${sans}`;
+  ctx.fillText(event.banner, 320, 68);
+  ctx.fillStyle = event.trim;
+  ctx.font = `bold 22px ${sans}`;
+  ctx.fillText(`${event.board} · ${station.name}`, 320, 104);
 
-  const workings = festivalWorkings();
+  const workings = eventWorkings(event);
   const full = lineStations();
 
+  // The board fits whatever the day puts on the line: the rows close up
+  // rather than running off the bottom of it.
+  const rowHeight = Math.min(118, (386 - 158) / Math.max(1, workings.length));
+  const big = Math.round(Math.min(38, rowHeight * 0.34));
+  const small = Math.round(Math.min(26, rowHeight * 0.24));
+
   workings.forEach((departure, index) => {
-    const top = 158 + index * 118;
+    const top = 158 + index * rowHeight;
     const hours = Math.floor(departure.start / 3600);
     const minutes = Math.floor((departure.start % 3600) / 60);
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#f6e7c6';
-    ctx.font = `bold 38px ${sans}`;
+    ctx.fillStyle = event.ink;
+    ctx.font = `bold ${big}px ${sans}`;
     ctx.fillText(
       `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`,
       36,
-      top + 32
+      top + big
     );
 
-    ctx.fillStyle = '#e8c878';
-    ctx.font = `bold 26px ${sans}`;
-    ctx.fillText(`Trein ${departure.number || '—'}`, 176, top + 30);
+    ctx.fillStyle = event.trim;
+    ctx.font = `bold ${small}px ${sans}`;
+    ctx.fillText(`Trein ${departure.number || '—'}`, 176, top + small);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#f6e7c6';
-    ctx.font = `bold 26px ${sans}`;
-    ctx.fillText(departure.destination || 'Baarn', 604, top + 30);
+    ctx.fillStyle = event.ink;
+    ctx.font = `bold ${small}px ${sans}`;
+    ctx.fillText(departure.destination || 'Baarn', 604, top + small);
 
     // Where it calls, in the order the line runs.
     const calls = (departure.calls || [])
@@ -1291,22 +1433,24 @@ function festivalBoardTexture(station) {
     if (calls.length) {
       ctx.textAlign = 'left';
       ctx.fillStyle = 'rgba(246, 231, 198, 0.72)';
-      ctx.font = `500 21px ${sans}`;
-      ctx.fillText(calls.join(' · '), 36, top + 64);
+      ctx.font = `500 ${Math.round(Math.min(21, rowHeight * 0.2))}px ${sans}`;
+      ctx.fillText(calls.join(' · '), 36, top + rowHeight * 0.56);
     }
 
-    ctx.strokeStyle = 'rgba(201, 162, 74, 0.4)';
+    ctx.strokeStyle = event.trim;
+    ctx.globalAlpha = 0.4;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(36, top + 90);
-    ctx.lineTo(604, top + 90);
+    ctx.moveTo(36, top + rowHeight * 0.8);
+    ctx.lineTo(604, top + rowHeight * 0.8);
     ctx.stroke();
+    ctx.globalAlpha = 1;
   });
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#c9a24a';
+  ctx.fillStyle = event.trim;
   ctx.font = `bold 21px ${sans}`;
-  ctx.fillText('De oude treinen rijden vandaag weer', 36, 430);
+  ctx.fillText(event.name, 36, 430);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -1318,11 +1462,14 @@ function festivalBoardTexture(station) {
 /// the platform, banners over it, and the day's historical workings on a board
 /// at the entrance. All of it stands in the station's own frame, so each
 /// platform is dressed where it is, and comes off again with the event.
-function buildFestivalDressing(group, station, m) {
+function buildFestivalDressing(group, station, m, event) {
   const length = station.length || 160;
-  const frame = new THREE.MeshStandardMaterial({ color: 0x7a2028, roughness: 0.75 });
+  const frame = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(event.cloth),
+    roughness: 0.75
+  });
   const gold = new THREE.MeshStandardMaterial({
-    color: 0xc9a24a,
+    color: new THREE.Color(event.trim),
     roughness: 0.42,
     metalness: 0.45
   });
@@ -1365,7 +1512,7 @@ function buildFestivalDressing(group, station, m) {
     const banner = new THREE.Mesh(
       new THREE.PlaneGeometry(2.6, 0.9),
       new THREE.MeshStandardMaterial({
-        map: festivalBannerTexture(station),
+        map: festivalBannerTexture(station, event),
         roughness: 0.95,
         side: THREE.DoubleSide
       })
@@ -1385,7 +1532,10 @@ function buildFestivalDressing(group, station, m) {
 
   const board = new THREE.Mesh(
     new THREE.PlaneGeometry(1.9, 1.36),
-    new THREE.MeshStandardMaterial({ map: festivalBoardTexture(station), roughness: 0.9 })
+    new THREE.MeshStandardMaterial({
+      map: festivalBoardTexture(station, event),
+      roughness: 0.9
+    })
   );
   board.position.set(-4.38, PLATFORM_TOP + 1.5, entranceZ);
   board.rotation.y = Math.PI / 2;
@@ -2538,6 +2688,7 @@ const VELUWE_LINE = {
       time: 'morning',
       unit: 'planu',
       festival: true,
+      event: 'festival',
       number: '7225',
       destination: 'Ede-Wageningen',
       calls: [0, 2, 5]

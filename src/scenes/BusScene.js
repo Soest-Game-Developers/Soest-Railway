@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { Scene } from '../scene.js';
 import { ROUTE_LENGTH, routeCurvature } from '../route.js';
-import { buildWorld, setWorldLine, setWorking, setFestivalDay, TIMES, WEATHERS } from '../world.js';
+import { buildWorld, setWorldLine, setWorking, setEventDay, TIMES, WEATHERS } from '../world.js';
 import { ROUTE, LANE, KERB, buildStops, busPoint } from '../busroute.js';
 import {
   AXLE_TO_CENTRE,
@@ -102,8 +102,8 @@ export class BusScene extends Scene {
   create() {
     setWorldLine(this.line);
     setWorking('passengers');
-    // The road is not a festival day: the stations are left as they are.
-    setFestivalDay(false);
+    // The road is never an event day: the stations are left as they are.
+    setEventDay(null);
 
     this.time = 0;
     this.state = 'running';

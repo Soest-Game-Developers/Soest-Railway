@@ -5,7 +5,7 @@
 // what lets a tap fall through to the canvas and reach a control in the cab.
 
 import { registerIcons } from './icons.js';
-import { TIMES } from './world.js';
+import { TIMES, EVENTS } from './world.js';
 import { UNITS, unitById } from './units.js';
 
 /// A time on the clock, from seconds after midnight: 09:00.
@@ -17,6 +17,9 @@ function clockFace(seconds) {
 
 const timeName = (id) =>
   (TIMES.find((entry) => entry.id === id) || TIMES[0]).name;
+
+/// The day's event a working books, which is chosen with the service.
+const eventOf = (id) => EVENTS.find((entry) => entry.id === id) || null;
 
 /// Builds the overlay and hands back the elements the game updates.
 ///
@@ -121,6 +124,8 @@ export function buildHUD(stations, lines) {
   // What the day has thrown in, named while it still matters.
   const nextDisruption = make('div', 'sr-next-disruption', next, '');
   const nextDue = make('div', 'sr-next-due', next, '');
+  // The day's event, named on the card beside the stop it is being held at.
+  const nextEvent = make('div', 'sr-next-event', next, '');
   // The weather the run is given, so the driver knows what is coming.
   const nextWeather = make('div', 'sr-next-weather', next, '');
   // The goods workings, and where each of them is.
@@ -327,7 +332,15 @@ export function buildHUD(stations, lines) {
       row,
       entry.number ? `Trein ${entry.number}` : entry.cargo || 'to Baarn'
     );
-    make('span', 'sr-departure-day', row, timeName(entry.time));
+    // An event working is named by its day, which is what the driver is
+    // choosing with the service; an ordinary one by its time of day.
+    const event = eventOf(entry.event);
+    make(
+      'span',
+      'sr-departure-day',
+      row,
+      event ? event.short : timeName(entry.time)
+    );
     return { row, time };
   });
 
@@ -530,6 +543,7 @@ export function buildHUD(stations, lines) {
     nextDistance,
     nextDisruption,
     nextDue,
+    nextEvent,
     nextWeather,
     nextFreight,
     nextBridge,

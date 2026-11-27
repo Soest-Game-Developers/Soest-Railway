@@ -422,6 +422,19 @@ html, body {
 
 .sr-next-disruption.sr-shown { display: block; }
 
+/* The day's event, named beside the stop it is being held at. */
+.sr-next-event {
+  display: none;
+  margin-top: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #ffc917;
+}
+
+.sr-next-event.sr-shown { display: block; }
+
 /* The camera swap sits in the next-stop card: from outside the cab its desk is
    out of reach, so the way back has to be on screen. */
 .sr-view-button {

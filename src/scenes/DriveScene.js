@@ -23,6 +23,7 @@ import {
   eventById,
   eventWords,
   dayWorkings,
+  lineStations,
   LANDMARKS
 } from '../world.js';
 import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
@@ -38,6 +39,12 @@ import { buildTraffic } from '../traffic.js';
 import { buildFreight } from '../freight.js';
 import { buildLife } from '../life.js';
 import { recordVisit } from '../district.js';
+import {
+  badgeRows,
+  noteStop,
+  notePhotograph,
+  noteCleanArrival
+} from '../badges.js';
 import { buildHUD } from '../ui.js';
 import { BusScene } from './BusScene.js';
 import { ExploreScene } from './ExploreScene.js';
@@ -342,6 +349,8 @@ export class DriveScene extends Scene {
     this.photograph = null;
     this.saloonRange = null;
     this.saloonStep = 0;
+    // The festival badges this run has earned, which the results name.
+    this.badgesEarned = [];
     this.lean = 0;
     this.grade = 0;
     this.slipping = false;
@@ -1177,6 +1186,27 @@ export class DriveScene extends Scene {
   }
 
   // -------------------------------------------------------------------------
+  // the festival badges
+  // -------------------------------------------------------------------------
+
+  /// Notes something towards the day's badges, and keeps any badge it has
+  /// just completed for the results card to name.
+  awardBadges(change) {
+    const before = badgeRows(lineStations())
+      .filter((row) => row.earned)
+      .map((row) => row.id);
+    change();
+
+    for (const row of badgeRows(lineStations())) {
+      if (!row.earned || before.includes(row.id)) continue;
+      this.badgesEarned.push(row.name);
+      this.flash(`Badge earned \u2014 ${row.name}`, 'good');
+      chime();
+      haptic('stationStop');
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // the day's card
   // -------------------------------------------------------------------------
 
@@ -1337,6 +1367,9 @@ export class DriveScene extends Scene {
     click();
     haptic('switchClick');
     this.flash(`Photographed \u2014 ${caption}`, 'good');
+
+    // A photograph at each station is what the badge is for.
+    this.awardBadges(() => notePhotograph(where));
   }
 
   /// The saloon of the old stock, walked through from the card: the camera
@@ -2105,6 +2138,15 @@ export class DriveScene extends Scene {
           : `On time at ${this.onTimeCount} of ${STATIONS.length} stops.`;
     }
 
+    // The badges the run has earned, named above the figures.
+    this.ui.resultBadges.textContent = this.badgesEarned.length
+      ? `Badge${this.badgesEarned.length === 1 ? '' : 's'} earned \u00b7 ${this.badgesEarned.join(' \u00b7 ')}`
+      : '';
+    this.ui.resultBadges.classList.toggle(
+      'sr-shown',
+      this.badgesEarned.length > 0
+    );
+
     this.ui.resultRows.replaceChildren();
     for (const entry of this.log) {
       const line = document.createElement('div');
@@ -2199,6 +2241,27 @@ export class DriveScene extends Scene {
     this.ui.recordOnTime.innerHTML =
       `Stops on time <span>${book.onTime}</span>`;
     this.ui.recordBest.innerHTML = `Best score <span>${book.best}</span>`;
+
+    // The festival badges kept beside the record, with what is still to do.
+    this.ui.recordBadges.replaceChildren();
+    for (const row of badgeRows(lineStations())) {
+      const line = document.createElement('div');
+      line.className = row.earned ? 'sr-badge sr-badge-earned' : 'sr-badge';
+
+      const tick = document.createElement('span');
+      tick.className = 'sr-badge-tick';
+
+      const name = document.createElement('span');
+      name.className = 'sr-badge-name';
+      name.textContent = row.name;
+
+      const note = document.createElement('span');
+      note.className = 'sr-badge-note';
+      note.textContent = row.earned ? 'Earned' : `${row.done} of ${row.goal}`;
+
+      line.append(tick, name, note);
+      this.ui.recordBadges.append(line);
+    }
   }
 
   /// The log card: the last ten runs, a card of its own reached from the
@@ -2500,6 +2563,16 @@ export class DriveScene extends Scene {
 
     successTone();
     haptic('stationStop');
+
+    // The stop counts towards the day's badges: a station called at on an
+    // event day, and an old unit brought cleanly to the mark.
+    this.awardBadges(() => {
+      if (!this.event) return;
+      noteStop(station.name);
+      if (this.unit.historical && Math.abs(remaining) <= this.stopTolerance()) {
+        noteCleanArrival();
+      }
+    });
   }
 
   /// Whether any door of the train is alongside the platform. One door at

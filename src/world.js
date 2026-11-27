@@ -1229,8 +1229,8 @@ export function dayWorkings() {
 }
 
 /// The stations of the line as laid, which is what a working's calls are
-/// numbered against.
-function lineStations() {
+/// numbered against, and what every station means to a badge.
+export function lineStations() {
   return (lineId() === 'veluwe' ? VELUWE_LINE : SOEST_LINE).stations;
 }
 

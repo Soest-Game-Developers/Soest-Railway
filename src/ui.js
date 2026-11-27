@@ -458,6 +458,8 @@ export function buildHUD(stations, lines) {
   make('h2', 'sr-card-heading', resultCard, 'Service complete');
   const resultSummary = make('p', 'sr-card-lead', resultCard, '');
   const resultPunctuality = make('p', 'sr-result-punctuality', resultCard, '');
+  // The badges the run has earned, named on the result as it is worked out.
+  const resultBadges = make('p', 'sr-result-badges', resultCard, '');
   const resultRows = make('div', 'sr-results', resultCard);
   const restartButton = make('button', 'sr-button', resultCard, 'Drive again');
   restartButton.type = 'button';
@@ -510,6 +512,8 @@ export function buildHUD(stations, lines) {
   const recordRuns = make('div', 'sr-record-line', record, '');
   const recordOnTime = make('div', 'sr-record-line', record, '');
   const recordBest = make('div', 'sr-record-line', record, '');
+  // The festival badges, kept on the device beside the record.
+  const recordBadges = make('div', 'sr-badges', recordCard);
   const recordBackButton = make('button', 'sr-button', recordCard, 'Back to the result');
   recordBackButton.type = 'button';
 
@@ -678,6 +682,7 @@ export function buildHUD(stations, lines) {
     resultCard,
     resultSummary,
     resultPunctuality,
+    resultBadges,
     resultRows,
     restartButton,
     resultBoardButton,
@@ -687,6 +692,7 @@ export function buildHUD(stations, lines) {
     recordRuns,
     recordOnTime,
     recordBest,
+    recordBadges,
     recordBackButton,
     driverButton,
     driverCard,

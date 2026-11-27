@@ -1375,6 +1375,18 @@ html, body {
   color: #8ef0c0;
 }
 
+/* The festival badges the run has earned, named on the result as medals. */
+.sr-result-badges {
+  display: none;
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #ffd98a;
+}
+
+.sr-result-badges.sr-shown { display: block; }
+
 .sr-result-row {
   display: flex;
   justify-content: space-between;
@@ -1998,6 +2010,69 @@ html, body {
   font-weight: 900;
   color: #eaf6ff;
   font-variant-numeric: tabular-nums;
+}
+
+/* The festival badges, kept on the device beside the record: a round medal at
+   the left of each, filled in once it has been earned. */
+.sr-badges {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: min(400px, 90%);
+  margin: 2px 0 4px;
+}
+
+.sr-badge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border: 1px dashed rgba(120, 172, 226, 0.28);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #93a9c0;
+}
+
+.sr-badge-tick {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(150, 195, 240, 0.6);
+  background: rgba(9, 17, 29, 0.8);
+}
+
+.sr-badge-name {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sr-badge-note {
+  flex: none;
+  font-size: 10px;
+  color: #5f7590;
+}
+
+.sr-badge.sr-badge-earned {
+  border-style: solid;
+  border-color: rgba(255, 217, 138, 0.55);
+  background: rgba(255, 217, 138, 0.1);
+  color: #ffd98a;
+}
+
+.sr-badge.sr-badge-earned .sr-badge-tick {
+  background: #ffd98a;
+  border-color: #ffeab8;
+  box-shadow: 0 0 10px rgba(255, 217, 138, 0.75);
+}
+
+.sr-badge.sr-badge-earned .sr-badge-note {
+  color: #ffd98a;
 }
 
 

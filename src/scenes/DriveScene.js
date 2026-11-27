@@ -22,10 +22,11 @@ import {
   setEventDay,
   eventById,
   eventWords,
+  dayWorkings,
   LANDMARKS
 } from '../world.js';
 import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
-import { buildTrain } from '../train.js';
+import { buildTrain, saloonSpan } from '../train.js';
 import { buildPassengers } from '../passenger.js';
 import { buildRainfall, buildSnowfall, buildLeaffall } from '../rainfall.js';
 import { recordRun } from '../scores.js';
@@ -122,7 +123,7 @@ const HANDLED_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'Space', 'Enter', 'Escape', 'KeyP', 'KeyE', 'KeyF', 'KeyK', 'KeyQ', 'KeyB',
   'KeyL', 'KeyV', 'KeyC', 'KeyM', 'KeyR', 'KeyT', 'KeyX', 'KeyB', 'KeyG',
-  'KeyN', 'KeyO', 'KeyJ', 'KeyU', 'KeyZ'
+  'KeyN', 'KeyO', 'KeyJ', 'KeyU', 'KeyZ', 'KeyI'
 ]);
 
 /// What each control on the desk does, said beside the pointer on hover.
@@ -170,6 +171,13 @@ function formatDistance(metres) {
 }
 
 /// Seconds since the service left, as a clock face: 09:01:54.
+/// The hour a working is booked, as a timetable writes it: 10:15.
+function bookedTime(seconds) {
+  const total = ((Math.round(seconds) % 86400) + 86400) % 86400;
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${pad(Math.floor(total / 3600))}:${pad(Math.floor((total % 3600) / 60))}`;
+}
+
 function formatClock(seconds) {
   const total = ((Math.round(seconds) % 86400) + 86400) % 86400;
   const hours = Math.floor(total / 3600);
@@ -327,6 +335,13 @@ export class DriveScene extends Scene {
     // The driver's record, and whether its card is up.
     this.recordOpen = false;
     this.recordBook = null;
+    // The day's card, the photograph taken from it, and the saloon walked
+    // through: only an event day keeps a card, and only the old stock has a
+    // saloon to walk.
+    this.driverOpen = false;
+    this.photograph = null;
+    this.saloonRange = null;
+    this.saloonStep = 0;
     this.lean = 0;
     this.grade = 0;
     this.slipping = false;
@@ -560,6 +575,13 @@ export class DriveScene extends Scene {
     this.root.add(this.leaffall.points);
 
     this.ui = buildHUD(STATIONS, DEPARTURES);
+    // The day's card is kept for the event days alone: on an ordinary day
+    // there is no historical working to read about or to photograph.
+    this.ui.driverButton.style.display = this.event ? '' : 'none';
+    this.ui.driverButton.addEventListener('click', () => this.openDriverCard());
+    this.ui.driverPhotoButton.addEventListener('click', () => this.takePhotograph());
+    this.ui.driverSaloonButton.addEventListener('click', () => this.walkSaloon());
+    this.ui.driverBackButton.addEventListener('click', () => this.closeDriverCard());
     // The line is picked first, on a card of its own, and the departures
     // come after it; a line already picked goes straight to the departures.
     this.ready = false;
@@ -793,10 +815,14 @@ export class DriveScene extends Scene {
         if (!this.chaseDrag) return;
         event.preventDefault();
         this.chase.yaw -= (event.clientX - this.chaseDrag.x) * 0.005;
+        // The head turns further in the saloon than the chase camera does,
+        // so the seats above and below the aisle can be looked at.
+        const low = this.view === 'saloon' ? -0.7 : 0.02;
+        const high = this.view === 'saloon' ? 0.7 : 1.1;
         this.chase.pitch = clamp(
           this.chase.pitch + (event.clientY - this.chaseDrag.y) * 0.004,
-          0.02,
-          1.1
+          low,
+          high
         );
         this.chaseDrag = { x: event.clientX, y: event.clientY };
         return;
@@ -951,9 +977,16 @@ export class DriveScene extends Scene {
         // desk would be, so the sound is put on the Z beside it.
         case 'KeyM': this.toggleMap(); break;
         case 'KeyZ': this.toggleMute(); break;
+        // The day's card, which the event days keep.
+        case 'KeyI': this.openDriverCard(); break;
         case 'Space': this.startHorn(); break;
         case 'Escape':
-        case 'KeyP': this.pause(); break;
+        case 'KeyP':
+          // The card and the map are folded away before the run is paused.
+          if (this.driverOpen) this.closeDriverCard();
+          else if (this.ui.map && this.ui.map.isOpen) this.setMapOpen(false);
+          else this.pause();
+          break;
         default: break;
       }
     };
@@ -1143,6 +1176,200 @@ export class DriveScene extends Scene {
     );
   }
 
+  // -------------------------------------------------------------------------
+  // the day's card
+  // -------------------------------------------------------------------------
+
+  /// The day's card, opened from the next-stop card: the workings the event
+  /// day puts on the line, the photograph taken of one of them, and the
+  /// saloon of the old stock to walk through. It is read with the train at a
+  /// stand, and closes back onto the desk.
+  openDriverCard() {
+    if (this.state !== 'running' || this.driverOpen) return;
+
+    if (!this.event) {
+      this.flash('The day\u2019s card is kept for the event days', 'warn');
+      return;
+    }
+    if (Math.abs(this.speed) > 0.6) {
+      this.flash('Draw up to a stand to read the card', 'warn');
+      return;
+    }
+
+    this.driverOpen = true;
+    this.keys.clear();
+    this.lookTarget = 0;
+    this.renderDriverCard();
+    this.ui.driverCard.style.display = 'flex';
+    click();
+  }
+
+  closeDriverCard() {
+    if (!this.driverOpen) return;
+    this.driverOpen = false;
+    this.ui.driverCard.style.display = 'none';
+    click();
+  }
+
+  /// Paints the card: the day, the workings it puts on the line, and the
+  /// photograph that has been taken of one of them, if one has.
+  renderDriverCard() {
+    const ui = this.ui;
+    const workings = dayWorkings();
+
+    ui.driverTitle.textContent = this.event ? this.event.name : 'Ordinary day';
+    ui.driverLead.textContent = workings.length
+      ? `The workings the day puts on the line: ${workings.length} of them.`
+      : 'No historical working is booked today.';
+
+    ui.driverSchedule.replaceChildren();
+    for (const working of workings) {
+      const row = document.createElement('div');
+      row.className = 'sr-schedule-row';
+
+      const time = document.createElement('span');
+      time.className = 'sr-schedule-time';
+      time.textContent = bookedTime(working.start);
+
+      const number = document.createElement('span');
+      number.className = 'sr-schedule-number';
+      number.textContent = working.number ? `Trein ${working.number}` : 'Extra';
+
+      const route = document.createElement('span');
+      route.className = 'sr-schedule-route';
+      route.textContent = `${working.from} \u2013 ${working.to}`;
+
+      const unit = document.createElement('span');
+      unit.className = 'sr-schedule-unit';
+      unit.textContent = working.unit;
+
+      row.append(time, number, route, unit);
+      ui.driverSchedule.append(row);
+    }
+
+    ui.driverPhotoNote.style.display = this.photograph ? 'none' : '';
+    ui.driverPhotoCaption.textContent = this.photograph
+      ? this.photograph.caption
+      : '';
+    ui.driverPhotoCaption.classList.toggle(
+      'sr-shown',
+      Boolean(this.photograph)
+    );
+    ui.driverPhotoButton.textContent = this.photograph
+      ? 'Take another photograph'
+      : 'Take the photograph';
+  }
+
+  /// Whether there is a vintage working standing at a platform to be
+  /// photographed: it takes an event day, the old stock and a stand.
+  photographReady() {
+    return Boolean(
+      this.event &&
+        this.unit &&
+        this.unit.historical &&
+        this.platformBeside() &&
+        Math.abs(this.speed) < 1.2
+    );
+  }
+
+  /// The photograph on the card: the vintage working standing at the
+  /// platform, taken from the platform with the picture the game is drawing.
+  takePhotograph() {
+    if (!this.photographReady()) {
+      if (!this.event) this.flash('Only the event days are photographed', 'warn');
+      else if (!this.unit || !this.unit.historical) {
+        this.flash('Only a vintage working is photographed at the platform', 'warn');
+      } else {
+        this.flash('Draw up to a platform and stand to photograph it', 'warn');
+      }
+      return;
+    }
+
+    const beside = this.platformBeside();
+    const camera = this.game.camera;
+    const renderer = this.game.renderer;
+
+    // The shot is taken from the platform a little ahead of the train,
+    // looking back along it: the whole unit standing at the platform.
+    const stand = routePoint(this.distance + 18, -8.5, 3.2);
+    const along = routePoint(
+      this.distance - Math.min(16, this.formationLength() / 2),
+      0,
+      2.2
+    );
+    this.train.group.visible = true;
+    this.cab.group.visible = false;
+    camera.position.set(stand.x, stand.y, stand.z);
+    camera.lookAt(along.x, along.y, along.z);
+    renderer.render(this.root, camera);
+
+    // The print on the card is the middle of the picture, cropped to the
+    // frame it hangs in rather than stretched to fill it.
+    const source = renderer.domElement;
+    const shot = document.createElement('canvas');
+    shot.width = 384;
+    shot.height = 248;
+    const ctx = shot.getContext('2d');
+    if (ctx) {
+      const scale = Math.max(shot.width / source.width, shot.height / source.height);
+      const width = shot.width / scale;
+      const height = shot.height / scale;
+      ctx.drawImage(
+        source,
+        (source.width - width) / 2,
+        (source.height - height) / 2,
+        width,
+        height,
+        0,
+        0,
+        shot.width,
+        shot.height
+      );
+    }
+
+    const where = beside ? beside.station.name : 'the platform';
+    const caption =
+      `${this.unit.name.split(' \u00b7 ')[0]} at ${where} \u00b7 ` +
+      bookedTime(this.serviceStart + this.clock);
+    this.photograph = { caption };
+    this.ui.driverPhoto.replaceChildren(shot);
+    this.renderDriverCard();
+    click();
+    haptic('switchClick');
+    this.flash(`Photographed \u2014 ${caption}`, 'good');
+  }
+
+  /// The saloon of the old stock, walked through from the card: the camera
+  /// goes inside the coach and the run is looked at from the aisle.
+  walkSaloon() {
+    if (this.state !== 'running') return;
+    if (!this.unit || !this.unit.historical) {
+      this.flash('Only the old stock has a saloon to walk through', 'warn');
+      return;
+    }
+
+    this.closeDriverCard();
+    this.saloonRange = saloonSpan(this.unit);
+    this.saloonStep = this.saloonRange.from;
+    this.chase.yaw = 0;
+    this.chase.pitch = 0.06;
+    this.view = 'saloon';
+    this.keys.clear();
+    this.lookTarget = 0;
+    this.ui.viewButton.classList.add('sr-view-outside');
+    this.ui.viewButton.setAttribute('aria-label', 'Back to the cab');
+    this.ui.viewButton.title = 'Back to the cab';
+    if (this.ui.viewLabel) this.ui.viewLabel.textContent = 'Back in the cab';
+    this.ui.root.classList.add('sr-outside');
+    this.hideTooltip();
+    click();
+    haptic('switchClick');
+    this.flash(
+      'Walk the saloon \u2014 W and S along the aisle, drag to look, T back to the cab',
+      'info'
+    );
+  }
+
   /// The guard's whistle, which goes before the doors are shut: it is the
   /// guard looking along the platform, and the doors wait for it.
   guardWhistle() {
@@ -1196,7 +1423,7 @@ export class DriveScene extends Scene {
   /// with the train in it, during a run or the walk-round before one.
   outsideView() {
     return (
-      this.view === 'outside' &&
+      (this.view === 'outside' || this.view === 'saloon') &&
       (this.state === 'running' || (this.state === 'title' && this.walkOpen))
     );
   }
@@ -1845,6 +2072,8 @@ export class DriveScene extends Scene {
     this.state = 'results';
     quietStation();
     this.ui.announce.style.display = 'none';
+    this.driverOpen = false;
+    this.ui.driverCard.style.display = 'none';
     this.setMapOpen(false);
     this.stopHorn();
     this.radio = null;
@@ -2494,6 +2723,25 @@ export class DriveScene extends Scene {
   }
 
   readHeldKeys(dt) {
+    // The saloon is walked rather than driven: the desk is out of reach from
+    // the aisle, so the keys step along it and turn the head.
+    if (this.view === 'saloon') {
+      const span = this.saloonRange || saloonSpan(this.unit);
+      const forward = this.keys.has('ArrowUp') || this.keys.has('KeyW') ? 1 : 0;
+      const back = this.keys.has('ArrowDown') || this.keys.has('KeyS') ? 1 : 0;
+      this.saloonStep = clamp(
+        this.saloonStep + (forward - back) * dt * 2.2,
+        span.from,
+        span.to
+      );
+      const turn =
+        (this.keys.has('ArrowLeft') || this.keys.has('KeyA') ? 1 : 0) -
+        (this.keys.has('ArrowRight') || this.keys.has('KeyD') ? 1 : 0);
+      this.chase.yaw += turn * dt * 1.1;
+      this.lookTarget = 0;
+      return;
+    }
+
     const powerUp = this.keys.has('ArrowUp') || this.keys.has('KeyW');
     const brakeDown = this.keys.has('ArrowDown') || this.keys.has('KeyS');
     const lookLeft = this.keys.has('ArrowLeft') || this.keys.has('KeyA');
@@ -3400,6 +3648,27 @@ export class DriveScene extends Scene {
       here.z + forwardZ * 80
     );
     this.beam.intensity = this.headlights ? this.timeOfDay.beam : 0;
+
+    if (this.view === 'saloon') {
+      // The saloon of the old stock, seen from the aisle of the leading
+      // coach: the seats either side, the windows and the doors, with the
+      // head turned wherever the pointer or the keys have put it.
+      this.train.group.visible = true;
+      this.cab.group.visible = false;
+      this.look = 0;
+
+      const inside = routePoint(this.distance - this.saloonStep, 0, 2.7);
+      camera.position.set(inside.x, inside.y, inside.z);
+      // The head is turned from the coach's own heading, so the saloon turns
+      // with the curve, and it leans as the unit does.
+      camera.rotation.y = -here.theta + Math.PI + this.chase.yaw;
+      camera.rotation.x = this.chase.pitch;
+      camera.rotation.z = this.lean * 0.6;
+
+      this.updateRain(dt, 1);
+      this.sky.position.copy(camera.position);
+      return;
+    }
 
     if (this.view === 'outside') {
       // Behind and above the train at first, looking along it: the line it is

@@ -147,7 +147,7 @@ export function buildHUD(stations, lines) {
 
   // Swapping the camera: from outside the cab its desk is out of reach, so the
   // way back has to be a control on screen.
-  registerIcons(['video', 'arrow-left', 'house', 'gauge', 'map']);
+  registerIcons(['video', 'arrow-left', 'house', 'gauge', 'map', 'camera']);
   const viewButton = make('button', 'sr-view-button', next, '');
   viewButton.type = 'button';
   viewButton.setAttribute('aria-label', 'Outside view');
@@ -180,6 +180,16 @@ export function buildHUD(stations, lines) {
 
   const map = buildLineMap(stations, lineName());
   root.appendChild(map.element);
+
+  // The day's card, which the event days keep: the historical workings of
+  // the day, a photograph of one of them at the platform, and the saloon of
+  // the old stock walked through. It is only on screen on an event day.
+  const driverButton = make('button', 'sr-view-button sr-driver-button', next, '');
+  driverButton.type = 'button';
+  driverButton.setAttribute('aria-label', "The day's card");
+  driverButton.title = "The day's card";
+  make('span', 'sr-view-label', driverButton, "Day's card");
+  driverButton.style.display = 'none';
 
   // The waiting crowd, and how many of them are aboard.
   const nextPassengers = make('div', 'sr-next-passengers', next, '');
@@ -503,6 +513,45 @@ export function buildHUD(stations, lines) {
   const recordBackButton = make('button', 'sr-button', recordCard, 'Back to the result');
   recordBackButton.type = 'button';
 
+  // The day's card, opened from the next-stop card and closing back onto the
+  // desk: the historical workings of the day, a photograph of a vintage
+  // working at the platform, and the saloon of the old stock walked through.
+  const driverCard = card('sr-card-driver');
+  make('div', 'sr-picker-kicker', driverCard, 'Soest Openbaar Vervoer · the day');
+  const driverTitle = make('h2', 'sr-card-heading', driverCard, "Driver's card");
+  const driverLead = make('p', 'sr-card-lead', driverCard, '');
+  const driverSchedule = make('div', 'sr-schedule', driverCard);
+  const driverPhoto = make('div', 'sr-photo', driverCard);
+  const driverPhotoNote = make('span', 'sr-photo-note', driverPhoto, 'No photograph yet');
+  const driverPhotoCaption = make('p', 'sr-photo-caption', driverCard, '');
+  const driverPhotoButton = make(
+    'button',
+    'sr-button',
+    driverCard,
+    'Take the photograph'
+  );
+  driverPhotoButton.type = 'button';
+  const driverSaloonButton = make(
+    'button',
+    'sr-button sr-button-quiet',
+    driverCard,
+    'Walk the saloon'
+  );
+  driverSaloonButton.type = 'button';
+  const driverBackButton = make(
+    'button',
+    'sr-button sr-button-quiet',
+    driverCard,
+    'Back to the desk'
+  );
+  driverBackButton.type = 'button';
+  make(
+    'p',
+    'sr-card-hint',
+    driverCard,
+    'I opens the card · Esc folds it away, back onto the desk'
+  );
+
   // The walk-round: the unit checked over from the outside before the service
   // is taken. The unit behind the card is the one being looked at, so the card
   // itself takes no touch where the train is; only the checklist and the
@@ -639,6 +688,17 @@ export function buildHUD(stations, lines) {
     recordOnTime,
     recordBest,
     recordBackButton,
+    driverButton,
+    driverCard,
+    driverTitle,
+    driverLead,
+    driverSchedule,
+    driverPhoto,
+    driverPhotoNote,
+    driverPhotoCaption,
+    driverPhotoButton,
+    driverSaloonButton,
+    driverBackButton,
     logCard,
     logRows,
     logBackButton,

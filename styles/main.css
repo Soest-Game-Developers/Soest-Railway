@@ -1873,6 +1873,100 @@ html, body {
 .sr-log-row.sr-log-mine .sr-log-score { color: #d9ecff; }
 
 
+/* --- the day's card: the schedule, a photograph and the saloon --------- */
+
+/* The button on the next-stop card only exists on an event day, and is the
+   only way in to the card by touch. */
+.sr-driver-button { background-image: var(--icon-camera); }
+
+.sr-schedule {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: min(520px, 94%);
+  margin: 2px 0;
+}
+
+.sr-schedule-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid rgba(120, 172, 226, 0.24);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.sr-schedule-time {
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffd98a;
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-schedule-number {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #cfe6ff;
+}
+
+.sr-schedule-route {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 600;
+  color: #b6cbe2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sr-schedule-unit {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #7f97b4;
+  white-space: nowrap;
+}
+
+/* The photograph: a print of the working at the platform, in a plain frame. */
+.sr-photo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(384px, 88%);
+  height: 150px;
+  border: 1px solid rgba(120, 172, 226, 0.28);
+  border-radius: 10px;
+  background: rgba(6, 12, 22, 0.9);
+  overflow: hidden;
+}
+
+.sr-photo canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sr-photo-note {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #5f7590;
+}
+
+.sr-photo-caption {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #93a9c0;
+  min-height: 14px;
+}
+
+.sr-photo-caption.sr-shown { color: #dbeeff; }
+
+
 /* --- the driver's record: three figures on a card of its own ------------ */
 
 .sr-record {

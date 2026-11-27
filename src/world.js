@@ -1202,6 +1202,32 @@ function eventWorkings(event) {
   return mine.length ? mine : DEPARTURES.filter((departure) => departure.festival);
 }
 
+/// The day's event workings, as the driver's card in the cab lists them: the
+/// number the working carries, the way it runs and the hour it is booked.
+/// Nothing is listed on an ordinary day, which keeps no card.
+export function dayWorkings() {
+  if (!eventDay) return [];
+  const stations = lineStations();
+
+  return eventWorkings(eventDay).map((departure) => {
+    const calls = (departure.calls || []).filter((index) => stations[index]);
+    const first = calls.length ? stations[calls[0]] : stations[0];
+    const last = calls.length
+      ? stations[calls[calls.length - 1]]
+      : stations[stations.length - 1];
+    const unit = UNITS.find((entry) => entry.id === departure.unit) || null;
+
+    return {
+      number: departure.number || '',
+      from: first ? first.name : '',
+      to: departure.destination || (last ? last.name : ''),
+      start: departure.start,
+      unit: unit ? unit.name : '',
+      vintage: Boolean(unit && unit.historical)
+    };
+  });
+}
+
 /// The stations of the line as laid, which is what a working's calls are
 /// numbered against.
 function lineStations() {

@@ -25,6 +25,24 @@ const BODY_HALF = 1.45;
 const WHEEL_RADIUS = 0.45;
 const WHEEL_Y = RAIL_TOP + WHEEL_RADIUS;
 
+/// Where the leading saloon of a unit lies along the train, in metres behind
+/// the nose: the aisle that is walked from the cab door to the far end of the
+/// coach. A unit that is all saloon is walked from behind its own cab; one
+/// drawn by a locomotive is walked through the coach behind the engine.
+export function saloonSpan(unit) {
+  const length = (unit && unit.length) || 50;
+  const locoLength = (unit && unit.locoLength) || 0;
+
+  if (!locoLength) {
+    return { from: NOSE_Z + 4.6, to: NOSE_Z + length - 2.4 };
+  }
+
+  const gap = 1.1;
+  const coachLength = Math.max(14, (length - locoLength - gap * 2) / 2);
+  const start = NOSE_Z + locoLength + gap;
+  return { from: start + 1.6, to: start + coachLength - 1.2 };
+}
+
 // Where the doors are, as a fraction of the coach's length from its nose.
 const DOOR_FRACTIONS = [0.28, 0.72];
 const DOOR_HALF = 0.56;
@@ -685,10 +703,17 @@ export function buildTrain(unit) {
 
   if (shell.length) {
     // Every opaque box of every saloon in one mesh — flanks, pillars, floors,
-    // ceilings and seats — each in its own colour.
+    // ceilings and seats — each in its own colour. The boxes are drawn from
+    // both sides, so the saloon still has walls when it is walked through
+    // from the inside rather than only when it is looked at from the platform.
     const shellMesh = new THREE.InstancedMesh(
       new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.04 }),
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.72,
+        metalness: 0.04,
+        side: THREE.DoubleSide
+      }),
       shell.length
     );
     shell.forEach((piece, index) => {

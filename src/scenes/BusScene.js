@@ -11,11 +11,14 @@
 
 import * as THREE from 'three';
 import { Scene } from '../scene.js';
-import { ROUTE_LENGTH } from '../route.js';
+import { ROUTE_LENGTH, routeCurvature } from '../route.js';
 import { buildWorld, setWorldLine, setWorking, TIMES, WEATHERS } from '../world.js';
 import { ROUTE, LANE, KERB, buildStops, busPoint } from '../busroute.js';
 import {
+  AXLE_TO_CENTRE,
   BUS_LIVERIES,
+  WHEELBASE,
+  WHEEL_RADIUS,
   buildBus,
   buildBusCrowd,
   buildBusRoad,
@@ -37,6 +40,26 @@ import { haptic } from '../haptics.js';
 
 /// How late or early a stop still counts as on the book, in seconds.
 const ON_TIME = 20;
+
+/// How quickly the wheel goes over under a hand: full travel in about a
+/// second and a half, which is as fast as a driver throws a bus's wheel.
+const WHEEL_TURN_RATE = 1.35;
+
+/// The lock the front wheels are given at a crawl — forty degrees, which puts
+/// the front corner of the bus round an eleven-metre sweep — and the most the
+/// bus will be leaned: beyond this the speed takes the lock away, so a bus at
+/// fifty kilometres an hour turns on a radius of some sixty-five metres.
+const LOCK_AT_REST = 0.7;
+const LATERAL_LIMIT = 2.6;
+
+/// The most the bus may be turned across the road, radians.
+const MAX_HEADING = 0.6;
+
+/// How far the body leans per metre per second squared of lean, and how far
+/// its nose dips per metre per second squared of braking. Both are small: a
+/// bus is heavy and its springs are stiff.
+const BODY_ROLL = 0.011;
+const BODY_PITCH = 0.0045;
 
 /// The card the readouts sit in: the same dark panel the cab's use, on the
 /// bus's own layer.
@@ -88,14 +111,42 @@ export class BusScene extends Scene {
     this.onTime = 0;
     this.missedStops = 0;
     this.carried = 0;
-    this.distance = 0;
+    // Where the bus is and which way it is pointed. The road holds the rear
+    // axle, and the body hangs ahead of it, so what is driven is the axle and
+    // what is seen is the body swinging after it.
+    this.rearDistance = 0;
+    this.rearLateral = LANE;
+    this.distance = AXLE_TO_CENTRE;
     this.lateral = LANE;
     this.speed = 0;
+    // The wheel under the hand, the angle the front wheels have actually been
+    // given, and the most lock the speed allows.
     this.steer = 0;
-    this.heading = 0;
-    // The wheel's own angle, and the camera: the driver sits inside the bus
-    // and looks round with a finger or the mouse on the glass.
     this.wheelAngle = 0;
+    this.lock = LOCK_AT_REST;
+    this.heading = 0;
+    this.yawRate = 0;
+    this.lateralAccel = 0;
+    // The weight of the bus: its lean out of the turn, its nose under the
+    // brake, its pedals taking up and its wheels rolling.
+    this.roll = 0;
+    this.pitch = 0;
+    this.accel = 0;
+    this.throttlePedal = 0;
+    this.brakePedal = 0;
+    this.wheelSpin = 0;
+    // Where the bus stands in the world, kept as a plain object and rewritten
+    // each frame so nothing is allocated for it.
+    this.pose = {
+      x: 0,
+      y: 0,
+      z: 0,
+      yaw: 0,
+      forwardX: 0,
+      forwardZ: -1,
+      rightX: 1,
+      rightZ: 0
+    };
     this.view = 'cab';
     this.look = { yaw: 0, pitch: 0 };
     this.drag = null;
@@ -178,9 +229,10 @@ export class BusScene extends Scene {
     // The bus being driven, and the two working the road the other way.
     this.bus = buildBus(this.livery);
     this.root.add(this.bus.group);
-    // The inside of the bus is built into the bus itself, so it turns with it.
+    // The inside of the bus is built into its body, so it leans and pitches
+    // with the springs the driver is sitting on.
     this.interior = buildBusInterior(this.livery);
-    this.bus.group.add(this.interior.group);
+    this.bus.body.add(this.interior.group);
     setDestination(this.bus, `Lijn ${ROUTE.number} ${ROUTE.destination}`);
 
     this.other = [0.32, 0.71].map((fraction) => {
@@ -489,6 +541,13 @@ export class BusScene extends Scene {
       this.doors = Math.max(this.doorsTarget, this.doors - rate);
     }
 
+    // The look comes back to the road on its own once the glass is let go.
+    if (!this.drag) {
+      const back = Math.min(1, dt * 2.2);
+      this.look.yaw *= 1 - back;
+      this.look.pitch *= 1 - back;
+    }
+
     this.moveOthers(dt);
     this.crowd.update(dt);
     this.placeBus();
@@ -505,47 +564,131 @@ export class BusScene extends Scene {
     const left = this.hold.left || keys.has('KeyA') || keys.has('ArrowLeft');
     const right = this.hold.right || keys.has('KeyD') || keys.has('ArrowRight');
 
-    this.steer +=
-      ((right ? 1 : 0) - (left ? 1 : 0) - this.steer) * Math.min(1, dt * 5);
+    this.workWheel(dt, left, right);
+    this.workPedals(dt, throttle, brake);
+    this.workFrontWheels(dt);
+    this.trackAxle(dt);
+    this.leanBody(dt);
 
-    // The book's speed is the top of it: nothing is gained by running past.
+    setRailNoise(Math.min(1, this.speed / 14));
+
+    if (this.distance >= ROUTE_LENGTH - 18) this.finish();
+  }
+
+  /// The steering wheel under the driver's hand. It never snaps over: it goes
+  /// across at the pace a hand can take it, and once it is let go the castor
+  /// brings it back to the middle — hardly at all with the bus standing, and
+  /// firmly the faster the bus is rolling.
+  workWheel(dt, left, right) {
+    const wanted = (right ? 1 : 0) - (left ? 1 : 0);
+
+    if (wanted !== 0) {
+      const step = WHEEL_TURN_RATE * dt;
+      const gap = wanted - this.steer;
+      this.steer =
+        Math.abs(gap) <= step ? wanted : this.steer + Math.sign(gap) * step;
+    } else {
+      const rate = 0.55 + Math.min(1.9, Math.max(0, this.speed) * 0.16);
+      const step = rate * dt;
+      this.steer =
+        Math.abs(this.steer) <= step ? 0 : this.steer - Math.sign(this.steer) * step;
+    }
+
+    this.steer = clamp(this.steer, -1, 1);
+    if (Math.abs(this.steer) < 1e-4) this.steer = 0;
+  }
+
+  /// The pedals. A bus takes up its throttle and its brake over a moment
+  /// rather than in a frame, pulls away heavily, and comes up to its speed
+  /// slowly, the way twelve tonnes does.
+  workPedals(dt, throttle, brake) {
+    const ramp = 1 - Math.exp(-dt * 3.4);
+    this.throttlePedal += ((throttle ? 1 : 0) - this.throttlePedal) * ramp;
+    this.brakePedal += ((brake ? 1 : 0) - this.brakePedal) * ramp;
+
     const top = ROUTE.limit / 3.6;
+    const before = this.speed;
     let accel = 0;
 
     if (this.doors > 0.05) {
-      // The doors are open, so the bus is held where it stands.
-      accel = -8;
+      // The doors are open, so the interlock holds the bus where it stands.
+      accel = -4.5;
     } else {
-      if (throttle) accel += this.speed < top - 0.4 ? 1.9 : 0.4;
-      if (brake) accel -= 3.4;
-      accel -= this.speed * 0.06;
+      // The pull tails off as the speed comes up, and the rolling resistance
+      // holds it a shade under the limit.
+      const pull = 1.5 * (1 - Math.min(1, Math.max(0, this.speed) / top) * 0.55);
+      accel += this.throttlePedal * pull;
+      accel -= this.brakePedal * 3.1;
+      accel -= 0.1 + Math.max(0, this.speed) * 0.02;
     }
 
     this.speed = clamp(this.speed + accel * dt, 0, top + 0.6);
+    this.accel = dt > 0 ? (this.speed - before) / dt : 0;
+  }
 
-    // The bus steers like a road vehicle rather than sliding sideways: the
-    // wheel turns the front wheels, and the body follows the arc they make —
-    // a 5.6 m wheelbase, so a full lock at walking pace is a tight turn and
-    // the same lock at speed swings it wide.
-    this.wheelAngle +=
-      (this.steer * 0.42 - this.wheelAngle) * Math.min(1, dt * 4.5);
+  /// The front wheels are given only as much lock as the speed allows — forty
+  /// degrees at a crawl, a few degrees at fifty kilometres an hour — and they
+  /// take it up with the play in the linkage and the give in the tyres, never
+  /// in one frame.
+  workFrontWheels(dt) {
+    const speed = Math.max(0, this.speed);
+    // The most the bus may lean: the lock that asks for it falls away with the
+    // square of the speed, so a fast bus answers the wheel much less.
+    const allowed = Math.atan(
+      (WHEELBASE * LATERAL_LIMIT) / Math.max(speed * speed, 0.05)
+    );
+    this.lock = Math.min(LOCK_AT_REST, allowed);
 
-    if (this.speed > 0.2) {
-      const yawRate = (this.speed / 5.6) * Math.tan(this.wheelAngle);
-      this.heading += yawRate * dt;
+    const wanted = this.steer * this.lock;
+    this.wheelAngle += (wanted - this.wheelAngle) * (1 - Math.exp(-dt * 8.5));
+    if (Math.abs(this.wheelAngle) < 1e-5) this.wheelAngle = 0;
+  }
+
+  /// Where the bus actually goes. The rear axle rolls along the line it is
+  /// pointed at and the front wheels do the turning, so the back end cuts the
+  /// corner, the long tail swings out after it, and the bus takes more room
+  /// to come round than a car ever would.
+  trackAxle(dt) {
+    const speed = Math.max(0, this.speed);
+
+    // The yaw of the body: what the front wheels ask for, less the road
+    // turning underneath it, so a bus follows a bend without the wheel on it.
+    const curvature = routeCurvature(this.rearDistance);
+    let yawRate = 0;
+    if (speed > 0.01) {
+      yawRate =
+        (speed * Math.tan(this.wheelAngle)) / WHEELBASE -
+        curvature * speed * Math.cos(this.heading);
     }
-    // Off the wheel the bus straightens itself up as it rolls, and the head
-    // comes back to the road with it.
-    if (Math.abs(this.steer) < 0.05) {
-      this.heading *= 1 - Math.min(0.9, dt * 1.1);
-      this.look.yaw *= 1 - Math.min(0.9, dt * 1.4);
-      this.look.pitch *= 1 - Math.min(0.9, dt * 1.4);
-    }
-    this.heading = clamp(this.heading, -0.4, 0.4);
-    this.lateral += Math.sin(this.heading) * this.speed * dt;
-    const edge = KERB - 0.05;
-    if (Math.abs(this.lateral) > edge) {
-      this.lateral = clamp(this.lateral, -edge, edge);
+    this.yawRate = yawRate;
+    this.heading = clamp(this.heading + yawRate * dt, -MAX_HEADING, MAX_HEADING);
+
+    // The rear axle goes where the body points, and it is the part the road
+    // holds: the tail follows the front, never the other way about.
+    const forward = Math.cos(this.heading);
+    const sideways = Math.sin(this.heading);
+    this.rearDistance = clamp(
+      this.rearDistance + speed * forward * dt,
+      0,
+      ROUTE_LENGTH
+    );
+    this.rearLateral += speed * sideways * dt;
+
+    // The body hangs ahead of the rear axle, so the nose leads into the turn.
+    let centre = this.rearLateral + AXLE_TO_CENTRE * Math.sin(this.heading);
+
+    // The kerb is the edge of the bus's world. Up against it the wheels cannot
+    // be turned into it any further: the bus scrubs along it and loses speed,
+    // and it is the driver's own pull that has to be taken off.
+    const edge = KERB;
+    if (Math.abs(centre) > edge) {
+      const side = Math.sign(centre);
+      centre = side * edge;
+      this.rearLateral = centre - AXLE_TO_CENTRE * Math.sin(this.heading);
+      if (Math.sign(this.heading) === side) {
+        this.heading *= 1 - Math.min(1, dt * 4);
+      }
+      this.speed *= 1 - Math.min(1, dt * 2);
       this.kerbClock -= dt;
       if (this.kerbClock <= 0) {
         this.kerbClock = 1.6;
@@ -553,10 +696,27 @@ export class BusScene extends Scene {
       }
     }
 
-    this.distance = clamp(this.distance + this.speed * dt, 0, ROUTE_LENGTH);
-    setRailNoise(Math.min(1, this.speed / 14));
+    this.distance = clamp(
+      this.rearDistance + AXLE_TO_CENTRE * Math.cos(this.heading),
+      0,
+      ROUTE_LENGTH
+    );
+    this.lateral = centre;
+    this.wheelSpin -= (speed * dt) / WHEEL_RADIUS;
+  }
 
-    if (this.distance >= ROUTE_LENGTH - 18) this.finish();
+  /// The weight of the bus on its springs: it leans out of the turn, and its
+  /// nose dips when the brake goes down and lifts again as it comes off.
+  leanBody(dt) {
+    const lean = (this.speed * this.speed * Math.tan(this.wheelAngle)) / WHEELBASE;
+    this.lateralAccel = lean;
+
+    const wantedRoll = clamp(lean * BODY_ROLL, -0.05, 0.05);
+    const wantedPitch = clamp(this.accel * BODY_PITCH, -0.022, 0.022);
+    const k = 1 - Math.exp(-dt * 3.6);
+
+    this.roll += (wantedRoll - this.roll) * k;
+    this.pitch += (wantedPitch - this.pitch) * k;
   }
 
   workStops(dt) {
@@ -647,7 +807,7 @@ export class BusScene extends Scene {
     const off = Math.min(this.aboard, 1 + Math.floor(Math.random() * 3));
     this.aboard -= off;
     this.carried += off;
-    this.crowd.openDoors(stop.index, this.distance);
+    this.crowd.openDoors(stop.index, this.distance, this.lateral + 1.15);
   }
 
   closeDoors() {
@@ -715,13 +875,32 @@ export class BusScene extends Scene {
 
   placeBus() {
     const point = busPoint(this.distance, this.lateral);
+    const yaw = point.theta + this.heading;
+    const pose = this.pose;
+
     this.bus.group.position.set(point.x, point.y, point.z);
-    this.bus.group.rotation.y = -point.theta + this.heading;
+    this.bus.group.rotation.y = -yaw;
     this.bus.setOpen(this.doors);
+    this.bus.setSteer(this.wheelAngle);
+    this.bus.setWheelSpin(this.wheelSpin);
+    this.bus.body.rotation.set(this.pitch, 0, this.roll);
+
     if (this.interior) {
       this.interior.setDoors(this.doors > 0.5);
       this.interior.setHorn(this.hornOn);
+      this.interior.setSteer(this.steer);
     }
+
+    // The bus's own frame, which the camera reads: the seat turns with the
+    // body, and the chase view sits behind the tail it is following.
+    pose.x = point.x;
+    pose.y = point.y;
+    pose.z = point.z;
+    pose.yaw = yaw;
+    pose.forwardX = Math.sin(yaw);
+    pose.forwardZ = -Math.cos(yaw);
+    pose.rightX = Math.cos(yaw);
+    pose.rightZ = Math.sin(yaw);
   }
 
   /// The mark over the next stop, which is where the bus has to be put.
@@ -742,30 +921,40 @@ export class BusScene extends Scene {
   /// inside the bus with the dashboard in front of the driver.
   positionCamera(dt) {
     const camera = this.game.camera;
+    const pose = this.pose;
 
     if (this.view === 'cab') {
-      // The seat is on the left of the bus, behind the wheel, with the eye a
-      // little above it looking out through the windscreen.
-      const seat = busPoint(this.distance + 3.3, this.lateral - 0.55, 2.32);
-      camera.position.set(seat.x, seat.y, seat.z);
+      // The seat is on the left of the bus, behind the wheel: the eye sits a
+      // little above it, looking out through the glass.
+      const eyeX = pose.x + pose.rightX * -0.55 + pose.forwardX * 3.3;
+      const eyeZ = pose.z + pose.rightZ * -0.55 + pose.forwardZ * 3.3;
+      const eyeY = pose.y + 2.32;
 
-      // Where the driver is looking: down the road, with the look-around on
-      // top of it, so a finger on the glass turns the head.
-      const yaw = this.heading * 0.9 + this.look.yaw;
-      const target = busPoint(
-        this.distance + 3.3 + Math.cos(yaw) * 26,
-        this.lateral - 0.55 + Math.sin(yaw) * 26,
-        2.32 + Math.tan(this.look.pitch) * 26
+      // Down the road the bus is pointed, with the look-around on top of it so
+      // a finger on the glass turns the head.
+      const phi = pose.yaw + this.look.yaw;
+      const reach = 26;
+      camera.position.set(eyeX, eyeY, eyeZ);
+      camera.lookAt(
+        eyeX + Math.sin(phi) * reach,
+        eyeY + Math.tan(this.look.pitch) * reach,
+        eyeZ - Math.cos(phi) * reach
       );
-      camera.lookAt(target.x, target.y, target.z);
+      // The bus leans on its springs, and the driver leans with it.
+      camera.rotateZ(this.roll * 0.8);
       return;
     }
 
-    const behind = busPoint(this.distance - 13, this.lateral * 0.5, 6.0);
-    const ahead = busPoint(this.distance + 8, this.lateral * 0.5, 1.2);
-
-    this.camPosition.set(behind.x, behind.y, behind.z);
-    this.camTarget.set(ahead.x, ahead.y, ahead.z);
+    this.camPosition.set(
+      pose.x - pose.forwardX * 13,
+      pose.y + 6.0,
+      pose.z - pose.forwardZ * 13
+    );
+    this.camTarget.set(
+      pose.x + pose.forwardX * 8,
+      pose.y + 1.2,
+      pose.z + pose.forwardZ * 8
+    );
 
     if (this.cameraReady) {
       camera.position.lerp(this.camPosition, Math.min(1, dt * 7));
@@ -842,9 +1031,14 @@ export class BusScene extends Scene {
       `${this.aboard} aboard\nDoors ${doors}` +
       (this.state === 'paused' ? ' · paused' : after ? ` · then ${after.name}` : '');
 
-    ui.speed.textContent = `${Math.round(this.speed * 3.6)} km/h\nLimit ${
-      ROUTE.limit
-    } km/h`;
+    // What the wheel and the front tyres are doing, so the driver can feel
+    // how much lock the speed has left them.
+    const wheelDegrees = Math.round((this.wheelAngle * 180) / Math.PI);
+    ui.speed.textContent =
+      `${Math.round(this.speed * 3.6)} km/h\nLimit ${ROUTE.limit} km/h\n` +
+      (wheelDegrees === 0
+        ? 'Wheel centred'
+        : `Wheel ${Math.abs(wheelDegrees)}° ${wheelDegrees > 0 ? 'right' : 'left'}`);
 
     if (this.messageTimer > 0) {
       ui.notice.style.display = 'block';

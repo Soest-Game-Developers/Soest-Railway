@@ -74,9 +74,25 @@ function wrapText(context, text, maxWidth) {
   return lines;
 }
 
+/// The bus's own dimensions: the two axles it stands on, the wheelbase the
+/// front wheels turn it about, and the wheel itself. A twelve-metre bus keeps
+/// its front axle 2.6 m behind the nose and its rear axle 3.5 m ahead of the
+/// tail, so the back end cuts in and swings out when it turns; the body's
+/// centre hangs AXLE_TO_CENTRE ahead of the rear axle.
+export const WHEELBASE = 5.5;
+export const AXLE_TO_CENTRE = 2.3;
+export const WHEEL_RADIUS = 0.5;
+
 /// The bus: its body, its saloon, its working doors and its display.
+///
+/// The body rides on a group of its own so it can lean on its springs in a
+/// turn, and the four wheels hang off the frame under it — the front pair in
+/// pivots, so they can be steered, and every wheel on a group of its own so it
+/// rolls with the road.
 export function buildBus(livery) {
   const group = new THREE.Group();
+  const shell = new THREE.Group();
+  group.add(shell);
 
   const body = new THREE.MeshStandardMaterial({
     color: livery.body,
@@ -104,7 +120,7 @@ export function buildBus(livery) {
   const box = (width, height, depth, x, y, z, material) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
     mesh.position.set(x, y, z);
-    group.add(mesh);
+    shell.add(mesh);
     return mesh;
   };
 
@@ -129,19 +145,34 @@ export function buildBus(livery) {
     box(0.07, 1.9, 0.62, 1.27, 1.5, 1.05, glass)
   ];
 
-  // The wheels, and the hubs that read them from outside.
-  const wheelGeometry = new THREE.CylinderGeometry(0.5, 0.5, 0.32, 16);
+  // The wheels on their two axles, and the hubs that read them from outside.
+  // The front pair sit in pivots so they can be turned to the steering angle,
+  // and every wheel spins on a group of its own so it rolls along the road.
+  const wheelGeometry = new THREE.CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.32, 16);
   const hubGeometry = new THREE.CylinderGeometry(0.2, 0.2, 0.34, 12);
-  for (const z of [-3.7, 3.7]) {
+  const frontAxle = AXLE_TO_CENTRE - WHEELBASE;
+  const steered = [];
+  const rolling = [];
+
+  for (const z of [frontAxle, AXLE_TO_CENTRE]) {
     for (const x of [-1.14, 1.14]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(x, WHEEL_RADIUS, z);
+      group.add(pivot);
+
+      const spin = new THREE.Group();
+      pivot.add(spin);
+
       const wheel = new THREE.Mesh(wheelGeometry, tyre);
       wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(x, 0.5, z);
-      group.add(wheel);
+      spin.add(wheel);
+
       const disc = new THREE.Mesh(hubGeometry, hub);
       disc.rotation.z = Math.PI / 2;
-      disc.position.set(x, 0.5, z);
-      group.add(disc);
+      spin.add(disc);
+
+      rolling.push(spin);
+      if (z === frontAxle) steered.push(pivot);
     }
   }
 
@@ -165,10 +196,22 @@ export function buildBus(livery) {
   );
   display.position.set(0, 2.62, -5.86);
   display.rotation.y = Math.PI;
-  group.add(display);
+  shell.add(display);
 
   return {
     group,
+    /// The body the driver's cab is built into: it leans on its springs while
+    /// the wheels stay flat on the road.
+    body: shell,
+    /// The front wheels are turned to the angle the steering has given them,
+    /// and no further.
+    setSteer(angle) {
+      for (const pivot of steered) pivot.rotation.y = -angle;
+    },
+    /// Every wheel rolls at the same rate, so the bus is seen to travel.
+    setWheelSpin(angle) {
+      for (const spin of rolling) spin.rotation.x = angle;
+    },
     /// The doors are worked by one figure: nothing, shut, or fully open.
     setOpen(value) {
       const open = Math.max(0, Math.min(1, value));
@@ -261,16 +304,20 @@ export function buildBusInterior(livery) {
   const hazardButton = button(0.16, 0xffb347);
   const hornButton = button(0.37, 0xff5a4a);
 
-  // The wheel, tilted back towards the driver, on its column.
-  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.045, 10, 24), face);
-  wheel.position.set(-0.55, 2.03, -3.95);
-  wheel.rotation.x = 1.15;
-  group.add(wheel);
+  // The wheel on its column, tilted back towards the driver, held in a group
+  // of its own so it can be turned and seen to come back to the middle.
+  const column = new THREE.Group();
+  column.position.set(-0.55, 2.03, -3.95);
+  column.rotation.x = 1.15;
+  group.add(column);
+
+  const rim = new THREE.Group();
+  column.add(rim);
+  rim.add(new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.045, 10, 24), face));
   for (const turn of [0, Math.PI / 2]) {
     const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.03, 0.03), face);
-    spoke.position.copy(wheel.position);
-    spoke.rotation.set(1.15, 0, turn);
-    group.add(spoke);
+    spoke.rotation.z = turn;
+    rim.add(spoke);
   }
   box(0.14, 0.14, 0.5, -0.55, 1.85, -4.35, panel);
 
@@ -298,6 +345,11 @@ export function buildBusInterior(livery) {
 
   return {
     group,
+    /// The wheel goes round under the driver's hands, and comes back to the
+    /// middle with them.
+    setSteer(value) {
+      rim.rotation.z = -value * 2.4;
+    },
     /// The doors button lights up while the doors are released.
     setDoors(on) {
       doorsButton.emissiveIntensity = on ? 1.4 : 0.15;
@@ -676,8 +728,8 @@ export function buildBusCrowd(stops) {
 
     /// The doors are released: the crowd walks to the door of the bus and goes
     /// through it, one person every half second, so the stop empties.
-    openDoors(stopIndex, busDistance) {
-      const door = busPoint(busDistance, LANE + 1.1);
+    openDoors(stopIndex, busDistance, lateral = LANE + 1.1) {
+      const door = busPoint(busDistance, lateral);
       let queue = 0;
       people.forEach((person) => {
         if (person.stop !== stopIndex || person.state === 'aboard') return;

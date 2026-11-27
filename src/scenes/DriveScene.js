@@ -36,6 +36,7 @@ import { unitById, UNITS } from '../units.js';
 import { buildTraffic } from '../traffic.js';
 import { buildFreight } from '../freight.js';
 import { buildLife } from '../life.js';
+import { recordVisit } from '../district.js';
 import { buildHUD } from '../ui.js';
 import { BusScene } from './BusScene.js';
 import { ExploreScene } from './ExploreScene.js';
@@ -417,6 +418,9 @@ export class DriveScene extends Scene {
     // The river bridge on the line ahead, and the cars working its far bank.
     this.bridgeInfo = LANDMARKS.bridge || null;
     this.bridge = world.bridge || null;
+    // The new district going up past the town, a stage further on with
+    // every service that is worked.
+    this.district = world.district || null;
     // The goods yards, and the load the crane works at each of them.
     this.yards = world.yards || [];
     this.cargoWork = null;
@@ -1932,6 +1936,11 @@ export class DriveScene extends Scene {
     });
     this.recordOpen = false;
     this.ui.recordCard.style.display = 'none';
+
+    // The service worked is another visit to the new district beyond the
+    // town: the works move on a stage, and what has been built is kept on
+    // the device for the next one.
+    if (this.mode === 'service') recordVisit();
   }
 
   /// The driver's record, a card of its own reached from the result beside
@@ -2456,6 +2465,9 @@ export class DriveScene extends Scene {
       if (this.freight) this.updateFreight(dt);
       // The cars on the far bank of the river work along under the bridge.
       if (this.bridge) this.bridge.update(dt);
+      // The site's lorries come and go along the road past the new district,
+      // and its crane slews over the houses it is raising.
+      if (this.district) this.district.update(dt);
       this.life.update(dt, this.distance);
       // The bell rings at the crossing only as the train comes up to it,
       // and stops the moment the barriers are up.

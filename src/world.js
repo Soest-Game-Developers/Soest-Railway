@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { ROUTE_LENGTH, routeAt, routePoint, lineId, setLine as setRouteLine } from './route.js';
 import { UNITS } from './units.js';
 import { buildPerson } from './person.js';
+import { districtState, STAGES, PLOTS } from './district.js';
 
 /// The service runs the Utrecht – Baarn line by way of Den Dolder, which is
 /// where Soest and its neighbours sit. Each station carries its own accent
@@ -4834,6 +4835,320 @@ function buildPolder(parent) {
 }
 
 // ---------------------------------------------------------------------------
+// the district going up
+// ---------------------------------------------------------------------------
+
+/// The new district at the edge of town, on the side away from the platforms:
+/// a road along it, plots of terraced houses, and one plot under the works —
+/// hoardings, a tower crane, a site hut and the earthworks — with the site's
+/// lorries working up and down the road and the roadworks holding the traffic.
+///
+/// `state` is how far the works have got: the plot being built on, and the
+/// stage within that plot. A plot finished on an earlier visit stands
+/// finished, the one under the works is as far as the stage has got, and the
+/// rest are still fields waiting for the works.
+function buildDistrict(parent, state) {
+  const group = new THREE.Group();
+  // It is raised in the open country between the tunnel and the viaduct, out
+  // on the side away from the platforms, where there is room for a district
+  // and it is seen from the cab as the train comes over the ridge.
+  const at = (LANDMARKS.tunnel.to + LANDMARKS.viaduct.from) / 2;
+  const origin = routePoint(at, 96);
+  group.position.set(origin.x, 0.02, origin.z);
+  group.rotation.y = -origin.theta;
+  parent.add(group);
+
+  // The houses stand beyond the footway, faced in brick with a gable roof.
+  const HOUSE_X = 10.9;
+  const SPAN = 260;
+  const PLOT_SPAN = 84;
+
+  const tarmac = new THREE.MeshStandardMaterial({ color: 0x45484c, roughness: 0.95 });
+  const kerbMat = new THREE.MeshStandardMaterial({ color: 0xb6b3aa, roughness: 0.9 });
+  const footway = new THREE.MeshStandardMaterial({ color: 0xa9a49a, roughness: 0.95 });
+  const boardMat = new THREE.MeshStandardMaterial({ color: 0xdfdacb, roughness: 0.9 });
+  const bandMat = new THREE.MeshStandardMaterial({ color: 0x2f5f8a, roughness: 0.85 });
+  const timberMat = new THREE.MeshStandardMaterial({ color: 0xc9a878, roughness: 0.9 });
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xb0aca4, roughness: 0.95 });
+  const brickMat = new THREE.MeshStandardMaterial({ color: 0x9a5a44, roughness: 0.95 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x4a443e, roughness: 0.9 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x1b2530,
+    roughness: 0.25,
+    metalness: 0.3
+  });
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x2f4a6a, roughness: 0.8 });
+  const soilMat = new THREE.MeshStandardMaterial({ color: 0x6b5641, roughness: 1 });
+  const yellowMat = new THREE.MeshStandardMaterial({
+    color: 0xdfb21f,
+    roughness: 0.6,
+    metalness: 0.2
+  });
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: 0x6e7780,
+    roughness: 0.5,
+    metalness: 0.5
+  });
+  const hutMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.85 });
+  const storeMat = new THREE.MeshStandardMaterial({ color: 0x2f5a8a, roughness: 0.85 });
+  const coneMat = new THREE.MeshStandardMaterial({ color: 0xd2401f, roughness: 0.8 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.8 });
+  const tyreMat = new THREE.MeshStandardMaterial({ color: 0x16191d, roughness: 0.95 });
+  const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x365a30, roughness: 1 });
+  const scaffoldMat = new THREE.MeshStandardMaterial({
+    color: 0x9aa0a6,
+    roughness: 0.5,
+    metalness: 0.4
+  });
+  const paint = [0x2f4a6b, 0x8a2c2c, 0xb0b4b8, 0x2f5d3f];
+
+  // A car standing on the road, its length along the line and its nose at -z.
+  const standingCar = (z, colour) => {
+    const car = new THREE.Group();
+    car.position.set(-4.9, 0, z);
+    group.add(car);
+    place(car, 1.9, 0.86, 4.3, 0, 0.72, 0, new THREE.MeshStandardMaterial({
+      color: colour,
+      roughness: 0.5,
+      metalness: 0.2
+    })).castShadow = true;
+    place(car, 1.72, 0.66, 2.2, 0, 1.44, 0.3, glassMat);
+    for (const along of [-1.4, 1.4]) {
+      for (const across of [-0.9, 0.9]) {
+        place(car, 0.24, 0.6, 0.62, across, 0.28, along, tyreMat);
+      }
+    }
+  };
+
+  // --- the gable roof, two slopes meeting over the middle of the house -----
+  const raiseRoof = (node, z) => {
+    for (const side of [-1, 1]) {
+      const slope = place(
+        node, 5.6, 0.3, 12.6, HOUSE_X + side * 2.2, 6.8, z, roofMat
+      );
+      slope.rotation.z = -side * 0.58;
+    }
+  };
+
+  // --- one house of the terrace, as far as the works have got on it ---------
+  const raiseHouse = (node, z, stage) => {
+    place(node, 10.4, 0.16, 13.2, HOUSE_X, 0.1, z, concreteMat);
+
+    if (stage === 1) {
+      // The frame: the posts of the two long walls and the beams over them.
+      for (const across of [-4.4, 4.4]) {
+        for (const along of [-5.2, 0, 5.2]) {
+          place(node, 0.26, 3.6, 0.26, HOUSE_X + across, 1.9, z + along, timberMat);
+        }
+      }
+      for (const across of [-4.4, 0, 4.4]) {
+        place(node, 0.18, 0.18, 11.4, HOUSE_X + across, 3.75, z, timberMat);
+      }
+      return;
+    }
+
+    // The brickwork goes up, and the scaffold stands against the front.
+    if (stage >= 2) {
+      place(node, 9, 5.4, 12, HOUSE_X, 2.8, z, brickMat);
+    }
+
+    if (stage === 2) {
+      for (const along of [-4.6, 0, 4.6]) {
+        place(node, 0.14, 6, 0.14, HOUSE_X - 5.2, 3.1, z + along, scaffoldMat);
+      }
+      place(node, 0.14, 0.14, 10.4, HOUSE_X - 5.2, 5.6, z, scaffoldMat);
+      // The roof has gone on the first house of the terrace.
+      if (z === -28) raiseRoof(node, z);
+      return;
+    }
+
+    // Finished: the roof, the door and the windows over it.
+    raiseRoof(node, z);
+    for (const along of [-2.4, 2.4]) {
+      place(node, 0.12, 1.4, 3, HOUSE_X - 4.55, 3.9, z + along, glassMat);
+    }
+    place(node, 0.16, 2.2, 1.3, HOUSE_X - 4.55, 1.1, z, doorMat);
+  };
+
+  // --- the earthworks: the topsoil stripped, the footings pegged out --------
+  const raiseEarthworks = (node) => {
+    place(node, 9.4, 0.14, 76, HOUSE_X, 0.08, 0, soilMat);
+
+    const heap = new THREE.IcosahedronGeometry(1, 0);
+    for (const [x, z, sx, sy, sz] of [
+      [7.4, -19, 3.4, 1.5, 4.2],
+      [13.8, 6, 4, 1.8, 3.6],
+      [8.2, 25, 2.8, 1.2, 3.2],
+      [14.2, -32, 3.2, 1.4, 3]
+    ]) {
+      const mound = new THREE.Mesh(heap, soilMat);
+      mound.position.set(x, 0.5, z);
+      mound.scale.set(sx, sy, sz);
+      node.add(mound);
+    }
+
+    for (const offset of [-28, 0, 28]) {
+      for (const across of [-4.6, 4.6]) {
+        place(node, 0.12, 0.7, 0.12, HOUSE_X + across, 0.4, offset, whiteMat);
+      }
+    }
+
+    // The digger cutting the footings, and its arm reaching down to the spoil.
+    const machine = new THREE.Group();
+    machine.position.set(7.6, 0, -8);
+    machine.rotation.y = 0.7;
+    node.add(machine);
+    for (const across of [-0.8, 0.8]) {
+      place(machine, 0.7, 0.8, 3.4, across, 0.4, 0, steelMat);
+    }
+    place(machine, 2.2, 1.1, 2.4, 0, 1.3, -0.2, yellowMat);
+    place(machine, 1.1, 1.3, 1.1, -0.5, 2.3, -0.4, yellowMat);
+    const arm = place(machine, 0.45, 0.45, 3.6, 0.7, 2, 2, yellowMat);
+    arm.rotation.x = 0.55;
+    place(machine, 1, 0.8, 0.9, 1.3, 1.1, 3.4, steelMat);
+  };
+
+  // --- the works themselves: hoardings, crane, hut and materials ------------
+  const raiseWorks = (node) => {
+    // The hoardings round the site, with the gate the lorries come in by.
+    place(node, 0.14, 2.2, 58, 2.1, 1.1, -9, boardMat);
+    place(node, 0.2, 0.5, 58, 2.1, 2.35, -9, bandMat);
+    place(node, 0.14, 2.2, 10, 2.1, 1.1, 33, boardMat);
+    place(node, 0.2, 0.5, 10, 2.1, 2.35, 33, bandMat);
+    for (const z of [20, 28]) {
+      place(node, 0.22, 2.6, 0.22, 2.1, 1.3, z, whiteMat);
+    }
+    place(node, 0.16, 0.16, 7.4, 2.1, 1.05, 24, coneMat);
+
+    // The site hut, the store beside it and the materials waiting to go in.
+    place(node, 6.2, 2.6, 2.8, 5.8, 1.35, 40, hutMat);
+    place(node, 6.4, 0.24, 3, 5.8, 2.75, 40, roofMat);
+    place(node, 0.9, 1.9, 0.12, 5, 1, 41.45, doorMat);
+    place(node, 1.6, 0.8, 0.1, 7.6, 1.7, 41.45, glassMat);
+    place(node, 4.4, 2.4, 2.4, 9.6, 1.2, 42, storeMat);
+
+    for (const z of [-24, -21.4]) {
+      place(node, 1.4, 1.1, 1.4, 4, 0.7, z, brickMat);
+    }
+    place(node, 2.2, 0.9, 2.2, 4.2, 1.8, -22.7, boardMat);
+
+    // The tower crane, its jib slewing over the houses it is raising.
+    place(node, 3.4, 0.6, 3.4, 17.8, 0.3, -26, concreteMat);
+    place(node, 1.3, 25, 1.3, 17.8, 12.8, -26, yellowMat);
+
+    const craneJib = new THREE.Group();
+    craneJib.position.set(17.8, 25.4, -26);
+    // It starts swung round over the houses, and slews from there.
+    craneJib.rotation.y = 2.6;
+    node.add(craneJib);
+    place(craneJib, 1, 0.9, 21, 0, 0, -9.5, yellowMat);
+    place(craneJib, 1, 0.9, 7, 0, 0, 3.5, yellowMat);
+    place(craneJib, 2, 1.4, 2.4, 0, -0.7, 6.6, concreteMat);
+    place(craneJib, 1.3, 1.2, 1.6, 0, 1.1, 0.6, steelMat);
+    // The hoist rope and the hook, hanging over the houses.
+    place(craneJib, 0.07, 13, 0.07, 0, -6.5, -14, steelMat);
+    place(craneJib, 0.9, 0.8, 0.9, 0, -13.3, -14, steelMat);
+    return craneJib;
+  };
+
+  // --- the road along the district, its kerbs and its footway --------------
+  place(group, 6.4, 0.1, SPAN, -3.4, 0.05, 0, tarmac);
+  place(group, 0.34, 0.12, SPAN, -6.75, 0.06, 0, kerbMat);
+  place(group, 0.34, 0.12, SPAN, -0.05, 0.06, 0, kerbMat);
+  place(group, 1.9, 0.1, SPAN, 0.9, 0.05, 0, footway);
+
+  // --- the plots, one after another along the road -------------------------
+  let jib = null;
+  for (let index = 0; index < PLOTS; index++) {
+    const node = new THREE.Group();
+    node.position.set(0, 0, (index - 1) * PLOT_SPAN);
+    group.add(node);
+
+    const live = index === state.plot;
+    // A plot finished on an earlier visit stands finished; the one under the
+    // works is as far as the stage has got; the rest are still fields.
+    const stage = index < state.plot ? STAGES - 1 : live ? state.stage : -1;
+
+    if (stage < 0) {
+      // A field waiting for the works: a hedge along the road, and a board
+      // standing where the houses will come.
+      place(node, 0.6, 1, 78, 1.9, 0.5, 0, hedgeMat);
+      for (const z of [-2.2, 2.2]) {
+        place(node, 0.1, 1.4, 0.1, 3.2, 0.7, z, timberMat);
+      }
+      place(node, 0.1, 1.4, 5, 3.2, 1.7, 0, boardMat);
+      continue;
+    }
+
+    if (stage === 0) raiseEarthworks(node);
+    for (const offset of [-28, 0, 28]) raiseHouse(node, offset, stage);
+    if (live) jib = raiseWorks(node);
+  }
+
+  // --- the roadworks, holding the traffic ---------------------------------
+  // The far lane is opened up and coned off, and the traffic is held at the
+  // board while the works are on.
+  const worksZ = 64;
+  place(group, 1.7, 0.14, 26, -4.9, 0.09, worksZ, soilMat);
+
+  const markerGeo = new THREE.ConeGeometry(0.3, 0.8, 8);
+  for (let i = 0; i < 6; i++) {
+    const marker = new THREE.Mesh(markerGeo, coneMat);
+    marker.position.set(-4.9, 0.45, worksZ + 14 - i * 4.4);
+    group.add(marker);
+  }
+  place(group, 2.8, 0.5, 0.18, -4.9, 1.15, worksZ + 16.4, whiteMat);
+  for (const across of [-1, 1]) {
+    place(group, 0.2, 0.9, 0.2, -4.9 + across, 0.6, worksZ + 16.4, coneMat);
+  }
+
+  // The cars held at the cones, waiting for the lane to be back.
+  standingCar(worksZ + 21, paint[0]);
+  standingCar(worksZ + 27, paint[1]);
+
+  // --- the site's lorries, coming and going along the road -----------------
+  const lorries = [];
+  const lorry = (z, colour) => {
+    const node = new THREE.Group();
+    node.position.set(-1.9, 0, z);
+    // The near lane runs one way, so every lorry faces up the road.
+    node.rotation.y = Math.PI;
+    group.add(node);
+
+    place(node, 2.4, 0.4, 7.4, 0, 0.63, -0.6, steelMat);
+    place(node, 2.3, 1.9, 2.3, 0, 1.8, -3.4, new THREE.MeshStandardMaterial({
+      color: colour,
+      roughness: 0.5,
+      metalness: 0.2
+    }));
+    place(node, 2.1, 0.9, 0.1, 0, 2.1, -4.53, glassMat);
+    place(node, 2.4, 1.5, 4.4, 0, 1.6, 1.4, steelMat);
+    place(node, 2.2, 0.3, 4.2, 0, 2.4, 1.4, soilMat);
+    for (const along of [-3.2, 1, 2.6]) {
+      for (const across of [-1.1, 1.1]) {
+        place(node, 0.5, 1, 1, across, 0.5, along, tyreMat);
+      }
+    }
+    lorries.push({ node, z, speed: 7 });
+  };
+  lorry(-60, paint[2]);
+  lorry(90, paint[3]);
+
+  return {
+    /// The site works on with the line: the lorries run up the road past the
+    /// works, and the crane slews slowly over the houses it is raising.
+    update(dt) {
+      for (const entry of lorries) {
+        entry.z += entry.speed * dt;
+        if (entry.z > SPAN / 2) entry.z = -SPAN / 2;
+        entry.node.position.z = entry.z;
+      }
+      if (jib) jib.rotation.y += dt * 0.06;
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
 // the world
 // ---------------------------------------------------------------------------
 
@@ -4985,6 +5300,10 @@ export function buildWorld(root, time, weather) {
   // park, laid beside every station on the side away from the platforms.
   buildTown(world);
 
+  // The new district going up beyond the town, a stage further on with every
+  // visit, with the works and the site's own lorries about it.
+  const district = buildDistrict(world, districtState());
+
   // The country the line runs through, and the terminus it starts from.
   buildLineside(world);
   buildUtrecht(world, shared);
@@ -5084,6 +5403,7 @@ export function buildWorld(root, time, weather) {
     depot: DEPOT,
     crossing,
     bridge,
+    district,
     yards
   };
 }

@@ -3256,48 +3256,80 @@ function buildCrossing(parent, at) {
     roughness: 0.4
   });
 
-  // The barrier arms, on their pivots, so they can lift once the train is
-  // past and drop again for the next one, with the red lamps that flash on
-  // the posts while the crossing is closed.
+  // The barriers, on their pivots, so they can lift once the train is past and
+  // drop again for the next one: one on each side of the road at either
+  // approach, its arm lying across the lane the traffic waits in, with the red
+  // lamps that flash on the posts while the crossing is closed.
   const barriers = [];
   const beacons = [];
   for (const side of [-1, 1]) {
-    const pole = place(group, 0.28, 3.0, 0.28, side * 10.5, 1.5, 5.6, post);
-    pole.castShadow = true;
-    const pivot = new THREE.Group();
-    pivot.position.set(side * 10.5, 3.0, 5.6);
-    group.add(pivot);
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.12, 0.16), arm);
-    bar.position.set(side * 1.0, 0.4, 0);
-    pivot.add(bar);
-    barriers.push({ pivot, side });
+    for (const lane of [-1, 1]) {
+      const x = side * 9.8;
+      const z = lane * 5.2;
+      place(group, 0.28, 3.4, 0.28, x, 1.7, z, post).castShadow = true;
 
-    for (const offset of [-0.34, 0.34]) {
-      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), lamp);
-      beacon.position.set(side * 10.5 + offset, 3.1, 5.78);
-      group.add(beacon);
-      beacons.push(beacon);
+      const pivot = new THREE.Group();
+      // The arm is held at the height of a car's bonnet when it is down, so
+      // it stops the traffic, and stands up along the post when it lifts.
+      pivot.position.set(x, 1.15, z);
+      group.add(pivot);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 4.5), arm);
+      // The arm reaches out over its own lane, from the post to the edge of
+      // the four-foot, and lifts by turning about the pivot.
+      bar.position.set(0, 0, -lane * 2.3);
+      pivot.add(bar);
+      barriers.push({ pivot, lift: lane * 1.45 });
+
+      for (const offset of [-0.3, 0.3]) {
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), lamp);
+        beacon.position.set(x + offset, 3.5, z);
+        group.add(beacon);
+        beacons.push(beacon);
+      }
     }
   }
   group.userData.barriers = barriers;
   group.userData.lamps = { material: lamp, beacons };
   lamp.emissiveIntensity = 0.15;
 
-  // A lane of waiting cars on the near side, and two the other way.
+  // The cars held at the barriers, drawn up in the lanes of the road across
+  // the line: each stands along the road, its length across the rails rather
+  // than on them, waiting behind its own barrier with its brake lights on.
   const carColours = [0x8a2c2c, 0x2f4a6b, 0x6b6b6b, 0x2f5d3f];
-  const car = (x, z, colour) => {
-    const body = place(group, 1.9, 1.1, 4.3, x, 0.6, z,
-      new THREE.MeshStandardMaterial({ color: colour, roughness: 0.5, metalness: 0.2 }));
-    body.castShadow = true;
-    place(group, 1.7, 0.6, 2.1, x, 1.4, z - 0.2,
-      new THREE.MeshStandardMaterial({ color: 0x1b2530, roughness: 0.4 }));
+  const glass = new THREE.MeshStandardMaterial({
+    color: 0x1b2530,
+    roughness: 0.3,
+    metalness: 0.35
+  });
+  const tyre = new THREE.MeshStandardMaterial({ color: 0x16191d, roughness: 0.95 });
+
+  // One car, standing along the road at `x` and `z`, the way it faces.
+  const car = (x, z, facing, colour) => {
+    const node = new THREE.Group();
+    node.position.set(x, 0, z);
+    node.rotation.y = facing;
+    group.add(node);
+
+    const paint = new THREE.MeshStandardMaterial({
+      color: colour,
+      roughness: 0.5,
+      metalness: 0.2
+    });
+    place(node, 1.9, 0.86, 4.3, 0, 0.72, 0, paint).castShadow = true;
+    place(node, 1.72, 0.66, 2.2, 0, 1.44, -0.25, glass);
+    for (const along of [-1.4, 1.4]) {
+      for (const across of [-0.9, 0.9]) {
+        place(node, 0.24, 0.6, 0.62, across, 0.3, along, tyre);
+      }
+    }
   };
 
+  // The lane away from the platform carries the traffic coming from the right,
+  // the one toward it the traffic coming from the left, so a queue of cars
+  // waits beside the rails rather than standing on them. The other way of the
+  // road is left to the queue the scene itself works and draws away.
   for (let i = 0; i < 4; i++) {
-    car(10 + i * 5.4, 11 + i * 0.4, carColours[i % carColours.length]);
-  }
-  for (let i = 0; i < 2; i++) {
-    car(-16 - i * 5.6, -10 + i * 0.5, carColours[(i + 2) % carColours.length]);
+    car(-13 - i * 6, 2.7, -Math.PI / 2, carColours[i % carColours.length]);
   }
 
   return group;

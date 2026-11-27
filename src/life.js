@@ -10,6 +10,10 @@ import { buildPerson } from './person.js';
 const PAINT = [0xb3402f, 0x2f5f8a, 0xdfe3e6, 0x3b3f44, 0x8a8f95, 0x6a7f4a];
 const COATS = [0x22304a, 0x3b4450, 0x4a4034, 0x53303a, 0x2c3a3a];
 
+// The wheels are the same on every car that passes, so they are made once.
+const TYRE = new THREE.MeshStandardMaterial({ color: 0x16191d, roughness: 0.95 });
+const TYRE_GEO = new THREE.BoxGeometry(0.22, 0.52, 0.62);
+
 function car(colour) {
   const group = new THREE.Group();
   const body = new THREE.Mesh(
@@ -24,6 +28,14 @@ function car(colour) {
       new THREE.MeshStandardMaterial({ color: 0x1b2530, roughness: 0.3, metalness: 0.4 })
     )
   ).children.at(-1).position.set(0, 1.25, -0.2);
+  // The car stands on four wheels rather than lying on the road as a box.
+  for (const along of [-1.25, 1.25]) {
+    for (const across of [-0.82, 0.82]) {
+      const wheel = new THREE.Mesh(TYRE_GEO, TYRE);
+      wheel.position.set(across, 0.28, along);
+      group.add(wheel);
+    }
+  }
   const brake = new THREE.MeshStandardMaterial({
     color: 0x3a0d0a,
     emissive: 0xff2a1a,
@@ -96,14 +108,18 @@ export function buildLife(stations, crossing) {
   });
 
   // --- the queue at the level crossing -----------------------------------
+  // The cars wait in the lane of the road that runs across the line, drawn up
+  // behind the barriers rather than on the rails the road crosses.
   const queue = [];
   if (crossing) {
     for (let i = 0; i < 4; i++) {
       const model = car(PAINT[i % PAINT.length]);
-      model.group.position.set(8 - i * 5.4, 0, 11);
+      const x = 12.5 + i * 5.8;
+      model.group.position.set(x, 0, -2.7);
+      // They stand along the road, facing the crossing they are held at.
       model.group.rotation.y = Math.PI / 2;
       crossing.add(model.group);
-      queue.push({ model, x: 8 - i * 5.4, brake: true });
+      queue.push({ model, x });
     }
   }
 
@@ -208,17 +224,19 @@ export function buildLife(stations, crossing) {
       const lit = ringing && Math.floor(flashClock / 0.26) % 2 === 0;
       if (lamps) lamps.material.emissiveIntensity = lit ? 1.9 : 0.06;
 
-      const target = barriersOpen ? 1.1 : 0;
+      const target = barriersOpen ? 1 : 0;
       for (const barrier of crossing.userData.barriers || []) {
-        barrier.pivot.rotation.z +=
-          (barrier.side * target - barrier.pivot.rotation.z) * Math.min(1, dt * 2.4);
+        // The arm turns up about its pivot, the same way on both sides of
+        // the road, so `lift` carries which way that is.
+        barrier.pivot.rotation.x +=
+          (barrier.lift * target - barrier.pivot.rotation.x) * Math.min(1, dt * 2.4);
       }
 
       for (const entry of queue) {
         if (barriersOpen) {
           entry.model.brake.emissiveIntensity = 0.05;
           entry.x -= 7 * dt;
-          if (entry.x < -44) entry.model.group.visible = false;
+          if (entry.x < -36) entry.model.group.visible = false;
           entry.model.group.position.x = entry.x;
         } else {
           entry.model.brake.emissiveIntensity = 1.3;

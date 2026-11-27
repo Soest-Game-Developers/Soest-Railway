@@ -194,6 +194,122 @@ export function setDestination(bus, text) {
   bus.displayTexture.needsUpdate = true;
 }
 
+/// The inside of the bus, seen from the driving seat: the dashboard with its
+/// dials and the three buttons on it, the wheel, the ticket machine, the grab
+/// rail and the seats behind — so the driver looks round a bus rather than a box.
+///
+/// It is built in the bus's own frame, so it is added to the bus and turns
+/// with it: the seat sits behind the wheel at local z = -3.3 and the eye looks
+/// out through the windscreen at z = -5.8.
+export function buildBusInterior(livery) {
+  const group = new THREE.Group();
+
+  const trim = new THREE.MeshStandardMaterial({ color: 0x2b3340, roughness: 0.85 });
+  const panel = new THREE.MeshStandardMaterial({ color: 0x1a212a, roughness: 0.9 });
+  const floor = new THREE.MeshStandardMaterial({ color: 0x363c44, roughness: 0.95 });
+  const face = new THREE.MeshStandardMaterial({
+    color: 0x12181f,
+    roughness: 0.35,
+    metalness: 0.3
+  });
+  const seat = new THREE.MeshStandardMaterial({
+    color: livery && livery.band ? livery.band : 0x2f4a6a,
+    roughness: 0.95
+  });
+  const lit = new THREE.MeshStandardMaterial({
+    color: 0xfff4d4,
+    emissive: 0xffeec4,
+    emissiveIntensity: 0.55,
+    roughness: 0.5
+  });
+  const dial = new THREE.MeshBasicMaterial({ color: 0x0c1117 });
+
+  const box = (w, h, d, x, y, z, material) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
+
+  // The floor of the cab and the side panel beside the driver.
+  box(2.4, 0.12, 5.4, 0, 0.74, -2.6, floor);
+  box(0.1, 1.5, 4.6, -1.18, 1.45, -3.1, trim);
+
+  // The dashboard across the front, its top and the binnacle over the wheel.
+  box(2.3, 0.62, 0.8, 0, 2.04, -5.05, panel);
+  box(2.32, 0.1, 0.9, 0, 2.38, -5.05, face);
+  box(0.6, 0.34, 0.3, -0.55, 2.3, -4.72, panel);
+  for (const x of [-0.7, -0.4]) {
+    const gauge = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.03, 16), dial);
+    gauge.rotation.x = Math.PI / 2;
+    gauge.position.set(x, 2.31, -4.7);
+    group.add(gauge);
+  }
+
+  // The three buttons on the dash: the doors, the hazard lights and the horn.
+  const button = (x, colour) => {
+    const material = new THREE.MeshStandardMaterial({
+      color: colour,
+      emissive: colour,
+      emissiveIntensity: 0.15,
+      roughness: 0.6
+    });
+    box(0.13, 0.05, 0.13, x, 2.42, -4.78, material);
+    return material;
+  };
+  const doorsButton = button(-0.05, 0x4fd0a0);
+  const hazardButton = button(0.16, 0xffb347);
+  const hornButton = button(0.37, 0xff5a4a);
+
+  // The wheel, tilted back towards the driver, on its column.
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.045, 10, 24), face);
+  wheel.position.set(-0.55, 2.03, -3.95);
+  wheel.rotation.x = 1.15;
+  group.add(wheel);
+  for (const turn of [0, Math.PI / 2]) {
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.03, 0.03), face);
+    spoke.position.copy(wheel.position);
+    spoke.rotation.set(1.15, 0, turn);
+    group.add(spoke);
+  }
+  box(0.14, 0.14, 0.5, -0.55, 1.85, -4.35, panel);
+
+  // The ticket machine behind the driver's left hand, and its lit screen.
+  box(0.5, 0.95, 0.4, 0.92, 1.6, -3.4, panel);
+  box(0.34, 0.24, 0.04, 0.92, 1.9, -3.19, lit);
+  box(0.34, 0.14, 0.04, 0.92, 1.55, -3.19, lit);
+
+  // The grab rail beside the door, and the ceiling light down the saloon.
+  const rail = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.035, 0.035, 1.6, 8),
+    face
+  );
+  rail.position.set(1.12, 2.1, -2.4);
+  group.add(rail);
+  box(1.7, 0.05, 3.6, 0, 3.0, -2, lit);
+
+  // Two rows of seats behind the driver, so looking round finds a saloon.
+  for (const z of [-0.6, 1.5]) {
+    for (const x of [-0.62, 0.62]) {
+      box(0.92, 0.12, 0.9, x, 1.18, z, seat);
+      box(0.92, 0.6, 0.12, x, 1.46, z + 0.42, seat);
+    }
+  }
+
+  return {
+    group,
+    /// The doors button lights up while the doors are released.
+    setDoors(on) {
+      doorsButton.emissiveIntensity = on ? 1.4 : 0.15;
+      hazardButton.emissiveIntensity = on ? 0.9 : 0.15;
+    },
+    /// The horn button lights up while the horn is held.
+    setHorn(on) {
+      hornButton.emissiveIntensity = on ? 1.4 : 0.15;
+    }
+  };
+}
+
 /// The road the bus runs on: the carriageway, the dashed line down it, the
 /// edge lines and the kerb the stop is on.
 export function buildBusRoad() {

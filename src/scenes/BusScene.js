@@ -20,6 +20,7 @@ import {
   buildBusCrowd,
   buildBusRoad,
   buildBusStops,
+  buildBusInterior,
   setDestination
 } from '../bus.js';
 import { addButton, addText, clearHUD } from '../hud.js';
@@ -92,6 +93,13 @@ export class BusScene extends Scene {
     this.speed = 0;
     this.steer = 0;
     this.heading = 0;
+    // The wheel's own angle, and the camera: the driver sits inside the bus
+    // and looks round with a finger or the mouse on the glass.
+    this.wheelAngle = 0;
+    this.view = 'cab';
+    this.look = { yaw: 0, pitch: 0 };
+    this.drag = null;
+    this.camReady = false;
     this.doors = 0;
     this.doorsTarget = 0;
     this.aboard = 6;
@@ -170,6 +178,9 @@ export class BusScene extends Scene {
     // The bus being driven, and the two working the road the other way.
     this.bus = buildBus(this.livery);
     this.root.add(this.bus.group);
+    // The inside of the bus is built into the bus itself, so it turns with it.
+    this.interior = buildBusInterior(this.livery);
+    this.bus.group.add(this.interior.group);
     setDestination(this.bus, `Lijn ${ROUTE.number} ${ROUTE.destination}`);
 
     this.other = [0.32, 0.71].map((fraction) => {
@@ -186,6 +197,7 @@ export class BusScene extends Scene {
 
     this.ui = this.buildHud();
     this.addListeners();
+    this.addLook();
     this.locate();
     this.message(
       `Lijn ${ROUTE.number} · ${ROUTE.destination} · ${this.timeOfDay.name.toLowerCase()} · ${this.weather.name.toLowerCase()}`,
@@ -198,6 +210,7 @@ export class BusScene extends Scene {
 
   buildHud() {
     registerIcons([
+      'video',
       'chevron-left',
       'chevron-right',
       'chevron-up',
@@ -269,6 +282,8 @@ export class BusScene extends Scene {
       right: '18px',
       bottom: '30px'
     });
+    const viewButton = control('video', 'View', { right: '18px', bottom: '178px' });
+    viewButton.addEventListener('pointerdown', () => this.toggleView());
     const doors = control('door-open', 'Doors', { left: '18px', bottom: '104px' });
     const horn = control('bell', 'Horn', { left: '94px', bottom: '104px' });
     const pause = control('pause', 'Pause', { right: '94px', bottom: '104px' });
@@ -314,6 +329,7 @@ export class BusScene extends Scene {
       speed,
       notice,
       results,
+      viewButton,
       steerLeft,
       steerRight,
       throttle,
@@ -323,6 +339,53 @@ export class BusScene extends Scene {
       pause,
       home
     };
+  }
+
+  /// A finger or the mouse on the glass turns the driver's head: the look
+  /// comes back to the road on its own once it is let go.
+  addLook() {
+    this.canvas = this.game.renderer.domElement;
+    if (!this.canvas) return;
+
+    this.onPointerDown = (event) => {
+      if (this.view !== 'cab' || this.state !== 'running') return;
+      this.drag = { x: event.clientX, y: event.clientY };
+    };
+    this.onPointerMove = (event) => {
+      if (!this.drag || this.view !== 'cab') return;
+      const dx = event.clientX - this.drag.x;
+      const dy = event.clientY - this.drag.y;
+      this.drag = { x: event.clientX, y: event.clientY };
+      this.look.yaw = clamp(this.look.yaw - dx * 0.005, -1.3, 1.3);
+      this.look.pitch = clamp(this.look.pitch - dy * 0.0035, -0.5, 0.38);
+    };
+    this.onPointerUp = () => {
+      this.drag = null;
+    };
+
+    this.canvas.addEventListener('pointerdown', this.onPointerDown);
+    this.canvas.addEventListener('pointermove', this.onPointerMove);
+    this.canvas.addEventListener('pointerup', this.onPointerUp);
+    this.canvas.addEventListener('pointercancel', this.onPointerUp);
+    this.canvas.addEventListener('pointerleave', this.onPointerUp);
+  }
+
+  /// Swaps between the driving seat and the view from behind the bus.
+  toggleView() {
+    this.view = this.view === 'cab' ? 'outside' : 'cab';
+    this.look.yaw = 0;
+    this.look.pitch = 0;
+    this.viewButtonLabel();
+    click();
+    haptic('switchClick');
+  }
+
+  /// The view button says which view it goes to.
+  viewButtonLabel() {
+    const label = this.view === 'cab' ? 'Outside view' : 'Back in the cab';
+    if (this.ui && this.ui.viewButton) {
+      this.ui.viewButton.setAttribute('aria-label', label);
+    }
   }
 
   addListeners() {
@@ -368,6 +431,10 @@ export class BusScene extends Scene {
       }
       if (code === 'KeyE') {
         this.toggleDoors();
+        return;
+      }
+      if (code === 'KeyC') {
+        this.toggleView();
         return;
       }
       if (code === 'Space') {
@@ -426,6 +493,7 @@ export class BusScene extends Scene {
     this.crowd.update(dt);
     this.placeBus();
     this.markStop();
+    this.viewButtonLabel();
     this.positionCamera(dt);
     this.render();
   }
@@ -456,14 +524,25 @@ export class BusScene extends Scene {
     this.speed = clamp(this.speed + accel * dt, 0, top + 0.6);
 
     // The bus steers like a road vehicle rather than sliding sideways: the
-    // front wheels turn with the wheel, the body follows them once it is
-    // rolling, and the weight comes back to the middle when the wheel does.
-    if (this.speed > 0.3) {
-      this.heading += this.steer * 1.4 * Math.min(1, this.speed / 3) * dt;
-      this.heading = Math.max(-0.32, Math.min(0.32, this.heading));
-      this.lateral += Math.sin(this.heading) * this.speed * dt;
+    // wheel turns the front wheels, and the body follows the arc they make —
+    // a 5.6 m wheelbase, so a full lock at walking pace is a tight turn and
+    // the same lock at speed swings it wide.
+    this.wheelAngle +=
+      (this.steer * 0.42 - this.wheelAngle) * Math.min(1, dt * 4.5);
+
+    if (this.speed > 0.2) {
+      const yawRate = (this.speed / 5.6) * Math.tan(this.wheelAngle);
+      this.heading += yawRate * dt;
     }
-    this.heading *= 1 - Math.min(0.9, dt * (this.steer ? 0.15 : 1.6));
+    // Off the wheel the bus straightens itself up as it rolls, and the head
+    // comes back to the road with it.
+    if (Math.abs(this.steer) < 0.05) {
+      this.heading *= 1 - Math.min(0.9, dt * 1.1);
+      this.look.yaw *= 1 - Math.min(0.9, dt * 1.4);
+      this.look.pitch *= 1 - Math.min(0.9, dt * 1.4);
+    }
+    this.heading = clamp(this.heading, -0.4, 0.4);
+    this.lateral += Math.sin(this.heading) * this.speed * dt;
     const edge = KERB - 0.05;
     if (Math.abs(this.lateral) > edge) {
       this.lateral = clamp(this.lateral, -edge, edge);
@@ -639,6 +718,10 @@ export class BusScene extends Scene {
     this.bus.group.position.set(point.x, point.y, point.z);
     this.bus.group.rotation.y = -point.theta + this.heading;
     this.bus.setOpen(this.doors);
+    if (this.interior) {
+      this.interior.setDoors(this.doors > 0.5);
+      this.interior.setHorn(this.hornOn);
+    }
   }
 
   /// The mark over the next stop, which is where the bus has to be put.
@@ -655,9 +738,29 @@ export class BusScene extends Scene {
   }
 
   /// The bus is seen from behind and above, so the road ahead of it reads as
-  /// the line does from the chase view of the train.
+  /// the line does from the chase view of the train, or from the driving seat
+  /// inside the bus with the dashboard in front of the driver.
   positionCamera(dt) {
     const camera = this.game.camera;
+
+    if (this.view === 'cab') {
+      // The seat is on the left of the bus, behind the wheel, with the eye a
+      // little above it looking out through the windscreen.
+      const seat = busPoint(this.distance + 3.3, this.lateral - 0.55, 2.32);
+      camera.position.set(seat.x, seat.y, seat.z);
+
+      // Where the driver is looking: down the road, with the look-around on
+      // top of it, so a finger on the glass turns the head.
+      const yaw = this.heading * 0.9 + this.look.yaw;
+      const target = busPoint(
+        this.distance + 3.3 + Math.cos(yaw) * 26,
+        this.lateral - 0.55 + Math.sin(yaw) * 26,
+        2.32 + Math.tan(this.look.pitch) * 26
+      );
+      camera.lookAt(target.x, target.y, target.z);
+      return;
+    }
+
     const behind = busPoint(this.distance - 13, this.lateral * 0.5, 6.0);
     const ahead = busPoint(this.distance + 8, this.lateral * 0.5, 1.2);
 
@@ -789,6 +892,13 @@ export class BusScene extends Scene {
     window.removeEventListener('keydown', this.keyDown);
     window.removeEventListener('keyup', this.keyUp);
     window.removeEventListener('blur', this.onBlur);
+    if (this.canvas) {
+      this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+      this.canvas.removeEventListener('pointermove', this.onPointerMove);
+      this.canvas.removeEventListener('pointerup', this.onPointerUp);
+      this.canvas.removeEventListener('pointercancel', this.onPointerUp);
+      this.canvas.removeEventListener('pointerleave', this.onPointerUp);
+    }
     if (this.hornOn) {
       this.hornOn = false;
       hornStop();

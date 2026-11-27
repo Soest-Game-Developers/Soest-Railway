@@ -156,7 +156,14 @@ export function buildHUD(stations, lines) {
     'camera',
     'sliders',
     'chevron-left',
-    'chevron-right'
+    'chevron-right',
+    'chevron-up',
+    'chevron-down',
+    'aperture',
+    'zoom-in',
+    'zoom-out',
+    'arrow-up',
+    'arrow-down'
   ]);
   const viewButton = make('button', 'sr-view-button', next, '');
   viewButton.type = 'button';
@@ -471,6 +478,14 @@ export function buildHUD(stations, lines) {
     'Set the day up'
   );
   panelButton.type = 'button';
+  // And the picture is framed from here: a camera flown free round the line.
+  const photoButton = make(
+    'button',
+    'sr-button sr-button-quiet sr-photo-button',
+    pauseCard,
+    'Frame the picture'
+  );
+  photoButton.type = 'button';
   make('p', 'sr-card-hint', pauseCard, 'Press ESC to carry on.');
 
   const resultCard = card('sr-card-result');
@@ -539,6 +554,51 @@ export function buildHUD(stations, lines) {
   // The day's card, opened from the next-stop card and closing back onto the
   // desk: the historical workings of the day, a photograph of a vintage
   // working at the platform, and the saloon of the old stock walked through.
+  // The photography: a camera flown free round the line, with the frame the
+  // picture is composed in, the glass it is taken through and the prints it
+  // leaves behind.
+  const photoHud = make('div', 'sr-photo-mode', root);
+  const photoTop = make('div', 'sr-photo-top', photoHud);
+  make('span', 'sr-photo-kicker', photoTop, 'Photography');
+  const photoInfo = make('span', 'sr-photo-info', photoTop, '');
+  const photoFrame = make('div', 'sr-photo-frame', photoHud);
+  make('div', 'sr-photo-thirds', photoFrame);
+  const photoPrints = make('div', 'sr-photo-prints', photoHud);
+  const photoControls = make('div', 'sr-photo-controls', photoHud);
+
+  const photoButtonOf = (className, icon, label, parent) => {
+    const button = make('button', `sr-photo-key ${className}`, parent || photoControls);
+    button.type = 'button';
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    if (icon) button.style.backgroundImage = `var(--icon-${icon})`;
+    return button;
+  };
+
+  // The pad the camera is flown with, held rather than tapped.
+  const photoPad = make('div', 'sr-photo-pad', photoControls);
+  const photoForward = photoButtonOf('sr-photo-forward', 'chevron-up', 'Fly forward', photoPad);
+  const photoLeft = photoButtonOf('sr-photo-left', 'chevron-left', 'Fly left', photoPad);
+  const photoBack = photoButtonOf('sr-photo-back', 'chevron-down', 'Fly back', photoPad);
+  const photoRight = photoButtonOf('sr-photo-right', 'chevron-right', 'Fly right', photoPad);
+
+  const photoRise = make('div', 'sr-photo-rise', photoControls);
+  const photoUp = photoButtonOf('sr-photo-up', 'arrow-up', 'Rise', photoRise);
+  const photoDown = photoButtonOf('sr-photo-down', 'arrow-down', 'Lower', photoRise);
+
+  // The glass: the zoom, the filter and the depth of the picture.
+  const photoZoomOut = photoButtonOf('sr-photo-zoom-out', 'zoom-out', 'Zoom out');
+  const photoZoomIn = photoButtonOf('sr-photo-zoom-in', 'zoom-in', 'Zoom in');
+  const photoFilter = photoButtonOf('sr-photo-filter', null, 'Filter');
+  make('span', 'sr-photo-label', photoFilter, 'No filter');
+  const photoDepth = photoButtonOf('sr-photo-depth', null, 'Depth');
+  make('span', 'sr-photo-label', photoDepth, 'Sharp');
+
+  // The shutter, and the way out of the camera.
+  const photoShutter = photoButtonOf('sr-photo-shutter', 'aperture', 'Take the picture');
+  const photoClose = photoButtonOf('sr-photo-close', 'arrow-left', 'Leave the camera');
+  make('span', 'sr-photo-label', photoClose, 'Back to the desk');
+
   // The day's panel: a panel of its own over the line, so the platforms
   // being dressed are seen behind it while the day is set up.
   const dayPanel = make('div', 'sr-panel', root);
@@ -715,6 +775,23 @@ export function buildHUD(stations, lines) {
     pauseCard,
     resumeButton,
     panelButton,
+    photoButton,
+    photoHud,
+    photoInfo,
+    photoFrame,
+    photoPrints,
+    photoForward,
+    photoBack,
+    photoLeft,
+    photoRight,
+    photoUp,
+    photoDown,
+    photoZoomIn,
+    photoZoomOut,
+    photoFilter,
+    photoDepth,
+    photoShutter,
+    photoClose,
     dayPanel,
     dayPanelState,
     dayPanelNote,

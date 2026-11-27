@@ -1885,6 +1885,218 @@ html, body {
 .sr-log-row.sr-log-mine .sr-log-score { color: #d9ecff; }
 
 
+/* --- photography: a camera flown free round the line -------------------- */
+
+/* Nothing of the desk is in the picture while it is being composed: only the
+   frame, the glass and the camera's own controls stay on the screen. */
+.sr-hud.sr-photo-view > *:not(.sr-photo-mode):not(.sr-message) {
+  display: none;
+}
+
+.sr-photo-mode {
+  display: none;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.sr-photo-mode.sr-photo-open { display: block; }
+
+.sr-photo-top {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 14px;
+  border: 1px solid rgba(120, 172, 226, 0.28);
+  border-radius: 12px;
+  background: rgba(9, 17, 29, 0.78);
+}
+
+.sr-photo-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #7f97b4;
+}
+
+.sr-photo-info {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #dbeeff;
+}
+
+/* The frame the picture is composed in, with the rule of thirds over it. */
+.sr-photo-frame {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(74vw, 1000px);
+  max-width: 88vw;
+  aspect-ratio: 3 / 2;
+  max-height: 58vh;
+  border: 2px solid rgba(255, 255, 255, 0.72);
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 18px 40px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.sr-photo-thirds {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, transparent calc(33.33% - 0.5px), rgba(255, 255, 255, 0.28) calc(33.33% - 0.5px), rgba(255, 255, 255, 0.28) calc(33.33% + 0.5px), transparent calc(33.33% + 0.5px)),
+    linear-gradient(to right, transparent calc(66.66% - 0.5px), rgba(255, 255, 255, 0.28) calc(66.66% - 0.5px), rgba(255, 255, 255, 0.28) calc(66.66% + 0.5px), transparent calc(66.66% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(33.33% - 0.5px), rgba(255, 255, 255, 0.28) calc(33.33% - 0.5px), rgba(255, 255, 255, 0.28) calc(33.33% + 0.5px), transparent calc(33.33% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(66.66% - 0.5px), rgba(255, 255, 255, 0.28) calc(66.66% - 0.5px), rgba(255, 255, 255, 0.28) calc(66.66% + 0.5px), transparent calc(66.66% + 0.5px));
+}
+
+/* The prints the shutter has kept, newest first. */
+.sr-photo-prints {
+  position: absolute;
+  top: 62px;
+  right: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sr-photo-print {
+  display: block;
+  width: 116px;
+  height: 78px;
+  border: 2px solid rgba(255, 255, 255, 0.8);
+  border-radius: 3px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  background: #0b1220;
+}
+
+/* The camera's own controls, along the foot of the picture. */
+.sr-photo-controls {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid rgba(120, 172, 226, 0.3);
+  border-radius: 16px;
+  background: rgba(9, 17, 29, 0.82);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+}
+
+.sr-photo-key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgba(140, 190, 240, 0.32);
+  border-radius: 11px;
+  background-color: rgba(120, 172, 226, 0.12);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+  font: 800 10px/1 -apple-system, system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  color: #cfe6ff;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.sr-photo-key.sr-photo-held,
+.sr-photo-key:active {
+  background-color: rgba(255, 217, 138, 0.28);
+  border-color: rgba(255, 217, 138, 0.6);
+}
+
+.sr-photo-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 40px);
+  grid-template-rows: repeat(2, 40px);
+  gap: 4px;
+}
+
+.sr-photo-pad .sr-photo-key {
+  width: 100%;
+  height: 100%;
+  border-radius: 9px;
+  background-size: 18px 18px;
+}
+
+.sr-photo-forward { grid-column: 2; grid-row: 1; }
+.sr-photo-left { grid-column: 1; grid-row: 2; }
+.sr-photo-back { grid-column: 2; grid-row: 2; }
+.sr-photo-right { grid-column: 3; grid-row: 2; }
+
+.sr-photo-rise {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sr-photo-rise .sr-photo-key {
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  background-size: 18px 18px;
+}
+
+/* The buttons that carry a name rather than only a picture. */
+.sr-photo-filter,
+.sr-photo-depth,
+.sr-photo-close {
+  width: auto;
+  min-width: 78px;
+  padding: 0 14px;
+}
+
+.sr-photo-close {
+  background-image: var(--icon-arrow-left);
+  background-position: 10px center;
+  background-size: 16px 16px;
+  padding-left: 32px;
+}
+
+.sr-photo-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+/* The shutter: the one control the picture is taken with. */
+.sr-photo-shutter {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 217, 138, 0.8);
+  background-color: rgba(255, 217, 138, 0.2);
+  background-size: 26px 26px;
+}
+
+.sr-photo-shutter:active { transform: scale(0.94); }
+
+/* The way in, on the pause card. */
+.sr-photo-button {
+  background-image: var(--icon-aperture);
+  background-position: 16px center;
+  background-repeat: no-repeat;
+  background-size: 16px 16px;
+  padding-left: 42px;
+}
+
+
 /* --- the day's panel: the event, its workings, the crowd and the hour --- */
 
 /* The panel stands at the side of the picture rather than over all of it, so

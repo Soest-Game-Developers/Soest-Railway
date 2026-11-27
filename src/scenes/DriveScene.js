@@ -81,6 +81,29 @@ const MAX_BRAKE_ACCEL = 2.1;
 // 300 km/h, and the older units still cannot pass their own top speed.
 const MAX_SPEED = 84;
 const STOP_TOLERANCE = 6;
+
+// The glass the picture is taken through: the tint over it, and the depth of
+// field left behind what the camera is focused on. Both are the picture itself,
+// so the print carries them as the view does.
+const PHOTO_FILTERS = [
+  { name: 'No filter', css: 'none' },
+  { name: 'Warm', css: 'sepia(0.45) saturate(1.2) contrast(1.05)' },
+  { name: 'Cool', css: 'saturate(0.9) hue-rotate(-14deg) brightness(1.04)' },
+  { name: 'Mono', css: 'grayscale(1) contrast(1.14)' },
+  { name: 'Faded', css: 'saturate(0.55) contrast(0.86) brightness(1.08)' },
+  { name: 'Vivid', css: 'saturate(1.55) contrast(1.12)' }
+];
+
+// The depth of the picture: how far behind the train the background is left
+// sharp, as a share of the distance the camera stands off it.
+const PHOTO_DEPTHS = [
+  { name: 'Sharp', near: 0, far: 0 },
+  { name: 'Soft', near: 0.9, far: 5 },
+  { name: 'Shallow', near: 0.7, far: 2.4 }
+];
+
+/// How fast the camera is flown, in metres a second.
+const PHOTO_SPEED = 11;
 const SIGNAL_CLEAR_SPEED = 20;
 // A signal comes off as the train comes down to it, which is at the distant
 // board: that is what makes the board worth reading.
@@ -457,6 +480,25 @@ export class DriveScene extends Scene {
     };
     this.panelOpen = false;
     this.panelRow = 0;
+    // The photographer's camera: where it stands, which way it looks, the
+    // glass it takes the picture through and the prints it has kept.
+    this.photo = {
+      open: false,
+      position: new THREE.Vector3(),
+      yaw: 0,
+      pitch: 0,
+      fov: 62,
+      savedFov: 62,
+      focus: 30,
+      filter: 0,
+      depth: 0,
+      frames: [],
+      fog: null,
+      fogColour: 0x9fb4c8
+    };
+    this.photoHold = { forward: 0, back: 0, left: 0, right: 0, up: 0, down: 0 };
+    this.photoDrag = null;
+    this.photoFocusPoint = new THREE.Vector3();
     this.announceOn = true;
     this.eventEnd = this.event ? this.serviceStart + this.panel.hours * 3600 : 0;
     const world = buildWorld(this.root, this.timeOfDay, this.weather);
@@ -658,6 +700,37 @@ export class DriveScene extends Scene {
     }
     this.ui.resumeButton.addEventListener('click', () => this.resetView());
     this.ui.panelButton.addEventListener('click', () => this.openEventPanel());
+    this.ui.photoButton.addEventListener('click', () => this.openPhotoMode());
+    this.ui.photoClose.addEventListener('click', () => this.closePhotoMode());
+    this.ui.photoShutter.addEventListener('click', () => this.takePicture());
+    this.ui.photoZoomIn.addEventListener('click', () => this.setPhotoZoom(-5));
+    this.ui.photoZoomOut.addEventListener('click', () => this.setPhotoZoom(5));
+    this.ui.photoFilter.addEventListener('click', () => this.cyclePhotoFilter(1));
+    this.ui.photoDepth.addEventListener('click', () => this.cyclePhotoDepth(1));
+
+    // The pad and the rise buttons fly the camera while they are held.
+    for (const [button, key] of [
+      [this.ui.photoForward, 'forward'],
+      [this.ui.photoBack, 'back'],
+      [this.ui.photoLeft, 'left'],
+      [this.ui.photoRight, 'right'],
+      [this.ui.photoUp, 'up'],
+      [this.ui.photoDown, 'down']
+    ]) {
+      const press = (event) => {
+        event.preventDefault();
+        this.photoHold[key] = 1;
+        button.classList.add('sr-photo-held');
+      };
+      const release = () => {
+        this.photoHold[key] = 0;
+        button.classList.remove('sr-photo-held');
+      };
+      button.addEventListener('pointerdown', press);
+      button.addEventListener('pointerup', release);
+      button.addEventListener('pointercancel', release);
+      button.addEventListener('pointerleave', release);
+    }
     this.ui.dayPanelBack.addEventListener('click', () => this.closeEventPanel(true));
     this.ui.restartButton.addEventListener('click', () => this.restart());
 
@@ -772,6 +845,12 @@ export class DriveScene extends Scene {
 
     this.onPointerDown = (event) => {
       unlockAudio();
+      // The camera is turned by dragging anywhere off its own controls.
+      if (this.photo.open) {
+        event.preventDefault();
+        this.photoDrag = { x: event.clientX, y: event.clientY };
+        return;
+      }
       if (this.state === 'title' && !this.walkOpen) {
         this.begin();
         return;
@@ -819,6 +898,21 @@ export class DriveScene extends Scene {
     };
 
     this.onPointerMove = (event) => {
+      // The photographer's camera is turned by the drag: the picture comes
+      // round with the pointer rather than the camera being thrown about.
+      if (this.photo.open) {
+        if (!this.photoDrag) return;
+        event.preventDefault();
+        this.photo.yaw -= (event.clientX - this.photoDrag.x) * 0.004;
+        this.photo.pitch = clamp(
+          this.photo.pitch - (event.clientY - this.photoDrag.y) * 0.003,
+          -1.15,
+          1.15
+        );
+        this.photoDrag = { x: event.clientX, y: event.clientY };
+        return;
+      }
+
       // The chase camera: one finger drags it round the train, two pinch it
       // closer or further out.
       if (this.outsideView()) {
@@ -874,12 +968,18 @@ export class DriveScene extends Scene {
         this.chasePinch = 0;
       }
       this.dragState = null;
+      this.photoDrag = null;
       this.hideTooltip();
       if (this.hornOn) this.stopHorn();
     };
 
     // A mouse wheel pulls the chase camera in and pushes it out.
     this.onWheel = (event) => {
+      if (this.photo.open) {
+        event.preventDefault();
+        this.setPhotoZoom(event.deltaY * 0.03);
+        return;
+      }
       if (!this.outsideView()) return;
       event.preventDefault();
       this.setChaseDistance(this.chase.distance + event.deltaY * 0.06);
@@ -967,6 +1067,27 @@ export class DriveScene extends Scene {
         if (code === 'Enter' || code === 'Space' || code === 'KeyR') this.restart();
         return;
       }
+      if (this.photo.open) {
+        // The camera is flown with W A S D and Q E, turned with the arrows,
+        // and the glass is set with Z X, C and V. Space works the shutter.
+        if (code === 'Escape' || code === 'KeyT') {
+          this.closePhotoMode();
+          return;
+        }
+        if (code === 'Space' || code === 'Enter') {
+          this.takePicture();
+          return;
+        }
+        if (!event.repeat) {
+          if (code === 'KeyZ') this.setPhotoZoom(5);
+          else if (code === 'KeyX') this.setPhotoZoom(-5);
+          else if (code === 'KeyC') this.cyclePhotoFilter(1);
+          else if (code === 'KeyV') this.cyclePhotoDepth(1);
+        }
+        this.keys.add(code);
+        return;
+      }
+
       if (this.panelOpen) {
         // The panel is walked with the arrows: up and down between its
         // rows, left and right to change the one under the highlight.
@@ -1214,6 +1335,240 @@ export class DriveScene extends Scene {
       this.unit ? this.unit.name.split(' · ')[0] : '',
       others
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // the photographer's camera
+  // -------------------------------------------------------------------------
+
+  /// The camera, opened from the pause card: the run stays where the driver
+  /// left it, and the picture is composed round it from a camera flown free.
+  openPhotoMode() {
+    if (this.state !== 'paused' || this.photo.open) return;
+    if (this.panelOpen) this.closeEventPanel(false);
+
+    const camera = this.game.camera;
+    this.photo.open = true;
+    this.photo.position.copy(camera.position);
+    this.photo.yaw = camera.rotation.y;
+    this.photo.pitch = camera.rotation.x;
+    this.photo.fov = camera.fov;
+    this.photo.savedFov = camera.fov;
+    // The fog the run has is set aside while the depth of the picture is set.
+    this.photo.fog = this.root.fog;
+    this.photo.fogColour = this.photo.fog
+      ? this.photo.fog.color.getHex()
+      : new THREE.Color(this.timeOfDay.skyTint).getHex();
+    this.photoDrag = null;
+    this.keys.clear();
+
+    this.ui.pauseCard.style.display = 'none';
+    this.ui.root.classList.add('sr-photo-view');
+    this.ui.photoHud.classList.add('sr-photo-open');
+    this.applyPhotoLook();
+    this.renderPhotoHud();
+    click();
+    haptic('switchClick');
+    this.flash(
+      'Photography \u2014 W A S D and Q E fly, drag to turn, Space is the shutter, T leaves the camera',
+      'info'
+    );
+  }
+
+  /// Back to the desk, where the train was left.
+  closePhotoMode() {
+    if (!this.photo.open) return;
+    this.photo.open = false;
+    this.photoDrag = null;
+    this.keys.clear();
+    for (const key of Object.keys(this.photoHold)) this.photoHold[key] = 0;
+
+    // The run's own glass and depth are put back as they were.
+    this.root.fog = this.photo.fog;
+    this.game.renderer.domElement.style.filter = '';
+    const camera = this.game.camera;
+    if (camera.fov !== this.photo.savedFov) {
+      camera.fov = this.photo.savedFov;
+      camera.updateProjectionMatrix();
+    }
+
+    this.ui.root.classList.remove('sr-photo-view');
+    this.ui.photoHud.classList.remove('sr-photo-open');
+    this.ui.pauseCard.style.display = 'flex';
+    click();
+    haptic('switchClick');
+  }
+
+  /// The glass the picture is taken through: the filter over the view and the
+  /// depth of field left behind the train.
+  applyPhotoLook() {
+    const filter = PHOTO_FILTERS[this.photo.filter] || PHOTO_FILTERS[0];
+    this.game.renderer.domElement.style.filter =
+      filter.css === 'none' ? '' : filter.css;
+
+    const depth = PHOTO_DEPTHS[this.photo.depth] || PHOTO_DEPTHS[0];
+    if (!depth.near) {
+      this.root.fog = this.photo.fog;
+      return;
+    }
+    const focus = Math.max(6, this.photo.focus);
+    this.root.fog = new THREE.Fog(
+      this.photo.fogColour,
+      focus * depth.near,
+      Math.max(focus * depth.near + 20, focus * depth.far)
+    );
+  }
+
+  /// How far the camera stands off the train, which is what it is focused on.
+  focusOnTrain() {
+    const at = routePoint(this.distance);
+    this.photoFocusPoint.set(at.x, at.y + 2.2, at.z);
+    this.photo.focus = this.photo.position.distanceTo(this.photoFocusPoint);
+    const fog = this.root.fog;
+    if (this.photo.depth > 0 && fog && fog.isFog) {
+      const depth = PHOTO_DEPTHS[this.photo.depth];
+      fog.near = Math.max(4, this.photo.focus * depth.near);
+      fog.far = Math.max(fog.near + 20, this.photo.focus * depth.far);
+    }
+  }
+
+  /// Puts the camera where the photographer has flown it to.
+  placePhotoCamera() {
+    const camera = this.game.camera;
+    camera.position.copy(this.photo.position);
+    camera.rotation.set(this.photo.pitch, this.photo.yaw, 0);
+    if (camera.fov !== this.photo.fov) {
+      camera.fov = this.photo.fov;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  /// Flies the camera: forward and back along the way it looks, across it,
+  /// and up and down, and turns it on the arrows.
+  flyCamera(dt) {
+    const keys = this.keys;
+    const hold = this.photoHold;
+    const grip = (code, key) => (keys.has(code) || hold[key] ? 1 : 0);
+
+    const forward = grip('KeyW', 'forward') - grip('KeyS', 'back');
+    const sideways = grip('KeyD', 'right') - grip('KeyA', 'left');
+    const rise = grip('KeyE', 'up') - grip('KeyQ', 'down');
+    const turn =
+      (keys.has('ArrowLeft') ? 1 : 0) - (keys.has('ArrowRight') ? 1 : 0);
+    const tilt =
+      (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0);
+
+    this.photo.yaw += turn * dt * 1.1;
+    this.photo.pitch = clamp(this.photo.pitch + tilt * dt * 0.8, -1.15, 1.15);
+
+    if (!forward && !sideways && !rise) return;
+
+    const cos = Math.cos(this.photo.pitch);
+    const lookX = -Math.sin(this.photo.yaw) * cos;
+    const lookY = Math.sin(this.photo.pitch);
+    const lookZ = -Math.cos(this.photo.yaw) * cos;
+    const rightX = Math.cos(this.photo.yaw);
+    const rightZ = -Math.sin(this.photo.yaw);
+    const step = PHOTO_SPEED * dt;
+
+    this.photo.position.x += (lookX * forward + rightX * sideways) * step;
+    this.photo.position.z += (lookZ * forward + rightZ * sideways) * step;
+    this.photo.position.y = clamp(
+      this.photo.position.y + (lookY * forward + rise) * step,
+      1.2,
+      90
+    );
+  }
+
+  /// Sets the zoom, which is the field of view the picture is taken at.
+  setPhotoZoom(delta) {
+    this.photo.fov = clamp(this.photo.fov + delta, 20, 90);
+    this.renderPhotoHud();
+  }
+
+  /// Turns the glass over the picture.
+  cyclePhotoFilter(delta) {
+    const count = PHOTO_FILTERS.length;
+    this.photo.filter = (this.photo.filter + delta + count) % count;
+    this.applyPhotoLook();
+    this.renderPhotoHud();
+    click();
+  }
+
+  /// Sets how deep the picture is: how much of the background falls soft.
+  cyclePhotoDepth(delta) {
+    const count = PHOTO_DEPTHS.length;
+    this.photo.depth = (this.photo.depth + delta + count) % count;
+    this.applyPhotoLook();
+    this.renderPhotoHud();
+    click();
+  }
+
+  /// The shutter: the picture in the frame is taken through the glass and
+  /// kept as a print of its own.
+  takePicture() {
+    if (!this.photo.open) return;
+    const renderer = this.game.renderer;
+    const source = renderer.domElement;
+
+    // The frame is drawn again as the camera has it, and its own corner of
+    // the picture is cut out of the renderer.
+    this.placePhotoCamera();
+    renderer.render(this.root, this.game.camera);
+
+    const shot = document.createElement('canvas');
+    shot.width = 600;
+    shot.height = 400;
+    shot.className = 'sr-photo-print';
+    const ctx = shot.getContext('2d');
+    if (!ctx) return;
+
+    const frame = this.ui.photoFrame.getBoundingClientRect();
+    const whole = source.getBoundingClientRect();
+    const ratio = source.width / Math.max(1, whole.width);
+    const width = Math.max(1, frame.width * ratio);
+    const height = Math.max(1, frame.height * ratio);
+    const left = clamp((frame.left - whole.left) * ratio, 0, source.width - 1);
+    const top = clamp((frame.top - whole.top) * ratio, 0, source.height - 1);
+
+    const filter = PHOTO_FILTERS[this.photo.filter] || PHOTO_FILTERS[0];
+    ctx.filter = filter.css;
+    ctx.drawImage(
+      source,
+      left,
+      top,
+      Math.min(width, source.width - left),
+      Math.min(height, source.height - top),
+      0,
+      0,
+      shot.width,
+      shot.height
+    );
+
+    // The print is kept with the others, newest first.
+    this.photo.frames.unshift(shot);
+    this.photo.frames = this.photo.frames.slice(0, 4);
+    this.renderPhotoHud();
+    click();
+    haptic('switchClick');
+  }
+
+  /// Paints the camera's own readout: the glass it is taking the picture
+  /// through, and the prints it has kept.
+  renderPhotoHud() {
+    const ui = this.ui;
+    const filter = PHOTO_FILTERS[this.photo.filter] || PHOTO_FILTERS[0];
+    const depth = PHOTO_DEPTHS[this.photo.depth] || PHOTO_DEPTHS[0];
+
+    ui.photoInfo.textContent =
+      `FOV ${Math.round(this.photo.fov)}\u00b0 \u00b7 ${filter.name} \u00b7 ${depth.name}`;
+    const filterLabel = ui.photoFilter.querySelector('.sr-photo-label');
+    if (filterLabel) filterLabel.textContent = filter.name;
+    const depthLabel = ui.photoDepth.querySelector('.sr-photo-label');
+    if (depthLabel) depthLabel.textContent = depth.name;
+
+    ui.photoPrints.replaceChildren();
+    for (const shot of this.photo.frames) ui.photoPrints.append(shot);
   }
 
   // -------------------------------------------------------------------------
@@ -2357,6 +2712,7 @@ export class DriveScene extends Scene {
 
   resume() {
     if (this.state !== 'paused') return;
+    if (this.photo.open) this.closePhotoMode();
     if (this.panelOpen) this.closeEventPanel(false);
     this.state = 'running';
     this.ui.pauseCard.style.display = 'none';
@@ -2388,6 +2744,7 @@ export class DriveScene extends Scene {
     this.ui.driverCard.style.display = 'none';
     this.panelOpen = false;
     this.ui.dayPanel.classList.remove('sr-panel-open');
+    if (this.photo.open) this.closePhotoMode();
     this.setMapOpen(false);
     this.stopHorn();
     this.radio = null;
@@ -3916,6 +4273,22 @@ export class DriveScene extends Scene {
 
   positionCamera(dt) {
     const camera = this.game.camera;
+
+    // The photographer's camera is flown free: the train stands where the run
+    // left it, with nothing of the cab in the way of the picture.
+    if (this.photo.open) {
+      this.train.group.visible = true;
+      this.cab.group.visible = false;
+      for (const model of this.trailerModels) {
+        if (model) model.group.visible = this.multiple;
+      }
+      this.flyCamera(dt);
+      this.placePhotoCamera();
+      this.focusOnTrain();
+      this.updateRain(dt, 1.2);
+      this.sky.position.copy(camera.position);
+      return;
+    }
 
     // Where the train is on the line, and which way the line runs there.
     const here = routePoint(this.previewDistance());

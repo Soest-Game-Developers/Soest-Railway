@@ -128,6 +128,13 @@ export function buildHUD(stations, lines) {
   // The river the line crosses on its girder bridge, named as it comes up.
   const nextBridge = make('div', 'sr-next-disruption', next, '');
 
+  // The station's voice: the Dutch line over the English one, read under the
+  // next stop while it is being said.
+  const announce = make('div', 'sr-announce', root, '');
+  announce.style.display = 'none';
+  const announceNl = make('div', 'sr-announce-nl', announce, '');
+  const announceEn = make('div', 'sr-announce-en', announce, '');
+
   // Swapping the camera: from outside the cab its desk is out of reach, so the
   // way back has to be a control on screen.
   registerIcons(['video', 'arrow-left', 'house', 'gauge']);
@@ -526,6 +533,9 @@ export function buildHUD(stations, lines) {
     nextWeather,
     nextFreight,
     nextBridge,
+    announce,
+    announceNl,
+    announceEn,
     viewButton,
     viewLabel,
     homeButton,

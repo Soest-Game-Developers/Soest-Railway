@@ -56,6 +56,7 @@ import {
   isMuted
 } from '../audio.js';
 import { haptic } from '../haptics.js';
+import { announce, quietStation } from '../announce.js';
 
 const MAX_POWER_ACCEL = 0.95;
 const MAX_BRAKE_ACCEL = 2.1;
@@ -305,6 +306,8 @@ export class DriveScene extends Scene {
     this.alighting = 0;
     this.alighted = 0;
     this.crowdReleased = true;
+    // The station's voice: what was last said, and how long it stays up.
+    this.announceTimer = 0;
     // Everyone taken on since the start is aboard, and weighs on the train.
     this.load = 0;
     this.emergency = false;
@@ -1445,6 +1448,11 @@ export class DriveScene extends Scene {
       this.doorsOpen = false;
       chime();
       haptic('doorChime');
+      // The station says what is actually happening: the doors are closing.
+      this.say(
+        'Dames en heren, let op de sluitende deuren.',
+        'Please stand clear of the closing doors.'
+      );
 
       const stopped = this.stopPhase === 'stopped';
       // Whoever has not gone through the doorway is left standing on the
@@ -1699,6 +1707,8 @@ export class DriveScene extends Scene {
   finish() {
     if (this.state === 'results') return;
     this.state = 'results';
+    quietStation();
+    this.ui.announce.style.display = 'none';
     this.stopHorn();
     this.radio = null;
     setRailNoise(0);
@@ -1896,6 +1906,47 @@ export class DriveScene extends Scene {
         : where(loop, 'rake');
 
     return `${where(passing, 'container set')} · ${rake}`;
+  }
+
+  /// The station's voice at the stop: what is said is drawn from the working
+  /// in front of the driver — the day's festival, the old stock on a heritage
+  /// working, or the ordinary service — and never from anything else.
+  callStation(station) {
+    if (!station) return;
+    const platform = this.platformOf(this.stationIndex);
+    const terminus = STATIONS[STATIONS.length - 1].name;
+    const booked = DEPARTURES[this.departureIndex] || {};
+
+    if (booked.festival) {
+      this.say(
+        `Dames en heren, het historische spoorwegfestival is nu aan de gang te ${station.name}.`,
+        `The historical railway festival is now taking place at ${station.name}.`
+      );
+      return;
+    }
+
+    if (this.unit && this.unit.historical) {
+      this.say(
+        `Dames en heren, de historische trein naar ${terminus} rijdt binnen op spoor ${platform}.`,
+        `Attention passengers, a heritage service to ${terminus} is arriving on platform ${platform}.`
+      );
+      return;
+    }
+
+    this.say(
+      `Dames en heren, de trein naar ${terminus} staat gereed op spoor ${platform}.`,
+      `Attention passengers, the service to ${terminus} is ready on platform ${platform}.`
+    );
+  }
+
+  /// Says one announcement: the Dutch line out loud, and both lines on the card
+  /// until the next one is said.
+  say(nl, en) {
+    this.announceTimer = 8;
+    this.ui.announceNl.textContent = nl;
+    this.ui.announceEn.textContent = en;
+    this.ui.announce.style.display = 'block';
+    announce(nl, en);
   }
 
   /// The board of best runs, a card of its own reached from the result.
@@ -2117,6 +2168,9 @@ export class DriveScene extends Scene {
     this.flash(`${cargo} at the dock · working the load`, 'info');
     successTone();
     haptic('stationStop');
+
+    // The station calls the service that has just drawn in.
+    this.callStation(station);
   }
 
   /// One frame at the dock: the crane swings a container across, and the
@@ -2694,11 +2748,26 @@ export class DriveScene extends Scene {
       return;
     }
 
+    const answered = this.radio;
     this.radio = null;
     this.radioClock = 0;
     click();
     haptic('switchClick');
     this.flash('Signaller answered', 'good');
+
+    // A platform the signaller has changed is said at the station it is at, so
+    // the platform on the card is the one the station is calling.
+    if (answered && answered.kind === 'platform') {
+      const ahead = this.stopAhead();
+      const station = ahead >= 0 ? STATIONS[ahead] : null;
+      if (station) {
+        const platform = this.platformOf(ahead);
+        this.say(
+          `Dames en heren, het vertrek te ${station.name} gaat van spoor ${platform}.`,
+          `Attention passengers, the service at ${station.name} now leaves from platform ${platform}.`
+        );
+      }
+    }
   }
 
   /// The radio: the call comes once in the run, and a call that is still
@@ -3284,6 +3353,12 @@ export class DriveScene extends Scene {
     this.ui.message.textContent = this.messageText;
     this.ui.message.className = `sr-message sr-${this.messageKind}`;
     if (this.messageTimer > 0) this.ui.message.classList.add('sr-visible');
+
+    // The station's voice is taken down again once it has been said.
+    if (this.announceTimer > 0) {
+      this.announceTimer -= dt;
+      if (this.announceTimer <= 0) this.ui.announce.style.display = 'none';
+    }
   }
 
   refreshHUD() {
@@ -3601,6 +3676,7 @@ export class DriveScene extends Scene {
     window.removeEventListener('blur', this.onBlur);
 
     this.stopHorn();
+    quietStation();
     setRailNoise(0);
     setFreightNoise(0);
     if (this.ui) this.ui.root.remove();

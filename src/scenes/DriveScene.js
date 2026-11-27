@@ -1522,9 +1522,37 @@ export class DriveScene extends Scene {
     }
     // A free drive has no platform to work, so the doors go wherever the
     // driver happens to be.
-    if (this.stopPhase !== 'stopped' && this.mode !== 'drive') {
-      click();
-      this.flash('No platform here', 'warn');
+    if (this.stopPhase !== 'stopped' && this.mode === 'drive') {
+      // Nothing to hold it back to.
+    } else if (this.stopPhase !== 'stopped') {
+      // The train may be at a stand beside a platform the card has already
+      // moved on from — a stop made late, or one gone by. A stand beside a
+      // platform is still a platform, so the stop is taken there and worked
+      // rather than refused.
+      const beside = this.platformBeside();
+      if (!beside) {
+        click();
+        this.flash('No platform here — draw up to one', 'warn');
+        return;
+      }
+
+      this.stationIndex = beside.index;
+      this.stopPhase = 'stopped';
+      this.waiting = beside.station.waiting || 0;
+      this.boarded = 0;
+      this.boardClock = 0;
+      this.alightClock = 0;
+      this.alighted = 0;
+      this.alighting = Math.min(8, 0.9 + this.load * 0.035);
+      this.crowdReleased = this.alighting <= 0;
+      this.whistle = false;
+      this.whistlePending = false;
+      this.dispatchLeft = 0;
+      this.doorsOpen = true;
+      this.dwell = 0;
+      chime();
+      haptic('doorChime');
+      this.flash(`${beside.station.name} · doors open`, 'good');
       return;
     }
 
@@ -1915,6 +1943,23 @@ export class DriveScene extends Scene {
         : where(loop, 'rake');
 
     return `${where(passing, 'container set')} · ${rake}`;
+  }
+
+  /// The platform the train is standing beside, if it is standing beside one:
+  /// the stop card may have moved on, but a stand at a platform is still a
+  /// stand at a platform and the doors are worked there.
+  platformBeside() {
+    if (Math.abs(this.speed) > 0.25) return null;
+    for (let index = 0; index < STATIONS.length; index++) {
+      const station = STATIONS[index];
+      const half = (station.length || 160) / 2;
+      // A door has to be within the platform's length of the stop mark, and
+      // the train has to be at a stand.
+      if (this.distance >= station.at - half - 4 && this.distance <= station.at + half) {
+        return { index, station };
+      }
+    }
+    return null;
   }
 
   /// The station's voice at the stop: what is said is drawn from the working
@@ -3186,7 +3231,12 @@ export class DriveScene extends Scene {
       glow: this.timeOfDay.headlightGlow,
       doorsOpen: this.doorsOpen,
       aboard: this.load,
-      spark: this.view === 'outside' ? this.sparkLevel : 0
+      spark: this.view === 'outside' ? this.sparkLevel : 0,
+      // A steam engine works its chimney with the power it is pulling, so
+      // the steam comes up as the handle is opened.
+      steam: this.unit.steam
+        ? Math.max(0, this.controller) * (0.45 + Math.min(0.55, Math.abs(this.speed) / 16))
+        : 0
     });
 
     // The second unit coupled behind the leading one, which is the formation

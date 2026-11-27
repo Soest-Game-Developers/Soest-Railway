@@ -482,6 +482,91 @@ export const UNITS = [
       seat: '#4a4438',
       floor: '#57524a'
     }
+  },
+
+  // --- the steam engines --------------------------------------------------
+  // The old engines, with the coaches behind them: a boiler on its frames, a
+  // chimney and a dome on top, the cab at the back and a column of steam
+  // off the chimney while they work.
+  {
+    id: 'stoom-23',
+    name: 'Steam 23 · charter',
+    note: 'the green engine on a charter',
+    topSpeed: 60,
+    seats: 210,
+    power: 0.82,
+    brake: 0.72,
+    rail: 1.25,
+    length: 72,
+    decks: 1,
+    electric: false,
+    steam: true,
+    loco: true,
+    locoLength: 14,
+    historical: true,
+    livery: {
+      body: '#22302a',
+      band: '#8a2a22',
+      skirt: '#141a18',
+      doors: '#8a2a22',
+      roof: 0x2a3034,
+      face: '#22302a'
+    },
+    desk: {
+      wall: 0x2b2620,
+      wallLight: 0x37302a,
+      ceiling: 0xd8d2c4,
+      desk: 0x4a3b2a,
+      deskTop: 0x33291d,
+      panel: 0x15110c,
+      trim: 0xc9a24a,
+      dialX: 0
+    },
+    saloon: {
+      light: '#ffe6b0',
+      seat: '#6d2a22',
+      floor: '#5a4a38'
+    }
+  },
+  {
+    id: 'stoom-65',
+    name: 'Steam 65 · museum',
+    note: 'the black engine with its rake',
+    topSpeed: 55,
+    seats: 180,
+    power: 0.74,
+    brake: 0.68,
+    rail: 1.3,
+    length: 70,
+    decks: 1,
+    electric: false,
+    steam: true,
+    loco: true,
+    locoLength: 14,
+    historical: true,
+    livery: {
+      body: '#1b1f22',
+      band: '#7a2028',
+      skirt: '#0f1214',
+      doors: '#7a2028',
+      roof: 0x23272a,
+      face: '#1b1f22'
+    },
+    desk: {
+      wall: 0x23201c,
+      wallLight: 0x2e2a24,
+      ceiling: 0xd2ccc0,
+      desk: 0x43382a,
+      deskTop: 0x2b2419,
+      panel: 0x12100b,
+      trim: 0xc9a24a,
+      dialX: -0.2
+    },
+    saloon: {
+      light: '#ffe0a8',
+      seat: '#5a2320',
+      floor: '#544736'
+    }
   }
 ];
 

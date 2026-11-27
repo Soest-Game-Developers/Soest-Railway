@@ -130,6 +130,9 @@ export function buildTrain(unit) {
   const wagons = Boolean(unit && unit.wagons);
   const loco = Boolean(unit && unit.loco);
   const locoLength = (unit && unit.locoLength) || 16;
+  // A steam engine: a boiler on its frames at the front, its coaches behind,
+  // and a column of steam off the chimney while it works.
+  const steam = Boolean(unit && unit.steam);
   // A modern multiple unit drives from either end, so it carries a cab face at
   // the tail as well as at the nose. The historical stock and the rakes, which
   // run behind an engine or to a gangway, keep a plain end.
@@ -203,6 +206,167 @@ export function buildTrain(unit) {
   } else {
     segments.push({ from: NOSE_Z, length, carry: !wagons });
   }
+
+  // --- the steam engine ---------------------------------------------------
+  const steamPaint = new THREE.MeshStandardMaterial({
+    color: livery.body || '#22302a',
+    roughness: 0.6,
+    metalness: 0.2
+  });
+  const steamTrim = new THREE.MeshStandardMaterial({
+    color: livery.band || '#8a2a22',
+    roughness: 0.55
+  });
+  const steamBlack = new THREE.MeshStandardMaterial({ color: 0x1b1f22, roughness: 0.7 });
+  const brass = new THREE.MeshStandardMaterial({
+    color: 0xc9a24a,
+    roughness: 0.35,
+    metalness: 0.7
+  });
+  let chimney = null;
+
+  /// The locomotive at the front of a steam working: its frames and running
+  /// plate, the boiler with the smokebox ahead of it, the chimney and the dome
+  /// on top, the cab at the back, and the driving wheels down both sides with
+  /// their coupling rods.
+  const buildSteamLoco = (segment) => {
+    const from = segment.from;
+    const to = segment.from + segment.length;
+    const mid = (from + to) / 2;
+    const boilerLength = Math.max(3, segment.length - 5.4);
+
+    group.add(
+      meshFrom(new THREE.BoxGeometry(1.6, 0.5, segment.length - 1.4), steamBlack, 0, 1.5, mid)
+    );
+    group.add(
+      meshFrom(new THREE.BoxGeometry(2.5, 0.16, segment.length - 1.2), steamBlack, 0, 1.82, mid)
+    );
+
+    const boiler = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.95, 0.95, boilerLength, 20),
+      steamPaint
+    );
+    boiler.rotation.x = Math.PI / 2;
+    boiler.position.set(0, 2.78, from + 2.2 + boilerLength / 2);
+    group.add(boiler);
+    boiler.castShadow = true;
+
+    const smokebox = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.0, 1.0, 1.4, 20),
+      steamBlack
+    );
+    smokebox.rotation.x = Math.PI / 2;
+    smokebox.position.set(0, 2.78, from + 1.2);
+    group.add(smokebox);
+
+    const door = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.14, 20), steamBlack);
+    door.rotation.x = Math.PI / 2;
+    door.position.set(0, 2.78, from + 0.45);
+    group.add(door);
+
+    // The chimney on the smokebox with its brass cap, which is where the
+    // steam comes off.
+    const stack = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.34, 1.35, 14),
+      steamBlack
+    );
+    stack.position.set(0, 4.1, from + 1.7);
+    group.add(stack);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.3, 0.22, 14), brass);
+    cap.position.set(0, 4.84, from + 1.7);
+    group.add(cap);
+    chimney = { x: 0, y: 4.98, z: from + 1.7 };
+
+    // The dome on the boiler, and the whistle behind it.
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 8), brass);
+    dome.position.set(0, 3.6, from + 5.6);
+    group.add(dome);
+    const whistle = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.4, 8), brass);
+    whistle.position.set(-0.42, 3.92, to - 2.9);
+    group.add(whistle);
+
+    // The cab at the back of the engine, with its roof and its windows.
+    group.add(
+      meshFrom(new THREE.BoxGeometry(2.6, 2.3, 3.6), steamPaint, 0, 3.15, to - 1.9)
+    );
+    group.add(
+      meshFrom(new THREE.BoxGeometry(2.9, 0.16, 4.0), steamBlack, 0, 4.32, to - 1.9)
+    );
+    for (const side of [-1, 1]) {
+      group.add(
+        meshFrom(
+          new THREE.BoxGeometry(0.08, 0.7, 1.1),
+          glassMaterial,
+          side * 1.32,
+          3.72,
+          to - 2.7
+        )
+      );
+    }
+
+    // The buffer beam across the front, with its lamps and its buffers.
+    group.add(meshFrom(new THREE.BoxGeometry(2.6, 0.34, 0.2), steamTrim, 0, 1.32, from - 0.06));
+    for (const side of [-1, 1]) {
+      group.add(
+        meshFrom(
+          new THREE.SphereGeometry(0.12, 10, 8),
+          headlightMaterial,
+          side * 0.95,
+          1.72,
+          from - 0.12
+        )
+      );
+      const buffer = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.14, 12), steamTrim);
+      buffer.rotation.x = Math.PI / 2;
+      buffer.position.set(side * 1.28, 1.16, from - 0.06);
+      group.add(buffer);
+    }
+
+    // The driving wheels with their coupling rods, and the small wheels that
+    // carry the front and the cab.
+    const driver = new THREE.CylinderGeometry(0.82, 0.82, 0.18, 20);
+    driver.rotateZ(Math.PI / 2);
+    for (const z of [from + 3.6, from + 5.6, from + 7.6]) {
+      for (const side of [-1, 1]) {
+        const wheel = new THREE.Mesh(driver, wheelMaterial);
+        wheel.position.set(side * 1.14, 0.82, z);
+        group.add(wheel);
+        wheels.push(wheel);
+      }
+    }
+    for (const side of [-1, 1]) {
+      group.add(
+        meshFrom(new THREE.BoxGeometry(0.09, 0.09, 4.6), brass, side * 1.28, 0.82, from + 5.6)
+      );
+    }
+    for (const z of [from + 1.5, to - 1.3]) {
+      for (const side of [-1, 1]) {
+        const wheel = new THREE.Mesh(wheelGeometry, wheelMaterial);
+        wheel.position.set(side * 1.02, 0.5, z);
+        group.add(wheel);
+        wheels.push(wheel);
+      }
+    }
+  };
+
+  // The steam off the chimney: a column of puffs that lifts, swells and
+  // fades, worked harder the harder the engine is pulled.
+  const puffs = [];
+  const buildPuffs = () => {
+    if (!chimney) return;
+    for (let i = 0; i < 9; i++) {
+      const material = new THREE.MeshBasicMaterial({
+        color: 0xdfe3e6,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false
+      });
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 6), material);
+      puff.visible = false;
+      group.add(puff);
+      puffs.push({ mesh: puff, material, life: i / 9 });
+    }
+  };
 
   const doorFace = new THREE.MeshBasicMaterial({
     map: saloonTexture(saloon),
@@ -409,7 +573,10 @@ export function buildTrain(unit) {
   for (const segment of segments) {
     const mid = segment.from + segment.length / 2;
 
-    if (segment.carry) {
+    if (steam && segment.from === NOSE_Z) {
+      // The engine itself, standing where the leading body would be.
+      buildSteamLoco(segment);
+    } else if (segment.carry) {
       addCoach(segment, mid);
     } else {
       const body = new THREE.Mesh(
@@ -421,6 +588,10 @@ export function buildTrain(unit) {
       body.castShadow = true;
       body.receiveShadow = true;
     }
+
+    // The engine carries its own roof, frames and wheels, so the body's are
+    // not built on it.
+    if (steam && segment.from === NOSE_Z) continue;
 
     // A shallow curved roof, which is what stops the body reading as a box.
     const roofGeometry = new THREE.CylinderGeometry(1, 1, Math.max(1, segment.length - 0.5), 20);
@@ -687,11 +858,13 @@ export function buildTrain(unit) {
     }
   };
 
-  addCabEnd(NOSE_Z, -1);
+  // The steam engine carries its own front, so the cab face is not built on
+  // it — its buffer beam and its lamps are part of the engine.
+  if (!steam) addCabEnd(NOSE_Z, -1);
 
   // An older unit has a rounded nose rather than a flat one: a cap across the
   // front of the body, and the windscreen carried round it.
-  if (rounded) {
+  if (rounded && !steam) {
     const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), frontMaterial);
     cap.position.set(0, BODY_BOTTOM + bodyHeight / 2, NOSE_Z + 0.55);
     cap.scale.set(BODY_HALF, bodyHeight / 2, 0.95);
@@ -804,7 +977,7 @@ export function buildTrain(unit) {
       group.add(glow);
       sparks.push(glow);
     }
-  } else {
+  } else if (!steam) {
     // A diesel carries its exhaust on the roof instead of a pantograph.
     const exhaustZ = NOSE_Z + Math.min(8, length * 0.3);
     group.add(
@@ -827,6 +1000,9 @@ export function buildTrain(unit) {
     );
   }
 
+  // The steam is built once the engine's chimney is in place.
+  if (steam) buildPuffs();
+
   let doorSlide = 0;
 
   return {
@@ -835,6 +1011,24 @@ export function buildTrain(unit) {
     /// Reflects the game's state onto the train: the wheels roll with the
     /// speed, the headlights show while they are on, and the doors slide.
     sync(dt, state) {
+      // The steam off the chimney: a column of puffs that lifts and swells
+      // as the engine works, and dies away when it is stood still.
+      if (puffs.length) {
+        const rate = Math.max(0, Math.min(1, state.steam || 0));
+        for (const puff of puffs) {
+          puff.life = (puff.life + dt * (0.3 + rate * 0.9)) % 1;
+          const t = puff.life;
+          puff.mesh.position.set(
+            chimney.x + Math.sin(t * 5.5) * 0.25,
+            chimney.y + t * 4.6,
+            chimney.z + t * 1.2
+          );
+          puff.mesh.scale.setScalar(0.55 + t * 2.0);
+          puff.material.opacity = Math.max(0, (0.22 + rate * 0.55) * (1 - t));
+          puff.mesh.visible = rate > 0.02;
+        }
+      }
+
       const spin = (state.speed * dt) / WHEEL_RADIUS;
       for (let i = 0; i < wheels.length; i++) wheels[i].rotation.x -= spin;
 

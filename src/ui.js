@@ -71,13 +71,16 @@ export function buildHUD(stations, lines) {
 
   const routeStops = [];
   const lastAt = stations[stations.length - 1].at;
-  for (const station of stations) {
+  stations.forEach((station, index) => {
     const stop = make('div', 'sr-route-stop', route);
     stop.style.left = `${8 + (station.at / lastAt) * 84}%`;
+    // Every other name sits a little lower, so two long names side by side do
+    // not run into one another along the diagram.
+    if (index % 2 === 1) stop.classList.add('sr-route-stop-low');
     const dot = make('span', 'sr-route-dot', stop);
     make('span', 'sr-route-name', stop, station.name);
     routeStops.push(dot);
-  }
+  });
   const routeMarker = make('div', 'sr-route-marker', route);
 
   // --- top right: score ---------------------------------------------------
@@ -416,7 +419,7 @@ export function buildHUD(stations, lines) {
     'p',
     'sr-card-hint',
     titleCard,
-    'W / S power and brake · A / D look · E doors · Space high horn · B low horn · G guard’s whistle · R radio · T view · X emergency brake'
+    'W / S power and brake · A / D look · E emergency brake · F doors · L headlamps · H high horn · B low horn · K reset AWS · G guard’s whistle · R radio · T view · U home'
   );
   // The opening screen is the one card that is up before anything happens.
   titleCard.style.display = 'flex';

@@ -119,9 +119,9 @@ const RADIO_UNANSWERED_PENALTY = 25;
 const HANDLED_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
-  'Space', 'Enter', 'Escape', 'KeyP', 'KeyE', 'KeyF', 'KeyQ', 'KeyB',
+  'Space', 'Enter', 'Escape', 'KeyP', 'KeyE', 'KeyF', 'KeyK', 'KeyQ', 'KeyB',
   'KeyL', 'KeyV', 'KeyC', 'KeyM', 'KeyR', 'KeyT', 'KeyX', 'KeyB', 'KeyG',
-  'KeyH', 'KeyN', 'KeyO', 'KeyJ'
+  'KeyN', 'KeyO', 'KeyJ', 'KeyU'
 ]);
 
 /// What each control on the desk does, said beside the pointer on hover.
@@ -918,18 +918,26 @@ export class DriveScene extends Scene {
       if (event.repeat) return;
 
       switch (code) {
-        case 'KeyE': this.toggleDoors(); break;
-        case 'KeyF': this.resetAWS(); break;
+        // The desk as the driver's hand falls on it: the emergency brake on
+        // the E, the doors on the F beside it, and the AWS reset on the K.
+        case 'KeyE': this.toggleEmergency(); break;
+        case 'KeyF': this.toggleDoors(); break;
+        case 'KeyK': this.resetAWS(); break;
         case 'KeyL': this.toggleHeadlights(); break;
         case 'KeyV': this.toggleWipers(); break;
         case 'KeyC': this.toggleCabLight(); break;
         case 'KeyQ': this.cycleReverser(); break;
+        // The two horns of the unit: the high one on H and the low one on
+        // the B beside it, each held as long as the key is.
+        case 'KeyH': this.startHorn('high'); break;
         case 'KeyB': this.startHorn('low'); break;
         case 'KeyG': this.guardWhistle(); break;
         case 'KeyR': this.answerRadio(); break;
         case 'KeyX': this.toggleEmergency(); break;
         case 'KeyT': this.toggleView(); break;
-        case 'KeyH': this.goHome(); break;
+        // Home is on the U, because the H is the high horn now; the home
+        // button on the screen is there either way.
+        case 'KeyU': this.goHome(); break;
         case 'KeyN': this.cycleDriveMode(); break;
         case 'KeyM': this.toggleMute(); break;
         case 'Space': this.startHorn(); break;
@@ -941,7 +949,7 @@ export class DriveScene extends Scene {
 
     this.onKeyUp = (event) => {
       this.keys.delete(event.code);
-      if (event.code === 'Space') this.stopHorn('high');
+      if (event.code === 'Space' || event.code === 'KeyH') this.stopHorn('high');
       if (event.code === 'KeyB') this.stopHorn('low');
     };
 

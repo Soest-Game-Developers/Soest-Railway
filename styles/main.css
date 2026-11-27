@@ -501,11 +501,11 @@ html, body {
 
 .sr-route {
   position: absolute;
-  top: 16px;
+  top: 14px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(360px, 52vw);
-  height: 34px;
+  width: min(430px, 56vw);
+  height: 46px;
 }
 
 .sr-route-line {
@@ -543,6 +543,12 @@ html, body {
   letter-spacing: 0.02em;
   color: #93a9c0;
   white-space: nowrap;
+  /* A long station name is cut short rather than run into the name beside
+     it: the diagram names the stops, it does not spell them all out. */
+  max-width: 86px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
 }
 
 .sr-route-dot.sr-route-passed {
@@ -1832,4 +1838,10 @@ html, body {
   margin-top: 3px;
   font: 600 12px/1.35 -apple-system, system-ui, sans-serif;
   color: #93a8c2;
+}
+
+/* Every other stop on the line diagram sits a little lower, so the names of
+   two long stations beside each other never overlap. */
+.sr-route-stop-low .sr-route-name {
+  transform: translateY(9px);
 }

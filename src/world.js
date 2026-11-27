@@ -644,6 +644,9 @@ function buildStation(parent, station, shared) {
   buildFurniture(group, station, materials);
   buildStationBoards(group, station, materials);
   buildPoster(group, station, materials);
+  // On a festival day the platform is hung with the day itself: the vintage
+  // posters, the banners over it and the historical workings at the entrance.
+  if (festivalDay) buildFestivalDressing(group, station, materials);
 
   // The stop mark the driver has to put the cab beside.
   const stopMark = new THREE.Mesh(
@@ -1022,6 +1025,371 @@ function buildPoster(group, station, m) {
   poster.position.set(-4.84, 2.35, 2);
   poster.rotation.y = Math.PI / 2;
   group.add(poster);
+}
+
+// ---------------------------------------------------------------------------
+// the festival: how the stations are dressed for an event day
+// ---------------------------------------------------------------------------
+
+let festivalDay = false;
+
+/// Whether the line is dressed for a festival day. The dressing is built with
+/// the world, so it comes and goes with the working being driven: on a day the
+/// old stock is out the platforms are hung with it, and on an ordinary day
+/// they are as they always are.
+export function setFestivalDay(on) {
+  festivalDay = Boolean(on);
+}
+
+export function festivalIsOn() {
+  return festivalDay;
+}
+
+/// The workings of the day that are festivals in their own right: the old
+/// stock on timetables of its own.
+function festivalWorkings() {
+  return DEPARTURES.filter((departure) => departure.festival);
+}
+
+/// The stations of the line as laid, which is what a working's calls are
+/// numbered against.
+function lineStations() {
+  return (lineId() === 'veluwe' ? VELUWE_LINE : SOEST_LINE).stations;
+}
+
+/// A vintage railway poster, painted the way the old companies painted them:
+/// flat shapes, a bold destination and the railway's own name along the foot.
+/// Each is painted with the run, like every other board on the station, so it
+/// is released with the world it hangs in.
+function vintagePosterTexture(index) {
+  const slot = index % 3;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 384;
+  canvas.height = 560;
+  const ctx = canvas.getContext('2d');
+  const sans = '-apple-system, system-ui, sans-serif';
+
+  if (slot === 0) {
+    // The sun over the line out of Utrecht.
+    ctx.fillStyle = '#12345e';
+    ctx.fillRect(0, 0, 384, 560);
+    for (let i = 0; i < 24; i++) {
+      const angle = (i / 24) * Math.PI * 2;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(240, 196, 92, 0.2)' : 'rgba(240, 196, 92, 0.09)';
+      ctx.beginPath();
+      ctx.moveTo(192, 250);
+      ctx.lineTo(192 + Math.cos(angle) * 340, 250 + Math.sin(angle) * 340);
+      ctx.lineTo(192 + Math.cos(angle + 0.14) * 340, 250 + Math.sin(angle + 0.14) * 340);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = '#f0c45c';
+    ctx.beginPath();
+    ctx.arc(192, 250, 86, 0, Math.PI * 2);
+    ctx.fill();
+
+    // The train going away down the line, small against it.
+    ctx.fillStyle = '#0a1e38';
+    ctx.fillRect(74, 398, 236, 44);
+    ctx.fillRect(112, 362, 160, 38);
+    ctx.fillStyle = '#f0c45c';
+    for (let i = 0; i < 5; i++) ctx.fillRect(126 + i * 30, 372, 18, 18);
+
+    ctx.fillStyle = '#f0c45c';
+    ctx.font = `bold 22px ${sans}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('NEDERLANDSCHE SPOORWEGEN', 192, 46);
+    ctx.fillStyle = '#f6e7c6';
+    ctx.font = `bold 66px ${sans}`;
+    ctx.fillText('SOEST', 192, 496);
+    ctx.fillStyle = '#f0c45c';
+    ctx.font = `bold 24px ${sans}`;
+    ctx.fillText('PER SPOOR NAAR HET GOOI', 192, 534);
+  } else if (slot === 1) {
+    // The polder, and the mill you see from the line.
+    ctx.fillStyle = '#f2e8cf';
+    ctx.fillRect(0, 0, 384, 560);
+    ctx.fillStyle = '#3f6b3a';
+    ctx.fillRect(0, 372, 384, 188);
+    ctx.fillStyle = '#4f7f45';
+    ctx.fillRect(0, 372, 384, 26);
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = 'rgba(18, 52, 94, 0.35)';
+      ctx.fillRect(28, 396 + i * 34, 328, 5);
+    }
+
+    // The mill: its body and its four sails.
+    ctx.fillStyle = '#8a5a3a';
+    ctx.beginPath();
+    ctx.moveTo(168, 372);
+    ctx.lineTo(216, 372);
+    ctx.lineTo(206, 268);
+    ctx.lineTo(178, 268);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#6b452c';
+    ctx.beginPath();
+    ctx.moveTo(172, 268);
+    ctx.lineTo(212, 268);
+    ctx.lineTo(192, 236);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#4a3524';
+    ctx.lineWidth = 9;
+    for (let i = 0; i < 4; i++) {
+      const angle = (i / 4) * Math.PI * 2 + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(192, 268);
+      ctx.lineTo(192 + Math.cos(angle) * 104, 268 + Math.sin(angle) * 104);
+      ctx.stroke();
+    }
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#2f4a2c';
+    ctx.font = `bold 46px ${sans}`;
+    ctx.fillText('NAAR SOEST', 192, 76);
+    ctx.fillStyle = '#8a5a3a';
+    ctx.font = `bold 22px ${sans}`;
+    ctx.fillText('DE POLDER IN, LANGS DE MOLEN', 192, 112);
+    ctx.fillStyle = '#f2e8cf';
+    ctx.font = `bold 26px ${sans}`;
+    ctx.fillText('NS · 1938', 192, 528);
+  } else {
+    // The streamlined express, all speed and shine.
+    ctx.fillStyle = '#6b1f2a';
+    ctx.fillRect(0, 0, 384, 560);
+    ctx.fillStyle = '#c9a24a';
+    ctx.beginPath();
+    ctx.moveTo(0, 560);
+    ctx.lineTo(384, 250);
+    ctx.lineTo(384, 330);
+    ctx.lineTo(0, 560);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#d8cfae';
+    ctx.beginPath();
+    ctx.moveTo(64, 470);
+    ctx.lineTo(300, 470);
+    ctx.lineTo(340, 392);
+    ctx.lineTo(300, 348);
+    ctx.lineTo(96, 348);
+    ctx.lineTo(64, 392);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#22303c';
+    ctx.beginPath();
+    ctx.moveTo(112, 372);
+    ctx.lineTo(300, 372);
+    ctx.lineTo(316, 342);
+    ctx.lineTo(112, 342);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#6b1f2a';
+    ctx.fillRect(64, 430, 236, 12);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#f6e7c6';
+    ctx.font = `bold 44px ${sans}`;
+    ctx.fillText('SNELTREIN', 192, 96);
+    ctx.fillStyle = '#e8c878';
+    ctx.font = `bold 24px ${sans}`;
+    ctx.fillText('UTRECHT · AMERSFOORT · BAARN', 192, 134);
+    ctx.fillStyle = '#f6e7c6';
+    ctx.font = `bold 22px ${sans}`;
+    ctx.fillText('ELECTRISCH · 1500 VOLT', 192, 250);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+/// The cloth hung over the platform: the festival by name, and the station it
+/// is being held at.
+function festivalBannerTexture(station) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 320;
+  const ctx = canvas.getContext('2d');
+  const sans = '-apple-system, system-ui, sans-serif';
+
+  ctx.fillStyle = '#7a2028';
+  ctx.fillRect(0, 0, 1024, 320);
+  ctx.fillStyle = '#c9a24a';
+  ctx.fillRect(0, 0, 1024, 16);
+  ctx.fillRect(0, 304, 1024, 16);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f6e7c6';
+  ctx.font = `bold 92px ${sans}`;
+  ctx.fillText('SPOORWEGFESTIVAL', 512, 148);
+  ctx.fillStyle = '#e8c878';
+  ctx.font = `bold 62px ${sans}`;
+  ctx.fillText(station.name.toUpperCase(), 512, 246);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+/// The board at the entrance: the day's historical workings, with their train
+/// numbers, their hours and where each of them calls.
+function festivalBoardTexture(station) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 460;
+  const ctx = canvas.getContext('2d');
+  const sans = '-apple-system, system-ui, sans-serif';
+
+  ctx.fillStyle = '#183a2c';
+  ctx.fillRect(0, 0, 640, 460);
+  ctx.strokeStyle = '#c9a24a';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(14, 14, 612, 432);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f6e7c6';
+  ctx.font = `bold 38px ${sans}`;
+  ctx.fillText('SPOORWEGFESTIVAL', 320, 68);
+  ctx.fillStyle = '#c9a24a';
+  ctx.font = `bold 24px ${sans}`;
+  ctx.fillText(`Historische dienstregeling · ${station.name}`, 320, 104);
+
+  const workings = festivalWorkings();
+  const full = lineStations();
+
+  workings.forEach((departure, index) => {
+    const top = 158 + index * 118;
+    const hours = Math.floor(departure.start / 3600);
+    const minutes = Math.floor((departure.start % 3600) / 60);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#f6e7c6';
+    ctx.font = `bold 38px ${sans}`;
+    ctx.fillText(
+      `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`,
+      36,
+      top + 32
+    );
+
+    ctx.fillStyle = '#e8c878';
+    ctx.font = `bold 26px ${sans}`;
+    ctx.fillText(`Trein ${departure.number || '—'}`, 176, top + 30);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#f6e7c6';
+    ctx.font = `bold 26px ${sans}`;
+    ctx.fillText(departure.destination || 'Baarn', 604, top + 30);
+
+    // Where it calls, in the order the line runs.
+    const calls = (departure.calls || [])
+      .map((call) => (full[call] || {}).name)
+      .filter(Boolean);
+    if (calls.length) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = 'rgba(246, 231, 198, 0.72)';
+      ctx.font = `500 21px ${sans}`;
+      ctx.fillText(calls.join(' · '), 36, top + 64);
+    }
+
+    ctx.strokeStyle = 'rgba(201, 162, 74, 0.4)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(36, top + 90);
+    ctx.lineTo(604, top + 90);
+    ctx.stroke();
+  });
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#c9a24a';
+  ctx.font = `bold 21px ${sans}`;
+  ctx.fillText('De oude treinen rijden vandaag weer', 36, 430);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+/// How a platform is dressed for a festival: vintage posters on boards down
+/// the platform, banners over it, and the day's historical workings on a board
+/// at the entrance. All of it stands in the station's own frame, so each
+/// platform is dressed where it is, and comes off again with the event.
+function buildFestivalDressing(group, station, m) {
+  const length = station.length || 160;
+  const frame = new THREE.MeshStandardMaterial({ color: 0x7a2028, roughness: 0.75 });
+  const gold = new THREE.MeshStandardMaterial({
+    color: 0xc9a24a,
+    roughness: 0.42,
+    metalness: 0.45
+  });
+
+  // --- the vintage posters, on boards down the back of the platform --------
+  const posterZ = [-length * 0.3, -length * 0.05, length * 0.25];
+  posterZ.forEach((z, index) => {
+    place(group, 0.12, 1.5, 1.12, -4.42, PLATFORM_TOP + 1.28, z, frame);
+    place(group, 0.16, 0.09, 1.2, -4.42, PLATFORM_TOP + 2.06, z, gold);
+    for (const side of [-1, 1]) {
+      place(group, 0.09, 0.56, 0.09, -4.42, PLATFORM_TOP + 0.28, z + side * 0.44, m.trim);
+    }
+
+    const poster = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1.36),
+      new THREE.MeshStandardMaterial({ map: vintagePosterTexture(index), roughness: 0.9 })
+    );
+    poster.position.set(-4.35, PLATFORM_TOP + 1.28, z);
+    poster.rotation.y = Math.PI / 2;
+    group.add(poster);
+  });
+
+  // --- the banners over the platform --------------------------------------
+  // One hung across the platform a little short of the stop mark, so it is
+  // read from the cab as the train draws in, and one the length of the
+  // platform away.
+  const bannerZ = [-length * 0.16, length * 0.2];
+  bannerZ.forEach((z) => {
+    for (const x of [-2.15, -4.75]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 4.6, 8), m.trim);
+      pole.position.set(x, PLATFORM_TOP + 2.3, z);
+      group.add(pole);
+      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), gold);
+      finial.position.set(x, PLATFORM_TOP + 4.62, z);
+      group.add(finial);
+    }
+
+    // The rope between the poles, and the cloth hung under it.
+    place(group, 2.75, 0.05, 0.05, -3.45, PLATFORM_TOP + 4.4, z, gold);
+    const banner = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.6, 0.9),
+      new THREE.MeshStandardMaterial({
+        map: festivalBannerTexture(station),
+        roughness: 0.95,
+        side: THREE.DoubleSide
+      })
+    );
+    banner.position.set(-3.45, PLATFORM_TOP + 3.88, z);
+    group.add(banner);
+  });
+
+  // --- the day's workings, on a board by the entrance ---------------------
+  const entranceZ = length * 0.22;
+  place(group, 0.12, 1.52, 2.08, -4.46, PLATFORM_TOP + 1.5, entranceZ, frame);
+  place(group, 0.16, 0.1, 2.16, -4.46, PLATFORM_TOP + 2.3, entranceZ, gold);
+  for (const side of [-1, 1]) {
+    place(group, 0.1, 1.06, 0.1, -4.46, PLATFORM_TOP + 0.53, entranceZ + side * 0.86, m.trim);
+    place(group, 0.36, 0.08, 0.36, -4.46, PLATFORM_TOP + 0.04, entranceZ + side * 0.86, m.trim);
+  }
+
+  const board = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.9, 1.36),
+    new THREE.MeshStandardMaterial({ map: festivalBoardTexture(station), roughness: 0.9 })
+  );
+  board.position.set(-4.38, PLATFORM_TOP + 1.5, entranceZ);
+  board.rotation.y = Math.PI / 2;
+  group.add(board);
 }
 
 /// The station names itself as the operator does: a blue board with the name

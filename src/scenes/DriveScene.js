@@ -19,6 +19,7 @@ import {
   setWorking,
   setCalls,
   setCrowdScale,
+  setFestivalDay,
   LANDMARKS
 } from '../world.js';
 import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
@@ -401,6 +402,10 @@ export class DriveScene extends Scene {
     this.root.add(this.beam);
     this.root.add(this.beam.target);
 
+    // The stations are dressed for the day as the world is built: on a
+    // festival working the platforms are hung with the day, and on an
+    // ordinary one they are left as they always are.
+    setFestivalDay(Boolean((DEPARTURES[this.departureIndex] || {}).festival));
     const world = buildWorld(this.root, this.timeOfDay, this.weather);
     this.sky = world.sky;
     // The river bridge on the line ahead, and the cars working its far bank.

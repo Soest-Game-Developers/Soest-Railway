@@ -137,3 +137,76 @@ export function buildPerson({ coat, trousers, skin, hair }) {
 
   return group;
 }
+
+
+
+/// The same person sitting down: the thighs go out along the seat, the shins
+/// hang under it and the head is over the shoulders where it belongs. y = 0 is
+/// the top of the cushion, and the figure faces -z — the way the train runs.
+export function seatedSpecs() {
+  return [
+    {
+      colour: 'coat',
+      geometry: new THREE.BoxGeometry(0.42, 0.56, 0.28),
+      x: 0,
+      y: 0.34,
+      z: 0.02
+    },
+    {
+      colour: 'coat',
+      geometry: new THREE.BoxGeometry(0.11, 0.46, 0.16),
+      x: -0.27,
+      y: 0.3,
+      z: -0.02
+    },
+    {
+      colour: 'coat',
+      geometry: new THREE.BoxGeometry(0.11, 0.46, 0.16),
+      x: 0.27,
+      y: 0.3,
+      z: -0.02
+    },
+    {
+      colour: 'trousers',
+      geometry: new THREE.BoxGeometry(0.3, 0.15, 0.42),
+      x: 0,
+      y: 0.06,
+      z: -0.16
+    },
+    {
+      colour: 'trousers',
+      geometry: new THREE.BoxGeometry(0.12, 0.4, 0.14),
+      x: -0.09,
+      y: -0.26,
+      z: -0.34
+    },
+    {
+      colour: 'trousers',
+      geometry: new THREE.BoxGeometry(0.12, 0.4, 0.14),
+      x: 0.09,
+      y: -0.26,
+      z: -0.34
+    },
+    {
+      colour: 'skin',
+      geometry: new THREE.BoxGeometry(0.25, 0.25, 0.25),
+      x: 0,
+      y: 0.75,
+      z: 0
+    },
+    {
+      colour: 'hair',
+      geometry: new THREE.BoxGeometry(0.26, 0.06, 0.26),
+      x: 0,
+      y: 0.89,
+      z: 0
+    }
+  ];
+}
+
+/// The face of a seated figure, turned to look the way the train is going.
+export function seatedFaceSpec() {
+  const geometry = new THREE.PlaneGeometry(0.19, 0.19);
+  geometry.rotateY(Math.PI);
+  return { geometry, x: 0, y: 0.75, z: -0.126 };
+}

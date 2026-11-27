@@ -15,6 +15,7 @@
 
 import * as THREE from 'three';
 import { RAIL_TOP } from './world.js';
+import { seatedSpecs, seatedFaceSpec, faceTexture } from './person.js';
 
 const NOSE_Z = -2.8;
 
@@ -41,6 +42,13 @@ const DEFAULT_SALOON = {
   seat: '#2f4f8f',
   floor: '#6a6155'
 };
+
+// What the people in the saloon are wearing, so a full coach is a crowd of
+// different people rather than one passenger copied down the train.
+const COATS = [0x22304a, 0x3b4450, 0x4a4034, 0x53303a, 0x2c3a3a, 0x5a4632, 0x2f4a48, 0x6a3038];
+const TROUSERS = [0x1e242e, 0x33383f, 0x2b3340, 0x4a4a52, 0x5a5248, 0x262b33];
+const SKIN = [0xe8c3a0, 0xc99b74, 0x8d5f42, 0xf0d3b6, 0x6f4a33];
+const HAIR = [0x2a1d16, 0x5b3a22, 0xa8792f, 0x6b6b6b, 0x1b1b1f];
 
 /// The flank of the vehicle: its body colour, its window band and the band
 /// along the bottom. The doors are not painted here — they are real leaves
@@ -122,6 +130,11 @@ export function buildTrain(unit) {
   const wagons = Boolean(unit && unit.wagons);
   const loco = Boolean(unit && unit.loco);
   const locoLength = (unit && unit.locoLength) || 16;
+  // A modern multiple unit drives from either end, so it carries a cab face at
+  // the tail as well as at the nose. The historical stock and the rakes, which
+  // run behind an engine or to a gangway, keep a plain end.
+  const historical = Boolean(unit && unit.historical);
+  const cabsBothEnds = !historical && !wagons && !loco;
 
   const bodyTop = decks === 2 ? 4.55 : 3.75;
   const bodyHeight = bodyTop - BODY_BOTTOM;
@@ -164,6 +177,10 @@ export function buildTrain(unit) {
   const frontMaterial = new THREE.MeshStandardMaterial({
     color: livery.face || 0xf0c00d,
     roughness: 0.55
+  });
+  const bandMaterial = new THREE.MeshStandardMaterial({
+    color: 0x1b2530,
+    roughness: 0.7
   });
 
   // --- the bodies the train is made of -----------------------------------
@@ -211,17 +228,199 @@ export function buildTrain(unit) {
   const leaves = [];
   const wheels = [];
 
+  // --- the inside of the coaches -------------------------------------------
+  // A coach that carries people is built as a real flank — waist below the
+  // windows, pillars between them, cant rail over them and glazing across —
+  // so the saloon behind the glass is seen rather than painted on. Everything
+  // that repeats down the coach goes into one instanced mesh.
+  const WINDOW_SILL = BODY_BOTTOM + 0.95;
+  const WINDOW_TOP = BODY_BOTTOM + 1.9;
+  // A double-decker keeps its upper windows over the saloon built below them:
+  // dark glazing, since the lower deck is the one with the seats in it.
+  const UPPER_SILL = bodyTop - 1.05;
+  const UPPER_TOP = bodyTop - 0.32;
+  const SEAT_Y = BODY_BOTTOM + 0.46;
+
+  const tingeColour = new THREE.Color(0x1b2833);
+
+  const paintColour = new THREE.Color(livery.body || '#f0c00d');
+  const skirtColour = new THREE.Color(livery.skirt || livery.body || '#1f3576');
+  const floorColour = new THREE.Color(saloon.floor || '#6a6155');
+  const seatColour = new THREE.Color(saloon.seat || '#2f4f8f');
+  const ceilingColour = new THREE.Color(saloon.light || '#f4e6bd');
+  const liningColour = new THREE.Color(0xdfe4e8);
+
+  const shell = [];
+  const panes = [];
+  const seats = [];
+
+  const addCoach = (segment, mid) => {
+    const inner = Math.max(2, segment.length - 0.16);
+    const skin = BODY_HALF - 0.05;
+
+    for (const side of [-1, 1]) {
+      // The waist under the windows, the band over them and the skirt along
+      // the bottom, with the window band left open between them.
+      shell.push({
+        x: side * skin,
+        y: (BODY_BOTTOM + WINDOW_SILL) / 2,
+        z: mid,
+        w: 0.1,
+        h: WINDOW_SILL - BODY_BOTTOM,
+        d: inner,
+        colour: paintColour
+      });
+      if (decks === 2) {
+        // The double-decker's upper windows, dark because the saloon built
+        // here is the lower one, over the band between the decks.
+        shell.push({
+          x: side * skin,
+          y: (WINDOW_TOP + UPPER_SILL) / 2,
+          z: mid,
+          w: 0.1,
+          h: Math.max(0.05, UPPER_SILL - WINDOW_TOP),
+          d: inner,
+          colour: paintColour
+        });
+        shell.push({
+          x: side * skin,
+          y: (UPPER_SILL + UPPER_TOP) / 2,
+          z: mid,
+          w: 0.06,
+          h: Math.max(0.05, UPPER_TOP - UPPER_SILL),
+          d: inner,
+          colour: tingeColour
+        });
+        shell.push({
+          x: side * skin,
+          y: (UPPER_TOP + bodyTop) / 2,
+          z: mid,
+          w: 0.1,
+          h: Math.max(0.05, bodyTop - UPPER_TOP),
+          d: inner,
+          colour: paintColour
+        });
+      } else {
+        shell.push({
+          x: side * skin,
+          y: (WINDOW_TOP + bodyTop) / 2,
+          z: mid,
+          w: 0.1,
+          h: Math.max(0.05, bodyTop - WINDOW_TOP),
+          d: inner,
+          colour: paintColour
+        });
+      }
+      shell.push({
+        x: side * skin,
+        y: BODY_BOTTOM + 0.17,
+        z: mid,
+        w: 0.11,
+        h: 0.34,
+        d: inner,
+        colour: skirtColour
+      });
+      panes.push({
+        x: side * skin,
+        y: (WINDOW_SILL + WINDOW_TOP) / 2,
+        z: mid,
+        w: 0.05,
+        h: WINDOW_TOP - WINDOW_SILL,
+        d: inner
+      });
+    }
+
+    // The pillars between the windows.
+    for (let z = segment.from + 1.2; z < segment.from + segment.length - 0.6; z += 2) {
+      for (const side of [-1, 1]) {
+        shell.push({
+          x: side * skin,
+          y: (WINDOW_SILL + WINDOW_TOP) / 2,
+          z,
+          w: 0.11,
+          h: WINDOW_TOP - WINDOW_SILL,
+          d: 0.32,
+          colour: paintColour
+        });
+        if (decks === 2) {
+          shell.push({
+            x: side * skin,
+            y: (UPPER_SILL + UPPER_TOP) / 2,
+            z,
+            w: 0.11,
+            h: Math.max(0.05, UPPER_TOP - UPPER_SILL),
+            d: 0.32,
+            colour: paintColour
+          });
+        }
+      }
+    }
+
+    // The floor and the ceiling of the saloon, and its two ends.
+    shell.push({
+      x: 0,
+      y: BODY_BOTTOM + 0.03,
+      z: mid,
+      w: BODY_HALF * 2 - 0.22,
+      h: 0.08,
+      d: inner,
+      colour: floorColour
+    });
+    shell.push({
+      x: 0,
+      y: bodyTop - 0.14,
+      z: mid,
+      w: BODY_HALF * 2 - 0.22,
+      h: 0.1,
+      d: inner,
+      colour: ceilingColour
+    });
+    for (const end of [-1, 1]) {
+      shell.push({
+        x: 0,
+        y: (BODY_BOTTOM + bodyTop) / 2,
+        z: mid + end * (segment.length / 2 - 0.07),
+        w: BODY_HALF * 2 - 0.12,
+        h: bodyHeight,
+        d: 0.1,
+        colour: liningColour
+      });
+    }
+
+    // Two seats each side of the aisle, and the place a passenger sits.
+    const last = segment.from + segment.length - 1.9;
+    for (let z = segment.from + 1.9; z <= last; z += 1.7) {
+      for (const x of [-0.98, -0.5, 0.5, 0.98]) {
+        shell.push({ x, y: SEAT_Y, z, w: 0.46, h: 0.1, d: 0.46, colour: seatColour });
+        shell.push({
+          x,
+          y: SEAT_Y + 0.28,
+          z: z + 0.22,
+          w: 0.46,
+          h: 0.46,
+          d: 0.1,
+          colour: seatColour
+        });
+        seats.push({ x, y: SEAT_Y + 0.12, z });
+      }
+    }
+  };
+
   for (const segment of segments) {
     const mid = segment.from + segment.length / 2;
 
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(BODY_HALF * 2, bodyHeight, segment.length - 0.1),
-      [sideMaterial, sideMaterial, roofMaterial, underMaterial, endMaterial, endMaterial]
-    );
-    body.position.set(0, (BODY_BOTTOM + bodyTop) / 2, mid);
-    group.add(body);
-    body.castShadow = true;
-    body.receiveShadow = true;
+    if (segment.carry) {
+      addCoach(segment, mid);
+    } else {
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(BODY_HALF * 2, bodyHeight, segment.length - 0.1),
+        [sideMaterial, sideMaterial, roofMaterial, underMaterial, endMaterial, endMaterial]
+      );
+      body.position.set(0, (BODY_BOTTOM + bodyTop) / 2, mid);
+      group.add(body);
+      body.castShadow = true;
+      body.receiveShadow = true;
+    }
 
     // A shallow curved roof, which is what stops the body reading as a box.
     const roofGeometry = new THREE.CylinderGeometry(1, 1, Math.max(1, segment.length - 0.5), 20);
@@ -309,34 +508,186 @@ export function buildTrain(unit) {
     }
   }
 
-  // --- the cab front -----------------------------------------------------
-  group.add(
-    meshFrom(
-      new THREE.BoxGeometry(BODY_HALF * 2 - 0.06, bodyHeight - 1.2, 0.12),
-      frontMaterial,
-      0,
-      BODY_BOTTOM + (bodyHeight - 1.2) / 2,
-      NOSE_Z - 0.04
-    )
-  );
-  group.add(
-    meshFrom(
-      new THREE.BoxGeometry(BODY_HALF * 2 - 0.06, 0.92, 0.12),
-      new THREE.MeshStandardMaterial({ color: 0x1b2530, roughness: 0.7 }),
-      0,
-      bodyTop - 0.85,
-      NOSE_Z - 0.04
-    )
-  );
-  group.add(
-    meshFrom(
-      new THREE.BoxGeometry(BODY_HALF * 2 - 0.62, 0.64, 0.08),
-      glassMaterial,
-      0,
-      bodyTop - 0.8,
-      NOSE_Z - 0.1
-    )
-  );
+  // --- the shell, the glazing and the people in the seats ------------------
+  const dummy = new THREE.Object3D();
+  const wash = new THREE.Color();
+
+  if (shell.length) {
+    // Every opaque box of every saloon in one mesh — flanks, pillars, floors,
+    // ceilings and seats — each in its own colour.
+    const shellMesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.04 }),
+      shell.length
+    );
+    shell.forEach((piece, index) => {
+      dummy.position.set(piece.x, piece.y, piece.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(piece.w, piece.h, piece.d);
+      dummy.updateMatrix();
+      shellMesh.setMatrixAt(index, dummy.matrix);
+      shellMesh.setColorAt(index, wash.copy(piece.colour));
+    });
+    shellMesh.instanceMatrix.needsUpdate = true;
+    if (shellMesh.instanceColor) shellMesh.instanceColor.needsUpdate = true;
+    group.add(shellMesh);
+
+    // The glazing down both flanks of every coach.
+    const glassMesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({
+        color: 0x9fc2d6,
+        roughness: 0.08,
+        metalness: 0.35,
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false
+      }),
+      panes.length
+    );
+    panes.forEach((pane, index) => {
+      dummy.position.set(pane.x, pane.y, pane.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(pane.w, pane.h, pane.d);
+      dummy.updateMatrix();
+      glassMesh.setMatrixAt(index, dummy.matrix);
+    });
+    glassMesh.instanceMatrix.needsUpdate = true;
+    group.add(glassMesh);
+  }
+
+  // The people in the seats: one instanced mesh a part, as the platform crowd
+  // is drawn, with their own coats and their own faces.
+  const travellers = seats.length;
+  const travellerParts = [];
+
+  if (travellers) {
+    const looks = seats.map(() => ({
+      coat: COATS[Math.floor(Math.random() * COATS.length)],
+      trousers: TROUSERS[Math.floor(Math.random() * TROUSERS.length)],
+      skin: SKIN[Math.floor(Math.random() * SKIN.length)],
+      hair: HAIR[Math.floor(Math.random() * HAIR.length)]
+    }));
+
+    for (const spec of seatedSpecs()) {
+      const mesh = new THREE.InstancedMesh(
+        spec.geometry,
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }),
+        travellers
+      );
+      travellerParts.push({ ...spec, mesh });
+      group.add(mesh);
+    }
+
+    const face = seatedFaceSpec();
+    const faceMesh = new THREE.InstancedMesh(
+      face.geometry,
+      new THREE.MeshBasicMaterial({
+        map: faceTexture(),
+        transparent: true,
+        depthWrite: false
+      }),
+      travellers
+    );
+    travellerParts.push({ ...face, colour: null, mesh: faceMesh });
+    group.add(faceMesh);
+
+    seats.forEach((slot, index) => {
+      const look = looks[index];
+      for (const part of travellerParts) {
+        if (!part.colour) continue;
+        wash.set(look[part.colour]);
+        part.mesh.setColorAt(index, wash);
+      }
+    });
+    for (const part of travellerParts) {
+      if (part.mesh.instanceColor) part.mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  // The order the seats fill in, so a busy train reads as a full one rather
+  // than as a few people all in the front coach.
+  const fillOrder = seats.map((slot, index) => index);
+  for (let i = fillOrder.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const swap = fillOrder[i];
+    fillOrder[i] = fillOrder[j];
+    fillOrder[j] = swap;
+  }
+  const fillRank = new Array(travellers);
+  fillOrder.forEach((seatIndex, position) => {
+    fillRank[seatIndex] = position;
+  });
+
+  let seatedShown = -1;
+  const seatTravellers = (aboard) => {
+    if (!travellers) return;
+    const wanted = Math.max(0, Math.min(travellers, Math.round(aboard)));
+    if (wanted === seatedShown) return;
+    seatedShown = wanted;
+
+    seats.forEach((slot, index) => {
+      const visible = fillRank[index] < wanted;
+      for (const part of travellerParts) {
+        dummy.position.set(slot.x + part.x, slot.y + part.y, slot.z + part.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(visible ? 1 : 0.0001);
+        dummy.updateMatrix();
+        part.mesh.setMatrixAt(index, dummy.matrix);
+      }
+    });
+    for (const part of travellerParts) part.mesh.instanceMatrix.needsUpdate = true;
+  };
+
+  // Nobody aboard until the run says so, but every seat written so nothing
+  // sits at the origin of the coach waiting to be seen.
+  seatTravellers(0);
+
+  // --- the cab ends -------------------------------------------------------
+  // The painted front, the dark band over it, the windscreen and the marker
+  // lights. `out` is which way the end faces: -1 at the nose, 1 at the tail.
+  const addCabEnd = (at, out) => {
+    group.add(
+      meshFrom(
+        new THREE.BoxGeometry(BODY_HALF * 2 - 0.06, bodyHeight - 1.2, 0.12),
+        frontMaterial,
+        0,
+        BODY_BOTTOM + (bodyHeight - 1.2) / 2,
+        at + out * 0.04
+      )
+    );
+    group.add(
+      meshFrom(
+        new THREE.BoxGeometry(BODY_HALF * 2 - 0.06, 0.92, 0.12),
+        bandMaterial,
+        0,
+        bodyTop - 0.85,
+        at + out * 0.04
+      )
+    );
+    group.add(
+      meshFrom(
+        new THREE.BoxGeometry(BODY_HALF * 2 - 0.62, 0.64, 0.08),
+        glassMaterial,
+        0,
+        bodyTop - 0.8,
+        at + out * 0.1
+      )
+    );
+    for (const side of [-1, 1]) {
+      group.add(
+        meshFrom(
+          new THREE.SphereGeometry(0.13, 12, 10),
+          headlightMaterial,
+          side * 0.9,
+          1.84,
+          at + out * 0.11
+        )
+      );
+    }
+  };
+
+  addCabEnd(NOSE_Z, -1);
 
   // An older unit has a rounded nose rather than a flat one: a cap across the
   // front of the body, and the windscreen carried round it.
@@ -353,29 +704,22 @@ export function buildTrain(unit) {
     group.add(brow);
   }
 
-  // Marker lights either side of the front.
-  for (const side of [-1, 1]) {
+  // --- the trailing end ---------------------------------------------------
+  // The same face as the nose on a unit that drives from either end, and a
+  // plain end with its gangway door on the stock that does not.
+  if (cabsBothEnds) {
+    addCabEnd(tailZ, 1);
+  } else {
     group.add(
       meshFrom(
-        new THREE.SphereGeometry(0.13, 12, 10),
-        headlightMaterial,
-        side * 0.9,
-        1.84,
-        NOSE_Z - 0.11
+        new THREE.BoxGeometry(BODY_HALF * 2 - 0.3, 2.2, 0.1),
+        underMaterial,
+        0,
+        2.4,
+        tailZ + 0.05
       )
     );
   }
-
-  // The rear end, with its gangway door.
-  group.add(
-    meshFrom(
-      new THREE.BoxGeometry(BODY_HALF * 2 - 0.3, 2.2, 0.1),
-      underMaterial,
-      0,
-      2.4,
-      tailZ + 0.05
-    )
-  );
 
   // --- the roof: a pantograph on the wire, or a diesel's exhaust ---------
   const sparks = [];
@@ -493,6 +837,9 @@ export function buildTrain(unit) {
     sync(dt, state) {
       const spin = (state.speed * dt) / WHEEL_RADIUS;
       for (let i = 0; i < wheels.length; i++) wheels[i].rotation.x -= spin;
+
+      // The saloon fills with the crowd on the train, a passenger to a seat.
+      seatTravellers(state.aboard || 0);
 
       const glow = state.glow || 1.8;
       headlightMaterial.emissiveIntensity = state.headlights ? glow : 0.12;

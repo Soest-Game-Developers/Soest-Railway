@@ -3174,6 +3174,7 @@ export class DriveScene extends Scene {
       headlights: this.headlights,
       glow: this.timeOfDay.headlightGlow,
       doorsOpen: this.doorsOpen,
+      aboard: this.load,
       spark: this.view === 'outside' ? this.sparkLevel : 0
     });
 
@@ -3198,6 +3199,7 @@ export class DriveScene extends Scene {
           headlights: this.headlights,
           glow: this.timeOfDay.headlightGlow,
           doorsOpen: this.doorsOpen,
+          aboard: this.load,
           spark: this.view === 'outside' ? this.sparkLevel : 0
         });
         trailer.group.visible = this.view === 'outside';

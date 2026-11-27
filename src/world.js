@@ -782,6 +782,20 @@ function buildStation(parent, station, shared) {
   if (eventDay) buildFestivalDressing(group, station, materials, eventDay);
 
   // The stop mark the driver has to put the cab beside.
+  // The platform is carried on the formation it stands on: a retaining wall
+  // from the ground up to the platform, so a station on a climb is carried on
+  // its embankment rather than left standing in the air over the ground.
+  if (point.y > 0.25) {
+    const wall = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.abs(width) + 0.6, point.y + 0.6, length + 1),
+      materials.structure
+    );
+    wall.position.set(platformX, -(point.y + 0.6) / 2 + 0.05, 0);
+    group.add(wall);
+    wall.receiveShadow = true;
+    wall.castShadow = true;
+  }
+
   const stopMark = new THREE.Mesh(
     new THREE.PlaneGeometry(1.6, 2.4),
     new THREE.MeshBasicMaterial({
@@ -2592,7 +2606,7 @@ export let LANDMARKS = {
 };
 
 // ---------------------------------------------------------------------------
-// the second line: Amersfoort – Ede-Wageningen
+// the second line: Schiphol – Utrecht
 // ---------------------------------------------------------------------------
 
 // The Soest line as it stands: its own stations, its own working and its own
@@ -2605,12 +2619,12 @@ const SOEST_LINE = {
   landmarks: LANDMARKS
 };
 
-/// The Veluwe line, laid on its own alignment: six stations of its own, its
+/// The Schiphol – Utrecht line, laid on its own alignment: six stations of its own, its
 /// own working times and its own signals, boards and landmarks.
 const VELUWE_LINE = {
   stations: [
     {
-      name: 'Amersfoort Centraal',
+      name: 'Schiphol Airport',
       platform: 4,
       at: 520,
       due: 60,
@@ -2621,7 +2635,7 @@ const VELUWE_LINE = {
       palette: { paving: 0xa8a49c, stripe: 0xf2f4f5, structure: 0x8a5a46, roof: 0x394048, trim: 0xd9c9a3 }
     },
     {
-      name: 'Hoevelaken',
+      name: 'Amsterdam Zuid',
       platform: 1,
       at: 980,
       due: 112,
@@ -2632,7 +2646,7 @@ const VELUWE_LINE = {
       palette: { paving: 0xa8a59d, stripe: 0xf2f4f5, structure: 0x8f979c, roof: 0x5b646b, trim: 0x1f3f7a }
     },
     {
-      name: 'Barneveld Noord',
+      name: 'Amsterdam Bijlmer ArenA',
       platform: 1,
       at: 1420,
       due: 158,
@@ -2643,7 +2657,7 @@ const VELUWE_LINE = {
       palette: { paving: 0x9d9b94, stripe: 0xf2f4f5, structure: 0xb9b4a8, roof: 0x6d7175, trim: 0x1f3f7a }
     },
     {
-      name: 'Barneveld Centrum',
+      name: 'Breukelen',
       platform: 2,
       at: 1760,
       due: 196,
@@ -2654,7 +2668,7 @@ const VELUWE_LINE = {
       palette: { paving: 0x8e4a3a, stripe: 0xf2f4f5, structure: 0x8b5a44, roof: 0x3f3a36, trim: 0x1f3f7a }
     },
     {
-      name: 'Lunteren',
+      name: 'Maarssen',
       platform: 1,
       at: 2260,
       due: 250,
@@ -2665,7 +2679,7 @@ const VELUWE_LINE = {
       palette: { paving: 0xa39b8c, stripe: 0xf2f4f5, structure: 0x7b4638, roof: 0x3b4046, trim: 0xd8c9a8 }
     },
     {
-      name: 'Ede-Wageningen',
+      name: 'Utrecht Centraal',
       platform: 2,
       at: 2720,
       due: 300,
@@ -2680,7 +2694,7 @@ const VELUWE_LINE = {
     { start: 9 * 3600, time: 'morning', unit: 'protos' },
     { start: 17 * 3600 + 30 * 60, time: 'dusk', unit: 'protos' },
     { start: 21 * 3600 + 20 * 60, time: 'night', unit: 'protos' },
-    { start: 7 * 3600 + 10 * 60, time: 'morning', unit: 'freight', cargo: 'Coal for Barneveld yard' },
+    { start: 7 * 3600 + 10 * 60, time: 'morning', unit: 'freight', cargo: 'Coal for Utrecht yard' },
     // The festival working: the old diesel on a pattern of its own, booked
     // beside the normal service.
     {
@@ -2690,7 +2704,7 @@ const VELUWE_LINE = {
       festival: true,
       event: 'festival',
       number: '7225',
-      destination: 'Ede-Wageningen',
+      destination: 'Utrecht',
       calls: [0, 2, 5]
     }
   ],
@@ -2747,7 +2761,7 @@ export const CARGO = {
   ],
   veluwe: [
     {
-      name: 'Barneveld yard',
+      name: 'Breukelen yard',
       platform: 1,
       at: 1600,
       due: 180,
@@ -2759,7 +2773,7 @@ export const CARGO = {
       palette: { paving: 0x8a8578, stripe: 0xf2f4f5, structure: 0x6a4a34, roof: 0x3b4046, trim: 0x1f3f7a }
     },
     {
-      name: 'Ede-Wageningen yard',
+      name: 'Utrecht yard',
       platform: 1,
       at: 2780,
       due: 300,
@@ -3753,7 +3767,7 @@ function buildDepot(parent) {
   DEPOT.shunter = { group: shunter, arm: waving };
 }
 
-/// The junction on the Veluwe line at Barneveld: a single lead diverging off
+/// The junction on the Schiphol line at Breukelen: a single lead diverging off
 /// the running line, its own points and check rails, and its own ground signal
 /// and speed board — the working the second line has to itself.
 function buildJunction(parent, at, shared) {
@@ -4492,7 +4506,7 @@ export function buildWorld(root, time, weather) {
     buildStation(world, station, shared);
   }
 
-  // The Veluwe line has its own junction north of Barneveld, where a single
+  // The Schiphol line has its own junction north of Breukelen, where a single
   // lead diverges off the running line.
   if (lineId() === 'veluwe') buildJunction(world, 1580, shared);
 

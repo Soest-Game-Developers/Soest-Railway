@@ -35,12 +35,12 @@ const LINES = {
       { at: 3000, y: 2 }
     ]
   },
-  // The Veluwe line to Amersfoort – Ede-Wageningen: its own sweeps out of
-  // Amersfoort, its own long climb over the heath and its own drop into
-  // Ede-Wageningen, kept between its platforms as the Soest line's are.
+  // The Schiphol – Utrecht line: its own sweeps out of Schiphol, its own long
+  // climb over the polder and its own drop into Utrecht, kept between its
+  // platforms as the Soest line's are.
   veluwe: {
     id: 'veluwe',
-    name: 'Amersfoort – Ede-Wageningen',
+    name: 'Schiphol – Utrecht',
     curves: [
       { from: 380, to: 760, rate: -0.30 / 300 },
       { from: 1180, to: 1520, rate: 0.34 / 280 },
@@ -54,7 +54,7 @@ const LINES = {
       { at: 2150, y: 9 },
       { at: 2380, y: 6 },
       // The line comes down onto the level and runs level over the river it
-      // crosses on its girder bridge, before it drops into Ede-Wageningen.
+      // crosses on its girder bridge, before it drops into Utrecht.
       { at: 2470, y: 4.2 },
       { at: 2580, y: 4.2 },
       { at: 2660, y: 3 },

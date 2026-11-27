@@ -38,6 +38,7 @@ import { buildFreight } from '../freight.js';
 import { buildLife } from '../life.js';
 import { buildHUD } from '../ui.js';
 import { BusScene } from './BusScene.js';
+import { ExploreScene } from './ExploreScene.js';
 import {
   unlockAudio,
   click,
@@ -63,7 +64,9 @@ import { announce, quietStation } from '../announce.js';
 
 const MAX_POWER_ACCEL = 0.95;
 const MAX_BRAKE_ACCEL = 2.1;
-const MAX_SPEED = 55.5;
+// The ceiling of the line, in metres a second: the high-speed set runs to
+// 300 km/h, and the older units still cannot pass their own top speed.
+const MAX_SPEED = 84;
 const STOP_TOLERANCE = 6;
 const SIGNAL_CLEAR_SPEED = 20;
 // A signal comes off as the train comes down to it, which is at the distant
@@ -558,6 +561,7 @@ export class DriveScene extends Scene {
     this.showScreen(this.line ? 'picker' : 'line');
     this.ui.lineButton.addEventListener('click', () => this.takeLine('soest'));
     this.ui.lineBusButton.addEventListener('click', () => this.takeBus());
+    this.ui.lineExploreButton.addEventListener('click', () => this.takeExplore());
     this.ui.lineRows.forEach((entry, index) => {
       if (!entry.open) return;
       const id = index === 1 ? 'veluwe' : 'soest';
@@ -1684,6 +1688,14 @@ export class DriveScene extends Scene {
     unlockAudio();
     click();
     this.game.start(BusScene, this.line || 'soest');
+  }
+
+  /// Takes the line as a passenger: the challenge of riding from one end of
+  /// it to the other on whatever service comes in.
+  takeExplore() {
+    unlockAudio();
+    click();
+    this.game.start(ExploreScene, this.line || 'soest');
   }
 
   /// Chooses one of the day's departures on the opening screen.

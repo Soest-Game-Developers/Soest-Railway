@@ -254,8 +254,8 @@ export function buildHUD(stations, lines) {
       open: true
     },
     {
-      ends: 'Amersfoort – Ede-Wageningen',
-      country: 'The Veluwe line over the heath',
+      ends: 'Schiphol – Utrecht',
+      country: 'The Schiphol line across the polder',
       open: true
     },
     {
@@ -292,6 +292,15 @@ export function buildHUD(stations, lines) {
     'Take the bus on this line'
   );
   lineBusButton.type = 'button';
+  // The challenge of the line: from one end to the other as a passenger, on
+  // whatever service comes in.
+  const lineExploreButton = make(
+    'button',
+    'sr-button sr-button-quiet',
+    lineCard,
+    'Explore the line as a passenger'
+  );
+  lineExploreButton.type = 'button';
   make(
     'p',
     'sr-card-hint',
@@ -586,6 +595,7 @@ export function buildHUD(stations, lines) {
     lineRows,
     lineButton,
     lineBusButton,
+    lineExploreButton,
     startButton,
     lineBackButton,
     jobPassenger,

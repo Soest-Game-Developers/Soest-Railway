@@ -484,6 +484,46 @@ export const UNITS = [
     }
   },
 
+  // --- the sneltrein ------------------------------------------------------
+  // The high-speed set: streamlined, white with its red band, and the only
+  // unit on the line that runs to 300 km/h.
+  {
+    id: 'ice',
+    name: 'ICE 3 · sneltrein',
+    note: 'the high-speed set, 186 mph',
+    topSpeed: 186,
+    seats: 430,
+    power: 1.35,
+    brake: 1.1,
+    rail: 1.0,
+    length: 62,
+    decks: 1,
+    shape: 'rounded',
+    livery: {
+      body: '#f2f4f6',
+      band: '#b3121f',
+      skirt: '#d5d2cc',
+      doors: '#b3121f',
+      roof: 0xa9aeb3,
+      face: '#f2f4f6'
+    },
+    desk: {
+      wall: 0x2a3038,
+      wallLight: 0x353d47,
+      ceiling: 0xdfe3e6,
+      desk: 0x303844,
+      deskTop: 0x222932,
+      panel: 0x10161d,
+      trim: 0xb3121f,
+      dialX: 0
+    },
+    saloon: {
+      light: '#f6f9fc',
+      seat: '#2f4a6a',
+      floor: '#6a6f75'
+    }
+  },
+
   // --- the steam engines --------------------------------------------------
   // The old engines, with the coaches behind them: a boiler on its frames, a
   // chimney and a dome on top, the cab at the back and a column of steam

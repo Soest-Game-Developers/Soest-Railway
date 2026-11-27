@@ -1885,6 +1885,140 @@ html, body {
 .sr-log-row.sr-log-mine .sr-log-score { color: #d9ecff; }
 
 
+/* --- the day's panel: the event, its workings, the crowd and the hour --- */
+
+/* The panel stands at the side of the picture rather than over all of it, so
+   the platforms being dressed and the crowd turning out are seen while the
+   day is set up. */
+.sr-panel {
+  display: none;
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  transform: translateY(-50%);
+  width: min(400px, 92vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px 14px;
+  pointer-events: auto;
+  border: 1px solid rgba(120, 172, 226, 0.32);
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(13, 24, 40, 0.96), rgba(6, 12, 22, 0.97));
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.5);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.sr-panel.sr-panel-open { display: flex; }
+
+.sr-panel-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(120, 172, 226, 0.18);
+}
+
+.sr-panel-kicker {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #7f97b4;
+}
+
+.sr-panel-state {
+  font-size: 15px;
+  font-weight: 800;
+  color: #dbeeff;
+}
+
+.sr-panel-note {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #7f97b4;
+}
+
+.sr-panel-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* A row is its name, then the two chevrons that step its value. */
+.sr-panel-row {
+  display: grid;
+  grid-template-columns: 1fr 26px minmax(62px, auto) 26px;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid rgba(120, 172, 226, 0.18);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.sr-panel-row.sr-panel-picked {
+  border-color: rgba(255, 217, 138, 0.55);
+  background: rgba(255, 217, 138, 0.08);
+}
+
+.sr-panel-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #b6cbe2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sr-panel-row.sr-panel-picked .sr-panel-label { color: #ffd98a; }
+
+.sr-panel-value {
+  font-size: 11px;
+  font-weight: 800;
+  text-align: center;
+  color: #eaf2fb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sr-panel-step {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid rgba(140, 190, 240, 0.3);
+  border-radius: 7px;
+  background-color: rgba(120, 172, 226, 0.12);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 15px 15px;
+  cursor: pointer;
+}
+
+.sr-panel-step:active { transform: scale(0.94); }
+
+.sr-panel-down { background-image: var(--icon-chevron-left); }
+.sr-panel-up { background-image: var(--icon-chevron-right); }
+
+.sr-panel-back {
+  width: 100%;
+  margin-top: 8px;
+}
+
+/* The way in, on the pause card, with the sliders beside its name. */
+.sr-panel-button {
+  background-image: var(--icon-sliders);
+  background-position: 16px center;
+  background-repeat: no-repeat;
+  background-size: 16px 16px;
+  padding-left: 42px;
+}
+
+
 /* --- the day's card: the schedule, a photograph and the saloon --------- */
 
 /* The button on the next-stop card only exists on an event day, and is the

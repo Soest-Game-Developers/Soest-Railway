@@ -23,7 +23,11 @@ import {
   eventById,
   eventWords,
   dayWorkings,
+  bookedWorkings,
   lineStations,
+  setEventWorkings,
+  redressStations,
+  EVENTS,
   LANDMARKS
 } from '../world.js';
 import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
@@ -437,6 +441,24 @@ export class DriveScene extends Scene {
     // is chosen with the service, and an ordinary working books none.
     this.event = eventById((DEPARTURES[this.departureIndex] || {}).event);
     setEventDay(this.event ? this.event.id : null);
+    // The day's panel: the event in force, which of its workings run, the
+    // crowd it turns out, how long it lasts and whether the stations speak.
+    // The panel is opened from the pause card and takes effect at once.
+    this.panel = {
+      event: this.event ? this.event.id : null,
+      crowds: 1,
+      hours: 6,
+      announce: true,
+      workings: new Set(
+        (this.event ? bookedWorkings() : [])
+          .map((working) => working.number)
+          .filter(Boolean)
+      )
+    };
+    this.panelOpen = false;
+    this.panelRow = 0;
+    this.announceOn = true;
+    this.eventEnd = this.event ? this.serviceStart + this.panel.hours * 3600 : 0;
     const world = buildWorld(this.root, this.timeOfDay, this.weather);
     this.sky = world.sky;
     // The river bridge on the line ahead, and the cars working its far bank.
@@ -460,14 +482,7 @@ export class DriveScene extends Scene {
     // The crowd turns out with the hour, the weekend and the day's festival:
     // a busy morning, a quieter evening, a night platform almost empty, and a
     // platform full of people when the old stock is out.
-    const booked = DEPARTURES[this.departureIndex] || {};
-    const hourFactor =
-      this.timeOfDay.id === 'morning' ? 1.35 : this.timeOfDay.id === 'night' ? 0.45 : 0.95;
-    const weekendFactor = booked.weekend ? 1.25 : 1;
-    // Each event turns out its own crowd: a full platform for the festival and
-    // the national day, a lighter one for a trainspotting day.
-    const eventFactor = this.event ? this.event.crowd : 1;
-    setCrowdScale(hourFactor * weekendFactor * eventFactor);
+    setCrowdScale(this.crowdFactor());
     this.landmarks = world.landmarks;
     this.depot = world.depot;
     this.shuntStep = null;
@@ -642,6 +657,8 @@ export class DriveScene extends Scene {
       this.ui.multipleNote.classList.add('sr-shown');
     }
     this.ui.resumeButton.addEventListener('click', () => this.resetView());
+    this.ui.panelButton.addEventListener('click', () => this.openEventPanel());
+    this.ui.dayPanelBack.addEventListener('click', () => this.closeEventPanel(true));
     this.ui.restartButton.addEventListener('click', () => this.restart());
 
     // A free drive has no timetable at all: there is no platform to work and
@@ -950,6 +967,20 @@ export class DriveScene extends Scene {
         if (code === 'Enter' || code === 'Space' || code === 'KeyR') this.restart();
         return;
       }
+      if (this.panelOpen) {
+        // The panel is walked with the arrows: up and down between its
+        // rows, left and right to change the one under the highlight.
+        if (code === 'Escape') this.closeEventPanel(false);
+        else if (code === 'ArrowUp' || code === 'KeyW') this.movePanelRow(-1);
+        else if (code === 'ArrowDown' || code === 'KeyS') this.movePanelRow(1);
+        else if (code === 'ArrowLeft' || code === 'KeyA') this.stepPanelAt(this.panelRow, -1);
+        else if (code === 'ArrowRight' || code === 'KeyD') this.stepPanelAt(this.panelRow, 1);
+        else if (code === 'Enter' || code === 'Space') {
+          this.closeEventPanel(true);
+        }
+        return;
+      }
+
       if (this.state === 'paused') {
         if (code === 'Escape' || code === 'KeyP' || code === 'Enter' || code === 'Space') {
           this.resume();
@@ -1183,6 +1214,253 @@ export class DriveScene extends Scene {
       this.unit ? this.unit.name.split(' · ')[0] : '',
       others
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // the day's panel
+  // -------------------------------------------------------------------------
+
+  /// The crowd the day turns out: the hour and the weekend, the day's own
+  /// event, and the density set on the panel.
+  crowdFactor() {
+    const booked = DEPARTURES[this.departureIndex] || {};
+    const hour =
+      this.timeOfDay.id === 'morning' ? 1.35 : this.timeOfDay.id === 'night' ? 0.45 : 0.95;
+    const weekend = booked.weekend ? 1.25 : 1;
+    const event = this.event ? this.event.crowd : 1;
+    return hour * weekend * event * this.panel.crowds;
+  }
+
+  /// The rows of the day's panel, in the order they are listed and walked
+  /// with the arrows: each one is a label, a value and the way it is stepped.
+  panelRows() {
+    const rows = [];
+
+    // The event in force: an ordinary day, or one of the days of the line.
+    const order = [null, ...EVENTS.map((entry) => entry.id)];
+    const current = EVENTS.find((entry) => entry.id === this.panel.event) || null;
+    rows.push({
+      id: 'event',
+      label: 'The event',
+      value: current ? current.name : 'Ordinary day',
+      step: (delta) => {
+        const at = Math.max(0, order.indexOf(this.panel.event));
+        const next = order[(at + delta + order.length) % order.length];
+        this.setDayEvent(next);
+      }
+    });
+
+    // The historical workings of the day, each of them on or off.
+    for (const working of bookedWorkings()) {
+      if (!working.number) continue;
+      const running = this.panel.workings.has(working.number);
+      rows.push({
+        id: `work-${working.number}`,
+        label: `Trein ${working.number} \u00b7 ${working.from} \u2013 ${working.to}`,
+        value: running ? 'Running' : 'Cancelled',
+        step: () => this.toggleDayWorking(working.number)
+      });
+    }
+
+    // The crowd the day turns out.
+    const densities = [0.5, 0.75, 1, 1.25, 1.5, 2];
+    rows.push({
+      id: 'crowd',
+      label: 'The crowd',
+      value: `${Math.round(this.panel.crowds * 100)}%`,
+      step: (delta) => {
+        const at = densities.indexOf(this.panel.crowds);
+        const index = clamp((at < 0 ? 2 : at) + delta, 0, densities.length - 1);
+        this.panel.crowds = densities[index];
+        this.applyDay();
+      }
+    });
+
+    // How long the day lasts.
+    rows.push({
+      id: 'hours',
+      label: 'The day lasts',
+      value: `${this.panel.hours} h`,
+      step: (delta) => {
+        this.panel.hours = clamp(this.panel.hours + delta, 1, 8);
+        this.applyDay();
+      }
+    });
+
+    // Whether the stations say what is happening.
+    rows.push({
+      id: 'announce',
+      label: 'The stations speak',
+      value: this.panel.announce ? 'On' : 'Off',
+      step: () => {
+        this.panel.announce = !this.panel.announce;
+        this.applyDay();
+      }
+    });
+
+    return rows;
+  }
+
+  /// Starts or ends the day's event: the line is dressed for it at once.
+  setDayEvent(id) {
+    this.panel.event = id || null;
+    setEventDay(this.panel.event);
+    this.panel.workings = new Set(
+      bookedWorkings()
+        .map((working) => working.number)
+        .filter(Boolean)
+    );
+    this.applyDay();
+  }
+
+  /// Leaves one of the day's workings out, or puts it back on the line.
+  toggleDayWorking(number) {
+    if (!number) return;
+    if (this.panel.workings.has(number)) this.panel.workings.delete(number);
+    else this.panel.workings.add(number);
+    this.applyDay();
+  }
+
+  /// Puts the day as the panel has it onto the line in front of the driver.
+  applyDay() {
+    const id = this.panel.event;
+    const changed = (this.event ? this.event.id : null) !== id;
+    this.event = eventById(id);
+    setEventDay(id);
+    setEventWorkings([...this.panel.workings]);
+
+    // The platforms are hung with the day now in force — which only has to be
+    // done again when the day itself is another one.
+    if (changed) redressStations();
+    // The crowd turns out for the day at the density set here.
+    this.applyCrowd();
+
+    this.announceOn = this.panel.announce;
+    this.eventEnd = this.event ? this.serviceStart + this.panel.hours * 3600 : 0;
+    this.ui.driverButton.style.display = this.event ? '' : 'none';
+    if (this.driverOpen) this.renderDriverCard();
+    this.renderDayPanel();
+  }
+
+  /// Turns the platform crowd out again at the density the day has: the old
+  /// crowd goes and a new one is built on the platforms.
+  applyCrowd() {
+    if (this.working === 'freight') return;
+    setCrowdScale(this.crowdFactor());
+    if (!this.crowd || this.stopPhase === 'stopped') return;
+
+    this.root.remove(this.crowd.group);
+    // The crowd's own geometry goes with it; the faces and the materials are
+    // shared with the crowd that takes its place.
+    this.crowd.group.traverse((node) => {
+      if (node.geometry) node.geometry.dispose();
+    });
+    this.crowd = buildPassengers(STATIONS, {
+      historical: Boolean(this.unit && this.unit.historical)
+    });
+    this.root.add(this.crowd.group);
+  }
+
+  /// The day's panel, opened from the pause card: the line stays behind it,
+  /// so the platforms being dressed are seen while the day is set up.
+  openEventPanel() {
+    if (this.state !== 'paused' || this.panelOpen) return;
+    this.panelOpen = true;
+    this.panelRow = 0;
+    this.ui.pauseCard.style.display = 'none';
+    this.ui.dayPanel.classList.add('sr-panel-open');
+    this.renderDayPanel();
+    click();
+  }
+
+  closeEventPanel(resumeRun = false) {
+    if (!this.panelOpen) return;
+    this.panelOpen = false;
+    this.ui.dayPanel.classList.remove('sr-panel-open');
+    if (resumeRun) {
+      this.resume();
+    } else {
+      this.ui.pauseCard.style.display = 'flex';
+    }
+    click();
+  }
+
+  /// Paints the day's panel: the day in force, and a row for each thing the
+  /// day is set up by.
+  renderDayPanel() {
+    const ui = this.ui;
+    const rows = this.panelRows();
+    this.panelRow = clamp(this.panelRow, 0, Math.max(0, rows.length - 1));
+
+    ui.dayPanelState.textContent = this.event ? this.event.name : 'Ordinary day';
+    const count = this.panel.workings.size;
+    ui.dayPanelNote.textContent = this.event
+      ? `${bookedTime(this.serviceStart)} \u00b7 ${this.panel.hours} h \u00b7 ${count} working${count === 1 ? '' : 's'} of the day`
+      : 'No event is running: the line is worked as it always is.';
+
+    ui.dayPanelRows.replaceChildren();
+    rows.forEach((row, index) => {
+      const line = document.createElement('div');
+      line.className =
+        index === this.panelRow ? 'sr-panel-row sr-panel-picked' : 'sr-panel-row';
+
+      const label = document.createElement('span');
+      label.className = 'sr-panel-label';
+      label.textContent = row.label;
+
+      const down = document.createElement('button');
+      down.className = 'sr-panel-step sr-panel-down';
+      down.type = 'button';
+      down.setAttribute('aria-label', `Less ${row.label}`);
+      down.addEventListener('click', () => this.stepPanelAt(index, -1));
+
+      const value = document.createElement('span');
+      value.className = 'sr-panel-value';
+      value.textContent = row.value;
+
+      const up = document.createElement('button');
+      up.className = 'sr-panel-step sr-panel-up';
+      up.type = 'button';
+      up.setAttribute('aria-label', `More ${row.label}`);
+      up.addEventListener('click', () => this.stepPanelAt(index, 1));
+
+      line.append(label, down, value, up);
+      ui.dayPanelRows.append(line);
+    });
+  }
+
+  /// Steps the row of the panel that has been walked to, and points the
+  /// highlight at it.
+  stepPanelAt(index, delta) {
+    this.panelRow = index;
+    const row = this.panelRows()[index];
+    if (row) row.step(delta);
+    else this.renderDayPanel();
+  }
+
+  /// Walks the highlight up and down the panel.
+  movePanelRow(delta) {
+    const rows = this.panelRows();
+    if (!rows.length) return;
+    this.panelRow = (this.panelRow + delta + rows.length) % rows.length;
+    this.renderDayPanel();
+    click();
+  }
+
+  /// Ends the day when the hours booked for it have run out: the line goes
+  /// on as it always does, and the stations stop saying it.
+  endTheDay() {
+    if (!this.event) return;
+    this.panel.event = null;
+    this.event = null;
+    setEventDay(null);
+    setEventWorkings([]);
+    this.panel.workings = new Set();
+    redressStations();
+    this.applyCrowd();
+    this.eventEnd = 0;
+    this.ui.driverButton.style.display = 'none';
+    this.flash('The day\u2019s event is over', 'info');
   }
 
   // -------------------------------------------------------------------------
@@ -2079,6 +2357,7 @@ export class DriveScene extends Scene {
 
   resume() {
     if (this.state !== 'paused') return;
+    if (this.panelOpen) this.closeEventPanel(false);
     this.state = 'running';
     this.ui.pauseCard.style.display = 'none';
   }
@@ -2107,6 +2386,8 @@ export class DriveScene extends Scene {
     this.ui.announce.style.display = 'none';
     this.driverOpen = false;
     this.ui.driverCard.style.display = 'none';
+    this.panelOpen = false;
+    this.ui.dayPanel.classList.remove('sr-panel-open');
     this.setMapOpen(false);
     this.stopHorn();
     this.radio = null;
@@ -2393,6 +2674,8 @@ export class DriveScene extends Scene {
   /// Says one announcement: the Dutch line out loud, and both lines on the card
   /// until the next one is said.
   say(nl, en) {
+    // A day whose stations have been told to keep quiet says nothing.
+    if (!this.announceOn) return;
     this.announceTimer = 8;
     this.ui.announceNl.textContent = nl;
     this.ui.announceEn.textContent = en;
@@ -2760,6 +3043,11 @@ export class DriveScene extends Scene {
       // The service clock only advances while the train is in the driver's
       // hands: it stops for a pause and never runs on the title card.
       this.clock += dt;
+      // The day is booked for so many hours: once the clock has run past
+      // them, the event is over and the line goes on as it always does.
+      if (this.event && this.eventEnd > 0 && this.serviceStart + this.clock >= this.eventEnd) {
+        this.endTheDay();
+      }
       this.readHeldKeys(dt);
       this.stepTrain(dt);
       this.updateSparks(dt);

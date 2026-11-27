@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { ROUTE_LENGTH, routeAt, routePoint, lineId, setLine as setRouteLine } from './route.js';
 import { UNITS } from './units.js';
 import { buildPerson } from './person.js';
+import { disposeSceneGraph } from './scene.js';
 import { districtState, STAGES, PLOTS } from './district.js';
 
 /// The service runs the Utrecht – Baarn line by way of Den Dolder, which is
@@ -779,8 +780,13 @@ function buildStation(parent, station, shared) {
   buildStationBoards(group, station, materials);
   buildPoster(group, station, materials);
   // On an event day the platform is hung with the day itself: the vintage
-  // posters, the banners over it and the day's workings at the entrance.
-  if (eventDay) buildFestivalDressing(group, station, materials, eventDay);
+  // posters, the banners over it and the day's workings at the entrance. The
+  // group is kept whether or not a day is running, so the day can be changed
+  // with the line in front of the driver.
+  const dressing = new THREE.Group();
+  group.add(dressing);
+  dressings.push({ stationGroup: group, station, materials, group: dressing });
+  if (eventDay) buildFestivalDressing(dressing, station, materials, eventDay);
 
   // The stop mark the driver has to put the cab beside.
   // The platform is carried on the formation it stands on: a retaining wall
@@ -1181,12 +1187,47 @@ function buildPoster(group, station, m) {
 
 let eventDay = null;
 
+/// Which of the day's workings are worked, by their train numbers. Nothing
+/// chosen means every working the day books is out on the line.
+let chosenWorkings = null;
+
+/// The groups the days are hung in, one for each platform, so the dressing
+/// can be taken down and hung again with the line running.
+const dressings = [];
+
 /// Picks the day's event, which is how the stations are dressed and what the
 /// stations are saying. The dressing is built with the world, so it comes and
 /// goes with the working being driven: on an event day the platforms are hung
 /// with the day, and on an ordinary one they are as they always are.
 export function setEventDay(id) {
   eventDay = eventById(id);
+  chosenWorkings = null;
+}
+
+/// Picks which of the day's workings run, by their train numbers: the ones
+/// left out are cancelled for the day. Nothing chosen means all of them run.
+export function setEventWorkings(numbers) {
+  // Nothing at all means every working runs; an empty list means the day is
+  // worked with none of them, which is a day with its extra trains taken off.
+  chosenWorkings = Array.isArray(numbers) ? numbers.filter(Boolean) : null;
+}
+
+/// Hangs the day's dressing on the platforms again, or takes it down: every
+/// station is dressed for the day now in force, so a day started on the panel
+/// is seen on the line at once.
+export function redressStations() {
+  for (const entry of dressings) {
+    const before = entry.group;
+    if (before) {
+      before.removeFromParent();
+      disposeSceneGraph(before);
+    }
+    const group = new THREE.Group();
+    group.name = 'event-dressing';
+    entry.stationGroup.add(group);
+    entry.group = group;
+    if (eventDay) buildFestivalDressing(group, entry.station, entry.materials, eventDay);
+  }
 }
 
 /// The event the line is running to, or nothing on an ordinary day.
@@ -1205,7 +1246,7 @@ function eventWorkings(event) {
 /// The day's event workings, as the driver's card in the cab lists them: the
 /// number the working carries, the way it runs and the hour it is booked.
 /// Nothing is listed on an ordinary day, which keeps no card.
-export function dayWorkings() {
+function dayWorkingList() {
   if (!eventDay) return [];
   const stations = lineStations();
 
@@ -1226,6 +1267,19 @@ export function dayWorkings() {
       vintage: Boolean(unit && unit.historical)
     };
   });
+}
+
+/// The workings the day puts on the line, as the driver's card lists them.
+export function dayWorkings() {
+  const list = dayWorkingList();
+  if (!chosenWorkings) return list;
+  return list.filter((working) => chosenWorkings.includes(working.number));
+}
+
+/// Every working the day books, whether or not the panel has left it running:
+/// what the panel itself lists.
+export function bookedWorkings() {
+  return dayWorkingList();
 }
 
 /// The stations of the line as laid, which is what a working's calls are
@@ -2858,10 +2912,16 @@ export function setCalls(indexes) {
 /// stop card are the ones on the platform, so both say the same number.
 export function setCrowdScale(scale) {
   const factor = Math.max(0, scale);
-  STATIONS = STATIONS.map((station) => ({
-    ...station,
-    waiting: Math.max(0, Math.round((station.waiting || 0) * factor))
-  }));
+  // The line keeps its own waiting figures, so the crowd is always scaled
+  // from those: a density turned up and down again does not compound.
+  const base = lineStations();
+  STATIONS = STATIONS.map((station) => {
+    const own = base.find((entry) => entry.at === station.at) || station;
+    return {
+      ...station,
+      waiting: Math.max(0, Math.round((own.waiting || 0) * factor))
+    };
+  });
 }
 
 
@@ -5179,6 +5239,8 @@ function buildDistrict(parent, state) {
 // ---------------------------------------------------------------------------
 
 export function buildWorld(root, time, weather) {
+  // Every line keeps its own dressing, hung on the platforms as it is built.
+  dressings.length = 0;
   const world = new THREE.Group();
   root.add(world);
   // The goods yards, each with the crane that works the load over the wagon.

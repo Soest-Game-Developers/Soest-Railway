@@ -147,7 +147,17 @@ export function buildHUD(stations, lines) {
 
   // Swapping the camera: from outside the cab its desk is out of reach, so the
   // way back has to be a control on screen.
-  registerIcons(['video', 'arrow-left', 'house', 'gauge', 'map', 'camera']);
+  registerIcons([
+    'video',
+    'arrow-left',
+    'house',
+    'gauge',
+    'map',
+    'camera',
+    'sliders',
+    'chevron-left',
+    'chevron-right'
+  ]);
   const viewButton = make('button', 'sr-view-button', next, '');
   viewButton.type = 'button';
   viewButton.setAttribute('aria-label', 'Outside view');
@@ -452,6 +462,15 @@ export function buildHUD(stations, lines) {
   make('h2', 'sr-card-heading', pauseCard, 'Paused');
   const resumeButton = make('button', 'sr-button', pauseCard, 'Resume');
   resumeButton.type = 'button';
+  // The day itself is set up from here: the event, its workings, the crowd
+  // it turns out and how long it lasts.
+  const panelButton = make(
+    'button',
+    'sr-button sr-button-quiet sr-panel-button',
+    pauseCard,
+    'Set the day up'
+  );
+  panelButton.type = 'button';
   make('p', 'sr-card-hint', pauseCard, 'Press ESC to carry on.');
 
   const resultCard = card('sr-card-result');
@@ -520,6 +539,22 @@ export function buildHUD(stations, lines) {
   // The day's card, opened from the next-stop card and closing back onto the
   // desk: the historical workings of the day, a photograph of a vintage
   // working at the platform, and the saloon of the old stock walked through.
+  // The day's panel: a panel of its own over the line, so the platforms
+  // being dressed are seen behind it while the day is set up.
+  const dayPanel = make('div', 'sr-panel', root);
+  const dayPanelHead = make('div', 'sr-panel-head', dayPanel);
+  make('span', 'sr-panel-kicker', dayPanelHead, 'The day in force');
+  const dayPanelState = make('span', 'sr-panel-state', dayPanelHead, '');
+  const dayPanelNote = make('div', 'sr-panel-note', dayPanel, '');
+  const dayPanelRows = make('div', 'sr-panel-rows', dayPanel);
+  const dayPanelBack = make(
+    'button',
+    'sr-button sr-panel-back',
+    dayPanel,
+    'Back to the desk'
+  );
+  dayPanelBack.type = 'button';
+
   const driverCard = card('sr-card-driver');
   make('div', 'sr-picker-kicker', driverCard, 'Soest Openbaar Vervoer · the day');
   const driverTitle = make('h2', 'sr-card-heading', driverCard, "Driver's card");
@@ -679,6 +714,12 @@ export function buildHUD(stations, lines) {
     multipleNote,
     pauseCard,
     resumeButton,
+    panelButton,
+    dayPanel,
+    dayPanelState,
+    dayPanelNote,
+    dayPanelRows,
+    dayPanelBack,
     resultCard,
     resultSummary,
     resultPunctuality,

@@ -1220,8 +1220,9 @@ html, body {
   .sr-limit { margin-top: 4px; padding-top: 4px; font-size: 10px; }
   .sr-limit-value { font-size: 12px; }
   /* The next stop keeps out of the desk's way: up beside the score, over the
-     right-hand window rather than the controls. */
-  .sr-next { top: 58px; right: 8px; bottom: auto; min-width: 126px; }
+     right-hand window rather than the controls, and narrow enough that its
+     corner cannot reach along the row of buttons. */
+  .sr-next { top: 58px; right: 8px; bottom: auto; min-width: 126px; max-width: 168px; }
   .sr-next-name { font-size: 15px; }
   .sr-next-distance { font-size: 11px; }
   .sr-next-due { margin-top: 4px; padding-top: 4px; font-size: 10px; }

@@ -142,13 +142,13 @@ html, body {
 
 .sr-lamps {
   position: absolute;
-  /* The lamps sit under the score at the top right: the top left corner is
-     where the browser puts its own menus, and they were covering the chips. */
-  top: 92px;
-  right: 14px;
+  /* Under the brand at the top left: the right-hand side belongs to the score
+     and the next stop. */
+  top: 108px;
+  left: 14px;
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 6px;
   max-width: 250px;
 }
@@ -342,9 +342,13 @@ html, body {
 
 /* --- next stop ---------------------------------------------------------- */
 
+/* Along the top right, under the score. The bottom right of the picture is the
+   desk, with the buttons the driver presses along it, and a card down there
+   grew over them as the day's workings were added to it. */
 .sr-next {
-  bottom: 14px;
+  top: 92px;
   right: 14px;
+  bottom: auto;
   min-width: 172px;
   text-align: right;
 }
@@ -734,8 +738,14 @@ html, body {
 .sr-drive.sr-shown { display: flex; }
 
 /* The readouts step up while the strip is along the bottom of the picture. */
-.sr-hud.sr-outside .sr-speedo,
+.sr-hud.sr-outside .sr-speedo {
+  bottom: 132px;
+}
+
+/* Out of the cab there is no desk to keep the bottom corner for, so the next
+   stop comes back down to its own corner. */
 .sr-hud.sr-outside .sr-next {
+  top: auto;
   bottom: 132px;
 }
 
@@ -776,7 +786,7 @@ html, body {
   .sr-drive { bottom: 6px; gap: 5px; width: min(460px, 96%); }
   .sr-drive-button { width: 58px; height: 38px; font-size: 8px; }
   .sr-hud.sr-outside .sr-speedo { bottom: 104px; }
-  .sr-hud.sr-outside .sr-next { bottom: auto; }
+  .sr-hud.sr-outside .sr-next { top: 52px; bottom: auto; }
 }
 
 .sr-trains {
@@ -1209,8 +1219,8 @@ html, body {
   .sr-bar { height: 14px; }
   .sr-limit { margin-top: 4px; padding-top: 4px; font-size: 10px; }
   .sr-limit-value { font-size: 12px; }
-  /* A short panel has no room in the bottom corner: the cab's own controls
-     live there, so the card moves up beside the score. */
+  /* The next stop keeps out of the desk's way: up beside the score, over the
+     right-hand window rather than the controls. */
   .sr-next { top: 58px; right: 8px; bottom: auto; min-width: 126px; }
   .sr-next-name { font-size: 15px; }
   .sr-next-distance { font-size: 11px; }

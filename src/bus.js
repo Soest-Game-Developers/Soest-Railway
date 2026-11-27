@@ -499,8 +499,14 @@ function timetableTexture(stop, serviceStart) {
 
 /// The stops along the road: the pole and its sign, the shelter on the busy
 /// ones, the bench, the bin and the timetable.
-export function buildBusStops(stops, serviceStart = 9 * 3600 + 5 * 60) {
+///
+/// `side` is which side of the road they stand on: the kerb side, where the
+/// bus being driven calls, or the other side, where the buses working the
+/// other way call — a pole and its boards there, and nothing more.
+export function buildBusStops(stops, serviceStart = 9 * 3600 + 5 * 60, side = 1) {
   const group = new THREE.Group();
+  const across = (metres) => side * metres;
+  const facing = side > 0 ? -Math.PI / 2 : Math.PI / 2;
 
   const steel = new THREE.MeshStandardMaterial({
     color: 0x8b9299,
@@ -534,15 +540,15 @@ export function buildBusStops(stops, serviceStart = 9 * 3600 + 5 * 60) {
 
     // The pole with the sign on it, which the bus is stopped beside.
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 2.9, 10), post);
-    pole.position.set(ROAD_HALF + 0.85, 1.45, 0);
+    pole.position.set(across(ROAD_HALF + 0.85), 1.45, 0);
     node.add(pole);
 
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(0.5, 0.66),
       new THREE.MeshBasicMaterial({ map: signTexture(stop) })
     );
-    sign.position.set(ROAD_HALF + 0.86, 2.6, -0.02);
-    sign.rotation.y = -Math.PI / 2;
+    sign.position.set(across(ROAD_HALF + 0.86), 2.6, -0.02);
+    sign.rotation.y = facing;
     node.add(sign);
 
     // The timetable, on the pole under the sign, read from the road.
@@ -550,13 +556,13 @@ export function buildBusStops(stops, serviceStart = 9 * 3600 + 5 * 60) {
       new THREE.PlaneGeometry(0.92, 1.24),
       new THREE.MeshBasicMaterial({ map: timetableTexture(stop, serviceStart) })
     );
-    board.position.set(ROAD_HALF + 0.88, 1.55, -0.03);
-    board.rotation.y = -Math.PI / 2;
+    board.position.set(across(ROAD_HALF + 0.88), 1.55, -0.03);
+    board.rotation.y = facing;
     node.add(board);
 
     // The shelter on the busy stops: the roof, the glass back and sides, and
-    // the bench along it.
-    if (stop.shelter) {
+    // the bench along it. The far side of the road has the pole only.
+    if (stop.shelter && side > 0) {
       place(node, 2.8, 0.14, 4.4, ROAD_HALF + 2.8, 2.62, 0, steel);
       for (const z of [-2.0, 2.0]) {
         place(node, 0.12, 2.6, 0.12, ROAD_HALF + 1.5, 1.3, z, steel);
@@ -569,13 +575,15 @@ export function buildBusStops(stops, serviceStart = 9 * 3600 + 5 * 60) {
       }
     }
 
-    // The bin at the head of the stop, on every one.
-    const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.8, 12), binMaterial);
-    bin.position.set(ROAD_HALF + 1.4, 0.4, 2.4);
-    node.add(bin);
+    // The bin at the head of the stop, on every one of them on the kerb side.
+    if (side > 0) {
+      const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.8, 12), binMaterial);
+      bin.position.set(ROAD_HALF + 1.4, 0.4, 2.4);
+      node.add(bin);
+    }
 
     // The bicycle rack beside the shelter, where the metro of the town parks.
-    if (stop.station >= 0) {
+    if (stop.station >= 0 && side > 0) {
       for (let i = 0; i < 4; i++) {
         place(node, 0.06, 0.62, 0.5, ROAD_HALF + 5.6, 0.31, -2.6 + i * 0.8, steel);
       }

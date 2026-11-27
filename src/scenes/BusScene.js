@@ -205,6 +205,10 @@ export class BusScene extends Scene {
     this.root.add(buildBusRoad());
     this.street = buildBusStops(this.stops, this.startClock);
     this.root.add(this.street.group);
+    // The other side of the road: the poles the buses working the other way
+    // call at, so the traffic going the other way has stops of its own.
+    this.farSide = buildBusStops(this.stops, this.startClock, -1);
+    this.root.add(this.farSide.group);
 
     // The next stop is marked over the road: a ring and an arrow, seen from a
     // long way off, so it is clear where the bus has to go.
@@ -235,15 +239,28 @@ export class BusScene extends Scene {
     this.bus.body.add(this.interior.group);
     setDestination(this.bus, `Lijn ${ROUTE.number} ${ROUTE.destination}`);
 
-    this.other = [0.32, 0.71].map((fraction) => {
-      const livery = BUS_LIVERIES[Math.floor(Math.random() * BUS_LIVERIES.length)];
+    // The buses working the road the other way: four of them spaced down the
+    // route, each calling at the stops on its own side as it comes to them.
+    this.other = [0.18, 0.4, 0.63, 0.86].map((fraction, index) => {
+      const livery = BUS_LIVERIES[index % BUS_LIVERIES.length];
       const model = buildBus(livery);
       this.root.add(model.group);
       setDestination(model, `Lijn ${ROUTE.number} ${ROUTE.destination}`);
+
+      const distance = fraction * ROUTE_LENGTH;
+      let stop = this.stops.length - 1;
+      for (let i = 0; i < this.stops.length; i++) {
+        if (this.stops[i].at < distance) stop = i;
+      }
+
       return {
         model,
-        distance: fraction * ROUTE_LENGTH,
-        speed: 8 + Math.random() * 3
+        distance,
+        speed: 9 + Math.random() * 2,
+        doors: 0,
+        wait: 0,
+        stop,
+        spin: 0
       };
     });
 
@@ -859,17 +876,50 @@ export class BusScene extends Scene {
     this.message('The doors are worked at the stop', 'warn');
   }
 
+  /// The buses working the road the other way: each runs down to the next stop
+  /// on its own side, brakes for it, stands there with its doors open while
+  /// people get on and off, and pulls away again — so the road is a road with
+  /// a service on it rather than two boxes sliding past.
   moveOthers(dt) {
     if (this.state === 'paused') return;
 
     for (const other of this.other) {
-      other.distance += other.speed * dt;
-      if (other.distance > ROUTE_LENGTH) other.distance -= ROUTE_LENGTH;
+      if (other.wait > 0) {
+        // Standing at the stop, the doors open and the people coming aboard.
+        other.wait -= dt;
+        other.speed = Math.max(0, other.speed - 8 * dt);
+        other.doors = Math.min(1, other.doors + dt * 3);
+        if (other.wait <= 0) {
+          other.stop = other.stop > 0 ? other.stop - 1 : this.stops.length - 1;
+        }
+      } else {
+        other.doors = Math.max(0, other.doors - dt * 3);
+        const stop = this.stops[other.stop];
+        const gap = stop ? other.distance - stop.at : 999;
+        // Easing down for the stop ahead, and away from it again once it is
+        // behind: a bus rarely runs at its limit for long.
+        const wanted = gap > 0 && gap < 26 ? Math.min(11, gap * 0.5) : 11;
+        other.speed += (wanted - other.speed) * Math.min(1, dt * 1.5);
+        if (stop && gap <= 0.7 && other.speed < 1.6) {
+          other.distance = stop.at;
+          other.speed = 0;
+          other.wait = 4 + Math.random() * 3;
+        }
+      }
+
+      // They work the other way down the road, so the distance runs back.
+      other.distance -= other.speed * dt;
+      if (other.distance < -4) {
+        other.distance += ROUTE_LENGTH;
+        other.stop = this.stops.length - 1;
+      }
 
       const point = busPoint(other.distance, -LANE);
       other.model.group.position.set(point.x, point.y, point.z);
       other.model.group.rotation.y = -point.theta + Math.PI;
-      other.model.setOpen(0);
+      other.model.setOpen(other.doors);
+      other.spin -= (other.speed * dt) / WHEEL_RADIUS;
+      other.model.setWheelSpin(other.spin);
     }
   }
 

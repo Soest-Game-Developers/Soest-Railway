@@ -299,6 +299,12 @@ export class DriveScene extends Scene {
     this.waiting = 0;
     this.boarded = 0;
     this.boardClock = 0;
+    // The order at every stop: those on the train get off before anyone on
+    // the platform is let through the doors.
+    this.alightClock = 0;
+    this.alighting = 0;
+    this.alighted = 0;
+    this.crowdReleased = true;
     // Everyone taken on since the start is aboard, and weighs on the train.
     this.load = 0;
     this.emergency = false;
@@ -1507,15 +1513,8 @@ export class DriveScene extends Scene {
 
     this.doorsOpen = true;
     this.dwell = 0;
-    // The crowd walks to the open doorways and goes through them, wherever
-    // along the platform the train has come to a stand.
-    if (this.stopPhase === 'stopped') {
-      const station = STATIONS[this.stationIndex];
-      this.crowd.openDoors(
-        this.stationIndex,
-        station ? this.distance - station.at : 0
-      );
-    }
+    // Nobody is let through the doors yet: the people on the train come off
+    // first, and the crowd walks to the doorways after them.
     chime();
     haptic('doorChime');
     this.flash('Doors open — close them to depart', 'info');
@@ -2006,6 +2005,13 @@ export class DriveScene extends Scene {
     this.waiting = station.waiting || 0;
     this.boarded = 0;
     this.boardClock = 0;
+    // The people on the train come off first, through the doors of the coach
+    // beside the platform: a full train takes longer to empty than an empty
+    // one, and the platform stands still until the last of them is out.
+    this.alightClock = 0;
+    this.alighted = 0;
+    this.alighting = Math.min(8, 0.9 + this.load * 0.035);
+    this.crowdReleased = this.alighting <= 0;
     this.whistle = false;
     this.whistlePending = false;
     this.dispatchLeft = 0;
@@ -2201,6 +2207,10 @@ export class DriveScene extends Scene {
     this.waiting = 0;
     this.boarded = 0;
     this.boardClock = 0;
+    this.alightClock = 0;
+    this.alighting = 0;
+    this.alighted = 0;
+    this.crowdReleased = true;
     this.arrivalTiming = '';
     this.arrivalKind = 'none';
 
@@ -2921,10 +2931,39 @@ export class DriveScene extends Scene {
     if (this.doorsOpen && this.stopPhase === 'stopped') {
       this.dwell += dt;
 
-      // They come aboard a passenger at a time while the doors are open: each
-      // walks across the platform to the doorway, so the wait is the size of
-      // the crowd, not a fixed pause, and the count climbs as they go through.
-      if (this.boarded < this.waiting) {
+      // The right order: those on the train get off first, and only then is
+      // the crowd on the platform let through the doors.
+      if (!this.crowdReleased) {
+        this.alightClock = Math.min(
+          this.alighting,
+          this.alightClock + dt
+        );
+        const share = this.alighting > 0
+          ? this.alightClock / this.alighting
+          : 1;
+        this.alighted = Math.round(this.load * share);
+
+        if (this.alightClock >= this.alighting) {
+          this.crowdReleased = true;
+          this.alighted = this.load;
+          const station = STATIONS[this.stationIndex];
+          // Now the crowd walks to the open doorways and goes through them,
+          // wherever along the platform the train has come to a stand.
+          this.crowd.openDoors(
+            this.stationIndex,
+            station ? this.distance - station.at : 0
+          );
+          this.flash(
+            this.load > 0
+              ? `${this.load} off — now the platform boards`
+              : 'Now boarding — the platform is walking to the doors',
+            'info'
+          );
+        }
+      } else if (this.boarded < this.waiting) {
+        // They come aboard a passenger at a time while the doors are open:
+        // each walks across the platform to the doorway, so the wait is the
+        // size of the crowd, not a fixed pause.
         this.boarded = this.crowd.boarded(this.stationIndex);
         if (this.boarded >= this.waiting) {
           this.flash(`All ${this.waiting} aboard — close the doors`, 'good');
@@ -3433,11 +3472,13 @@ export class DriveScene extends Scene {
       ui.nextPassengers.textContent = handover
         ? `${handover.done} of ${handover.loaded} handed over`
         : crowd
-          ? this.boarded >= this.waiting
-            ? `All ${this.waiting} aboard`
-            : this.doorsOpen
-              ? `Boarding ${this.boarded} of ${this.waiting}`
-              : `${this.waiting} waiting`
+          ? this.doorsOpen && !this.crowdReleased
+            ? `${this.alighted} getting off`
+            : this.boarded >= this.waiting
+              ? `All ${this.waiting} aboard`
+              : this.doorsOpen
+                ? `Boarding ${this.boarded} of ${this.waiting}`
+                : `${this.waiting} waiting`
           : '';
       ui.nextPassengers.classList.toggle('sr-shown', crowd || Boolean(handover));
       ui.nextPassengers.classList.toggle(

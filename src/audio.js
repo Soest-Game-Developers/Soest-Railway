@@ -267,18 +267,59 @@ export function failTone() {
   // Quiet: the score is read on the screen, not heard.
 }
 
-export function hornStart() {
-  if (!ctx || hornNodes) return;
+/// The two horns of a British Railways Stadler unit — the Class 755, 745 and
+/// 756 — as they are on the desk: a high horn and a low horn, each its own
+/// pair of tones, the high one pitched a musical fourth over the low.
+///
+/// The high horn is the one on the horn button and the space bar; the low
+/// horn is the second tone, sounded on its own key for the long blast at a
+/// crossing or when something is on the line.
+const HORNS = {
+  high: {
+    level: 0.22,
+    cut: 3400,
+    tones: [440, 554.4, 659.3, 880]
+  },
+  low: {
+    level: 0.26,
+    cut: 2200,
+    tones: [311.1, 392, 466.2, 622.3]
+  }
+};
+
+let hornVoices = { high: null, low: null };
+
+/// Sounds one of the two horns, held until it is stopped. Sounding the same
+/// horn twice does nothing, so a key held down does not stack them.
+export function hornStart(which = 'high') {
+  const horn = HORNS[which] || HORNS.high;
+  if (!ctx || hornVoices[which]) return;
   const now = ctx.currentTime;
+
   const amp = ctx.createGain();
   amp.gain.setValueAtTime(0.0001, now);
-  amp.gain.exponentialRampToValueAtTime(0.24, now + 0.06);
+  amp.gain.exponentialRampToValueAtTime(horn.level, now + 0.055);
 
   const filter = ctx.createBiquadFilter();
   filter.type = 'lowpass';
-  filter.frequency.value = 1700;
+  filter.frequency.value = horn.cut;
 
-  const oscs = [311, 370, 466].map((frequency) => {
+  // A little chiff of air over the tone, which is what makes it read as a
+  // horn rather than an organ.
+  const air = ctx.createBufferSource();
+  const noise = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.25), ctx.sampleRate);
+  const data = noise.getChannelData(0);
+  for (let i = 0; i < data.length; i++) {
+    data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+  }
+  air.buffer = noise;
+  const airGain = ctx.createGain();
+  airGain.gain.value = 0.05;
+  air.connect(airGain);
+  airGain.connect(filter);
+  air.start(now);
+
+  const oscs = horn.tones.map((frequency) => {
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
     osc.frequency.value = frequency;
@@ -289,19 +330,23 @@ export function hornStart() {
 
   filter.connect(amp);
   amp.connect(master);
-  hornNodes = { amp, oscs };
+  hornVoices[which] = { amp, oscs, level: horn.level };
 }
 
-export function hornStop() {  if (!ctx || !hornNodes) return;
+/// Stops one horn, with the short tail it has in the air.
+export function hornStop(which = 'high') {
+  if (!ctx) return;
+  const stopping = hornVoices[which];
+  if (!stopping) return;
+  hornVoices[which] = null;
+
   const now = ctx.currentTime;
-  const stopping = hornNodes;
-  hornNodes = null;
   stopping.amp.gain.cancelScheduledValues(now);
-  stopping.amp.gain.setValueAtTime(0.24, now);
-  stopping.amp.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+  stopping.amp.gain.setValueAtTime(stopping.level, now);
+  stopping.amp.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
   for (const osc of stopping.oscs) {
     try {
-      osc.stop(now + 0.22);
+      osc.stop(now + 0.24);
     } catch {
       // Already stopped; nothing to do.
     }

@@ -416,7 +416,7 @@ export function buildHUD(stations, lines) {
     'p',
     'sr-card-hint',
     titleCard,
-    'W / S power and brake · A / D look · E doors · G guard’s whistle · R radio · T view · X emergency brake'
+    'W / S power and brake · A / D look · E doors · Space high horn · B low horn · G guard’s whistle · R radio · T view · X emergency brake'
   );
   // The opening screen is the one card that is up before anything happens.
   titleCard.style.display = 'flex';

@@ -119,7 +119,7 @@ const RADIO_UNANSWERED_PENALTY = 25;
 const HANDLED_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
-  'Space', 'Enter', 'Escape', 'KeyP', 'KeyE', 'KeyF', 'KeyQ',
+  'Space', 'Enter', 'Escape', 'KeyP', 'KeyE', 'KeyF', 'KeyQ', 'KeyB',
   'KeyL', 'KeyV', 'KeyC', 'KeyM', 'KeyR', 'KeyT', 'KeyX', 'KeyB', 'KeyG',
   'KeyH', 'KeyN', 'KeyO', 'KeyJ'
 ]);
@@ -240,6 +240,7 @@ export class DriveScene extends Scene {
     this.awsPending = false;
     this.awsTimer = 0;
     this.hornOn = false;
+    this.hornLowOn = false;
     this.look = 0;
     this.lookTarget = 0;
     this.messageTimer = 0;
@@ -923,6 +924,7 @@ export class DriveScene extends Scene {
         case 'KeyV': this.toggleWipers(); break;
         case 'KeyC': this.toggleCabLight(); break;
         case 'KeyQ': this.cycleReverser(); break;
+        case 'KeyB': this.startHorn('low'); break;
         case 'KeyG': this.guardWhistle(); break;
         case 'KeyR': this.answerRadio(); break;
         case 'KeyX': this.toggleEmergency(); break;
@@ -939,7 +941,8 @@ export class DriveScene extends Scene {
 
     this.onKeyUp = (event) => {
       this.keys.delete(event.code);
-      if (event.code === 'Space') this.stopHorn();
+      if (event.code === 'Space') this.stopHorn('high');
+      if (event.code === 'KeyB') this.stopHorn('low');
     };
 
     this.onBlur = () => {
@@ -1407,17 +1410,35 @@ export class DriveScene extends Scene {
     );
   }
 
-  startHorn() {
+  /// The horn on the desk: the high horn of the two, which is the one the
+  /// button and the space bar sound. `low` is the second tone, on its own key,
+  /// for the long blast.
+  startHorn(which = 'high') {
+    if (which === 'low') {
+      if (this.hornLowOn) return;
+      this.hornLowOn = true;
+      hornStart('low');
+      haptic('hornBlast');
+      this.flash('Low horn', 'info');
+      return;
+    }
     if (this.hornOn) return;
     this.hornOn = true;
-    hornStart();
+    hornStart('high');
     haptic('hornBlast');
   }
 
-  stopHorn() {
-    if (!this.hornOn) return;
-    this.hornOn = false;
-    hornStop();
+  /// Silences a horn. Called with no argument it silences both, which is what
+  /// a pause, a page going away or the end of the run needs.
+  stopHorn(which) {
+    if (which !== 'low' && this.hornOn) {
+      this.hornOn = false;
+      hornStop('high');
+    }
+    if (which !== 'high' && this.hornLowOn) {
+      this.hornLowOn = false;
+      hornStop('low');
+    }
   }
 
   resetAWS() {

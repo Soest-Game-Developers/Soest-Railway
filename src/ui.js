@@ -7,6 +7,8 @@
 import { registerIcons } from './icons.js';
 import { TIMES, EVENTS } from './world.js';
 import { UNITS, unitById } from './units.js';
+import { lineName } from './route.js';
+import { buildLineMap } from './map.js';
 
 /// A time on the clock, from seconds after midnight: 09:00.
 function clockFace(seconds) {
@@ -145,7 +147,7 @@ export function buildHUD(stations, lines) {
 
   // Swapping the camera: from outside the cab its desk is out of reach, so the
   // way back has to be a control on screen.
-  registerIcons(['video', 'arrow-left', 'house', 'gauge']);
+  registerIcons(['video', 'arrow-left', 'house', 'gauge', 'map']);
   const viewButton = make('button', 'sr-view-button', next, '');
   viewButton.type = 'button';
   viewButton.setAttribute('aria-label', 'Outside view');
@@ -166,6 +168,18 @@ export function buildHUD(stations, lines) {
   homeButton.setAttribute('aria-label', 'Back to the home screen');
   homeButton.title = 'Home';
   make('span', 'sr-view-label', homeButton, 'Home');
+
+  // The map of the line, unfolded over the picture: the line, every stop on
+  // it, the train being driven and every other unit working it. It sits under
+  // the speed readouts, where it stays on screen in every kind of run.
+  const mapButton = make('button', 'sr-view-button sr-map-button', speedo, '');
+  mapButton.type = 'button';
+  mapButton.setAttribute('aria-label', 'Map of the line');
+  mapButton.title = 'Map of the line';
+  make('span', 'sr-view-label', mapButton, 'Map');
+
+  const map = buildLineMap(stations, lineName());
+  root.appendChild(map.element);
 
   // The waiting crowd, and how many of them are aboard.
   const nextPassengers = make('div', 'sr-next-passengers', next, '');
@@ -419,7 +433,7 @@ export function buildHUD(stations, lines) {
     'p',
     'sr-card-hint',
     titleCard,
-    'W / S power and brake · A / D look · E emergency brake · F doors · L headlamps · H high horn · B low horn · K reset AWS · G guard’s whistle · R radio · T view · U home'
+    'W / S power and brake · A / D look · E emergency brake · F doors · L headlamps · H high horn · B low horn · K reset AWS · G guard’s whistle · R radio · T view · U home · M map · Z sound'
   );
   // The opening screen is the one card that is up before anything happens.
   titleCard.style.display = 'flex';
@@ -565,6 +579,8 @@ export function buildHUD(stations, lines) {
     viewButton,
     viewLabel,
     homeButton,
+    mapButton,
+    map,
     modeButton,
     modeLabel,
     nextPassengers,

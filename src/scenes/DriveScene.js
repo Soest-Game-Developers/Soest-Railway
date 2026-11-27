@@ -121,7 +121,7 @@ const HANDLED_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'Space', 'Enter', 'Escape', 'KeyP', 'KeyE', 'KeyF', 'KeyK', 'KeyQ', 'KeyB',
   'KeyL', 'KeyV', 'KeyC', 'KeyM', 'KeyR', 'KeyT', 'KeyX', 'KeyB', 'KeyG',
-  'KeyN', 'KeyO', 'KeyJ', 'KeyU'
+  'KeyN', 'KeyO', 'KeyJ', 'KeyU', 'KeyZ'
 ]);
 
 /// What each control on the desk does, said beside the pointer on hover.
@@ -627,6 +627,10 @@ export class DriveScene extends Scene {
     this.ui.boardBackButton.addEventListener('click', () => this.closeBoard());
     this.ui.viewButton.addEventListener('click', () => this.toggleView());
     this.ui.homeButton.addEventListener('click', () => this.goHome());
+    // The map is unfolded with the button or the M, and a tap on the map
+    // itself folds it away again.
+    this.ui.mapButton.addEventListener('click', () => this.toggleMap());
+    this.ui.map.element.addEventListener('click', () => this.setMapOpen(false));
     this.ui.modeButton.addEventListener('click', () => this.cycleDriveMode());
     this.ui.radioButton.addEventListener('click', () => this.answerRadio());
     this.ui.walkRoundButton.addEventListener('click', () => this.openWalkRound());
@@ -939,7 +943,10 @@ export class DriveScene extends Scene {
         // button on the screen is there either way.
         case 'KeyU': this.goHome(); break;
         case 'KeyN': this.cycleDriveMode(); break;
-        case 'KeyM': this.toggleMute(); break;
+        // The map of the line is unfolded with the M, as the diagram on a
+        // desk would be, so the sound is put on the Z beside it.
+        case 'KeyM': this.toggleMap(); break;
+        case 'KeyZ': this.toggleMute(); break;
         case 'Space': this.startHorn(); break;
         case 'Escape':
         case 'KeyP': this.pause(); break;
@@ -1086,6 +1093,50 @@ export class DriveScene extends Scene {
     setMuted(!isMuted());
     click();
     this.flash(isMuted() ? 'Sound off' : 'Sound on', 'info');
+  }
+
+  /// The map of the line, folded and unfolded: with the M on the desk, the
+  /// map button under the speed readouts, or a tap on the map itself.
+  setMapOpen(open) {
+    if (!this.ui || !this.ui.map) return;
+    const unfolded = this.ui.map.setOpen(open);
+    if (unfolded) this.refreshMap();
+  }
+
+  toggleMap() {
+    if (!this.ui || !this.ui.map) return;
+    click();
+    this.setMapOpen(!this.ui.map.isOpen);
+  }
+
+  /// What the map shows while it is unfolded: the train the driver has, and
+  /// every other unit working the line, each where it stands.
+  refreshMap() {
+    if (!this.ui || !this.ui.map || !this.ui.map.isOpen) return;
+
+    const others = [];
+    const add = (distance, name) => {
+      if (!Number.isFinite(distance)) return;
+      // Only the class is named on a marker this small: the rest of the name
+      // is on the next stop's card and in the run's own list.
+      others.push({ distance, label: String(name || '').split(' · ')[0] });
+    };
+
+    if (this.traffic) {
+      for (const car of this.traffic.passers) add(car.distance, car.unit.name);
+      add(this.traffic.ahead.distance, this.traffic.ahead.unit.name);
+      add(this.traffic.branch.distance, this.traffic.branch.unit.name);
+    }
+    if (this.freight) {
+      add(this.freight.passing.distance, 'Container set');
+      add(this.freight.loop.distance, 'Coal rake');
+    }
+
+    this.ui.map.update(
+      this.distance,
+      this.unit ? this.unit.name.split(' · ')[0] : '',
+      others
+    );
   }
 
   /// The guard's whistle, which goes before the doors are shut: it is the
@@ -1636,6 +1687,8 @@ export class DriveScene extends Scene {
     this.ui.titleCard.style.display = 'none';
     this.ui.pauseCard.style.display = 'none';
     this.ui.resultCard.style.display = 'none';
+    // A run always starts with the map folded away on the desk.
+    this.setMapOpen(false);
     this.flash('Power on with W, or drag the controller in front of you', 'info');
   }
 
@@ -1756,6 +1809,7 @@ export class DriveScene extends Scene {
     this.stopHorn();
     setRailNoise(0);
     this.hideTooltip();
+    this.setMapOpen(false);
     this.ui.pauseCard.style.display = 'flex';
   }
 
@@ -1787,6 +1841,7 @@ export class DriveScene extends Scene {
     this.state = 'results';
     quietStation();
     this.ui.announce.style.display = 'none';
+    this.setMapOpen(false);
     this.stopHorn();
     this.radio = null;
     setRailNoise(0);
@@ -3755,6 +3810,10 @@ export class DriveScene extends Scene {
 
     ui.overspeed.textContent = overLimit ? `OVER LIMIT · ${this.limit} mph` : '';
     ui.overspeed.classList.toggle('sr-visible', overLimit);
+
+    // The map, while it is unfolded: the train and every other unit on the
+    // line are drawn where they are, so the driver can read the line ahead.
+    if (ui.map && ui.map.isOpen) this.refreshMap();
   }
 
   resize(width, height) {

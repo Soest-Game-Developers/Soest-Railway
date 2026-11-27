@@ -3840,6 +3840,439 @@ function buildJunction(parent, at, shared) {
   boardGroup.add(boardFace);
 }
 
+// ---------------------------------------------------------------------------
+// the town: the streets and the houses beside each station
+// ---------------------------------------------------------------------------
+
+/// The town the railway runs through. Every platform has its own neighbourhood
+/// on the ground beside it, away from the platform side: a street along the
+/// line with verges and pavements, two rows of terraced houses with their own
+/// bricks, roofs, windows and front gardens, a pair of low apartment blocks,
+/// a corner shop and a park with its paths and trees.
+///
+/// It is all drawn through instanced meshes, one per part, so six
+/// neighbourhoods of a hundred houses still cost a handful of draw calls.
+function buildTown(parent) {
+  const group = new THREE.Group();
+  parent.add(group);
+  const dummy = new THREE.Object3D();
+  const colour = new THREE.Color();
+
+  // The layout, in metres across the line from its centre: the street, its
+  // verges and pavements, the two rows of houses and the park beyond them.
+  const STREET = 26;
+  const VERGE = 2.6;
+  const PAVEMENT = 1.8;
+  const NEAR_HOUSES = 17.5;
+  const FAR_HOUSES = 34.5;
+  const BLOCK_AT = 48;
+  const PARK_AT = 58;
+
+  const BRICKS = [0x8a4a36, 0x9a5a42, 0x7a4030, 0xb0755a, 0x6a4a3c, 0xa8604a];
+  const ROOFS = [0x3f3a36, 0x4a4038, 0x5a3a30, 0x363f45];
+  const DOORS = [0x2f4a6a, 0x6a2a22, 0x2f5a3a, 0x4a3a5a, 0x1f2430];
+
+  // Where every house in the town stands, gathered first so the parts can be
+  // drawn as one instanced mesh each.
+  const houses = [];
+  const blocks = [];
+  const shops = [];
+  const streets = [];
+  const crossStreets = [];
+  const parks = [];
+  const trees = [];
+
+  STATIONS.forEach((station, stationIndex) => {
+    const length = station.length || 160;
+    const from = station.at - Math.max(110, length * 0.9);
+    const to = station.at + Math.max(110, length * 0.9);
+
+    // --- the street along the line -------------------------------------
+    for (let at = from; at <= to; at += 6) {
+      streets.push({ at, lateral: STREET });
+    }
+
+    // --- the cross streets off it --------------------------------------
+    for (const offset of [-0.55, 0.5]) {
+      crossStreets.push({
+        at: station.at + offset * Math.max(110, length * 0.9),
+        lateral: (STREET + PARK_AT) / 2,
+        span: PARK_AT - STREET + 10
+      });
+    }
+
+    // --- the terraces, both sides of the street ------------------------
+    for (const [lateral, count] of [
+      [NEAR_HOUSES, 7],
+      [FAR_HOUSES, 8]
+    ]) {
+      for (let i = 0; i < count; i++) {
+        const at = from + 12 + i * (Math.max(200, (to - from) * 0.85) / count);
+        houses.push({
+          at,
+          lateral,
+          // The near row faces the railway with its back to it, the far row
+          // looks across the street.
+          turn: lateral < STREET ? -1 : 1,
+          side: stationIndex
+        });
+      }
+    }
+
+    // --- the apartment blocks, beyond the far row ----------------------
+    for (const offset of [-0.42, 0.46]) {
+      blocks.push({ at: station.at + offset * length, lateral: BLOCK_AT });
+    }
+
+    // --- the corner shop at the cross street --------------------------
+    shops.push({ at: station.at - 0.55 * Math.max(110, length * 0.9), lateral: STREET + 7 });
+
+    // --- the park, out at the back of the town ------------------------
+    const parkAt = station.at + Math.max(110, length * 0.9) - 40;
+    parks.push({ at: parkAt, lateral: PARK_AT });
+    for (let i = 0; i < 14; i++) {
+      trees.push({
+        at: parkAt + (Math.random() - 0.5) * 46,
+        lateral: PARK_AT + (Math.random() - 0.5) * 26
+      });
+    }
+  });
+
+  // --- the street, its verges and its pavements ------------------------
+  const roadMaterial = new THREE.MeshStandardMaterial({ color: 0x3b3f45, roughness: 0.95 });
+  const vergeMaterial = new THREE.MeshStandardMaterial({ color: 0x6d9c4a, roughness: 1 });
+  const pavementMaterial = new THREE.MeshStandardMaterial({ color: 0xa9a59c, roughness: 0.95 });
+
+  const road = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(7, 0.1, 6.2),
+    roadMaterial,
+    Math.max(1, streets.length)
+  );
+  const verges = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(VERGE, 0.08, 6.2),
+    vergeMaterial,
+    Math.max(1, streets.length * 2)
+  );
+  const pavements = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(PAVEMENT, 0.1, 6.2),
+    pavementMaterial,
+    Math.max(1, streets.length * 2)
+  );
+
+  let roadIndex = 0;
+  let vergeIndex = 0;
+  let pavementIndex = 0;
+  for (const street of streets) {
+    const point = routePoint(street.at, street.lateral);
+    dummy.position.set(point.x, 0.05, point.z);
+    dummy.rotation.set(0, -point.theta, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    road.setMatrixAt(roadIndex++, dummy.matrix);
+
+    for (const side of [-1, 1]) {
+      const edge = routePoint(street.at, street.lateral + side * (7 / 2 + VERGE / 2));
+      dummy.position.set(edge.x, 0.05, edge.z);
+      dummy.rotation.set(0, -edge.theta, 0);
+      dummy.updateMatrix();
+      verges.setMatrixAt(vergeIndex++, dummy.matrix);
+
+      const walk = routePoint(
+        street.at,
+        street.lateral + side * (7 / 2 + VERGE + PAVEMENT / 2)
+      );
+      dummy.position.set(walk.x, 0.06, walk.z);
+      dummy.rotation.set(0, -walk.theta, 0);
+      dummy.updateMatrix();
+      pavements.setMatrixAt(pavementIndex++, dummy.matrix);
+    }
+  }
+  for (const mesh of [road, verges, pavements]) {
+    mesh.instanceMatrix.needsUpdate = true;
+    group.add(mesh);
+  }
+
+  // --- the cross streets ---------------------------------------------
+  for (const cross of crossStreets) {
+    const point = routePoint(cross.at, cross.lateral);
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(cross.span, 0.1, 6),
+      roadMaterial
+    );
+    mesh.position.set(point.x, 0.05, point.z);
+    mesh.rotation.y = -point.theta;
+    group.add(mesh);
+  }
+
+  // --- the terraces ---------------------------------------------------
+  // Each house is its own bricks: the bodies are one instanced mesh with a
+  // colour for every one of them, and the roofs, windows, doors, gardens and
+  // hedges are one instanced mesh each.
+  const count = Math.max(1, houses.length);
+  const bodies = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(6, 5.4, 7),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }),
+    count
+  );
+  const roofLeft = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(3.6, 0.28, 7.4),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }),
+    count
+  );
+  const roofRight = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(3.6, 0.28, 7.4),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }),
+    count
+  );
+  const windows = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.5, 1.3, 0.1),
+    new THREE.MeshStandardMaterial({
+      color: 0x1b2530,
+      roughness: 0.25,
+      metalness: 0.3
+    }),
+    count * 2
+  );
+  const doors = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.1, 2.2, 0.12),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }),
+    count
+  );
+  const gardens = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(4.6, 0.12, 4),
+    new THREE.MeshStandardMaterial({ color: 0x5d8a41, roughness: 1 }),
+    count
+  );
+  const hedges = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(5.6, 0.9, 0.7),
+    new THREE.MeshStandardMaterial({ color: 0x365a30, roughness: 1 }),
+    count
+  );
+
+  houses.forEach((house, index) => {
+    const point = routePoint(house.at, house.lateral);
+    const yaw = -point.theta;
+    const front = house.turn < 0 ? 1 : -1; // which way the front door faces
+    const put = (mesh, x, y, z, at) => {
+      const spot = routePoint(at, x);
+      dummy.position.set(spot.x, y, spot.z);
+      dummy.rotation.set(0, at === undefined ? yaw : -spot.theta, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(index, dummy.matrix);
+    };
+
+    // The body, on its own bricks.
+    const body = routePoint(house.at, house.lateral);
+    dummy.position.set(body.x, 2.72, body.z);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    bodies.setMatrixAt(index, dummy.matrix);
+    colour.setHex(BRICKS[index % BRICKS.length]);
+    bodies.setColorAt(index, colour);
+
+    // The gable roof, two slopes meeting over the middle of the house.
+    for (const [mesh, side] of [
+      [roofLeft, -1],
+      [roofRight, 1]
+    ]) {
+      const slope = routePoint(house.at, house.lateral + side * 1.7);
+      dummy.position.set(slope.x, 5.75, slope.z);
+      dummy.rotation.set(0, yaw, side * 0.62);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(index, dummy.matrix);
+      colour.setHex(ROOFS[index % ROOFS.length]);
+      mesh.setColorAt(index, colour);
+    }
+
+    // The front: two windows over the door, and the garden and the hedge
+    // between the house and the pavement.
+    for (const [slot, height] of [
+      [0, 3.6],
+      [1, 1.7]
+    ]) {
+      const pane = routePoint(
+        house.at + (slot === 0 ? -1.4 : 1.4),
+        house.lateral + front * 3.55
+      );
+      dummy.position.set(pane.x, height, pane.z);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.updateMatrix();
+      windows.setMatrixAt(index * 2 + slot, dummy.matrix);
+    }
+
+    const door = routePoint(house.at, house.lateral + front * 3.55);
+    dummy.position.set(door.x, 1.1, door.z);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.updateMatrix();
+    doors.setMatrixAt(index, dummy.matrix);
+    colour.setHex(DOORS[index % DOORS.length]);
+    doors.setColorAt(index, colour);
+
+    const garden = routePoint(house.at, house.lateral + front * 5.6);
+    dummy.position.set(garden.x, 0.06, garden.z);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.updateMatrix();
+    gardens.setMatrixAt(index, dummy.matrix);
+
+    const hedge = routePoint(house.at, house.lateral + front * 7.4);
+    dummy.position.set(hedge.x, 0.45, hedge.z);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.updateMatrix();
+    hedges.setMatrixAt(index, dummy.matrix);
+  });
+
+  for (const mesh of [bodies, roofLeft, roofRight, doors]) {
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+  for (const mesh of [bodies, roofLeft, roofRight, windows, doors, gardens, hedges]) {
+    mesh.instanceMatrix.needsUpdate = true;
+    group.add(mesh);
+  }
+
+  // --- the apartment blocks -------------------------------------------
+  const blockMaterial = new THREE.MeshStandardMaterial({ color: 0xb0a89a, roughness: 0.9 });
+  const balconyMaterial = new THREE.MeshStandardMaterial({ color: 0x8f9298, roughness: 0.85 });
+  const blockBodies = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(16, 9, 11),
+    blockMaterial,
+    Math.max(1, blocks.length)
+  );
+  const blockRoofs = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(16.4, 0.3, 11.4),
+    new THREE.MeshStandardMaterial({ color: 0x3f444a, roughness: 0.9 }),
+    Math.max(1, blocks.length)
+  );
+  const balconies = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(15, 0.24, 1.2),
+    balconyMaterial,
+    Math.max(1, blocks.length * 3)
+  );
+
+  let balconyIndex = 0;
+  blocks.forEach((block, index) => {
+    const point = routePoint(block.at, block.lateral);
+    dummy.scale.set(1, 1, 1);
+
+    dummy.position.set(point.x, 4.5, point.z);
+    dummy.rotation.set(0, -point.theta, 0);
+    dummy.updateMatrix();
+    blockBodies.setMatrixAt(index, dummy.matrix);
+
+    dummy.position.set(point.x, 9.15, point.z);
+    dummy.updateMatrix();
+    blockRoofs.setMatrixAt(index, dummy.matrix);
+
+    for (const floor of [2.6, 5.2, 7.8]) {
+      const slab = routePoint(block.at, block.lateral - 5.6);
+      dummy.position.set(slab.x, floor, slab.z);
+      dummy.rotation.set(0, -point.theta, 0);
+      dummy.updateMatrix();
+      balconies.setMatrixAt(balconyIndex++, dummy.matrix);
+    }
+  });
+  for (const mesh of [blockBodies, blockRoofs, balconies]) {
+    mesh.instanceMatrix.needsUpdate = true;
+    group.add(mesh);
+  }
+
+  // --- the corner shops -----------------------------------------------
+  const shopMaterial = new THREE.MeshStandardMaterial({ color: 0xd3cab8, roughness: 0.9 });
+  const shopGlass = new THREE.MeshStandardMaterial({
+    color: 0x1b2530,
+    roughness: 0.2,
+    metalness: 0.3
+  });
+  const awningMaterial = new THREE.MeshStandardMaterial({ color: 0xb3402f, roughness: 0.85 });
+
+  shops.forEach((shop) => {
+    const point = routePoint(shop.at, shop.lateral);
+    const node = new THREE.Group();
+    node.position.set(point.x, 0, point.z);
+    node.rotation.y = -point.theta;
+    group.add(node);
+
+    place(node, 8, 4.2, 7, 0, 2.1, 0, shopMaterial).castShadow = true;
+    place(node, 8.4, 0.34, 7.4, 0, 4.35, 0, blockRoofs.material);
+    // The shop front across the street side, and its awning over it.
+    place(node, 6.6, 2.4, 0.12, 0, 1.5, -3.55, shopGlass);
+    const awning = place(node, 7, 0.14, 1.8, 0, 3.0, -4.2, awningMaterial);
+    awning.rotation.x = -0.22;
+    // A small sign over the window, in the shop's own colour.
+    place(node, 2.4, 0.5, 0.1, 0, 3.5, -3.6, awningMaterial);
+  });
+
+  // --- the park: its grass, its paths and its trees ---------------------
+  const grassMaterial = new THREE.MeshStandardMaterial({ color: 0x6b9a48, roughness: 1 });
+  const pathMaterial = new THREE.MeshStandardMaterial({ color: 0xb9b3a4, roughness: 0.95 });
+  const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x5e4a34, roughness: 1 });
+  const crownMaterial = new THREE.MeshStandardMaterial({
+    color: 0x4f7136,
+    roughness: 1,
+    flatShading: true
+  });
+
+  const lawns = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(30, 0.1, 44),
+    grassMaterial,
+    Math.max(1, parks.length)
+  );
+  const paths = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(2.4, 0.12, 44),
+    pathMaterial,
+    Math.max(1, parks.length * 2)
+  );
+  const trunks = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.16, 0.26, 3.6, 6),
+    trunkMaterial,
+    Math.max(1, trees.length)
+  );
+  const crowns = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(1.7, 1),
+    crownMaterial,
+    Math.max(1, trees.length)
+  );
+
+  let pathIndex = 0;
+  parks.forEach((park, index) => {
+    const point = routePoint(park.at, park.lateral);
+    dummy.position.set(point.x, 0.04, point.z);
+    dummy.rotation.set(0, -point.theta, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    lawns.setMatrixAt(index, dummy.matrix);
+
+    for (const across of [-9, 9]) {
+      const walk = routePoint(park.at, park.lateral + across);
+      dummy.position.set(walk.x, 0.1, walk.z);
+      dummy.rotation.set(0, -point.theta, 0);
+      dummy.updateMatrix();
+      paths.setMatrixAt(pathIndex++, dummy.matrix);
+    }
+  });
+
+  trees.forEach((tree, index) => {
+    const point = routePoint(tree.at, tree.lateral);
+    dummy.position.set(point.x, 1.8, point.z);
+    dummy.rotation.set(0, Math.random() * Math.PI, 0);
+    dummy.scale.set(1, 0.9 + Math.random() * 0.5, 1);
+    dummy.updateMatrix();
+    trunks.setMatrixAt(index, dummy.matrix);
+
+    dummy.position.set(point.x, 4.4, point.z);
+    dummy.scale.setScalar(0.85 + Math.random() * 0.5);
+    dummy.updateMatrix();
+    crowns.setMatrixAt(index, dummy.matrix);
+  });
+
+  for (const mesh of [lawns, paths, trunks, crowns]) {
+    mesh.instanceMatrix.needsUpdate = true;
+    group.add(mesh);
+  }
+}
+
+
 /// The goods yard at a cargo station: its own roads trailing off the running
 /// line, a raised dock the train is drawn alongside, a crane over the wagon
 /// and the cargo stacked beside it — what a freight calls for.
@@ -4515,6 +4948,10 @@ export function buildWorld(root, time, weather) {
   if (working === 'freight') {
     for (const yard of STATIONS) yards.push(buildYard(world, yard, shared));
   }
+
+  // The town the line runs through: streets, terraces, blocks, shops and a
+  // park, laid beside every station on the side away from the platforms.
+  buildTown(world);
 
   // The country the line runs through, and the terminus it starts from.
   buildLineside(world);

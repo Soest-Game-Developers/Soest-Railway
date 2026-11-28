@@ -1195,6 +1195,39 @@ let chosenWorkings = null;
 /// can be taken down and hung again with the line running.
 const dressings = [];
 
+// The year the line is being worked in: what the season paints the country
+// with and what it leaves lying along the verges. A season is only the look of
+// the year, so the railway keeps working as it does in any other.
+let seasonNow = null;
+
+/// The colours of a summer's day, which is what the line looks like when no
+/// season has been turned over it.
+const SUMMER_LOOK = {
+  ground: 0xffffff,
+  crown: { hue: 0.27, spread: 0.05, sat: 0.42, light: 0.26, scale: 1 },
+  dressing: 'none'
+};
+
+/// Picks the year the line is worked in: its light, its colours and what it
+/// leaves along the verges are the ones the world is built with.
+export function setSeason(season) {
+  seasonNow = season || null;
+}
+
+function seasonLook() {
+  return seasonNow || SUMMER_LOOK;
+}
+
+/// The colour a tree is crowned in this year, and how full the crown is.
+function seasonCrown(colour) {
+  const crown = seasonLook().crown;
+  return colour.setHSL(
+    crown.hue + Math.random() * crown.spread,
+    crown.sat,
+    crown.light + Math.random() * 0.12
+  );
+}
+
 /// Picks the day's event, which is how the stations are dressed and what the
 /// stations are saying. The dressing is built with the world, so it comes and
 /// goes with the working being driven: on an event day the platforms are hung
@@ -4326,8 +4359,16 @@ function buildTown(parent) {
   const grassMaterial = new THREE.MeshStandardMaterial({ color: 0x6b9a48, roughness: 1 });
   const pathMaterial = new THREE.MeshStandardMaterial({ color: 0xb9b3a4, roughness: 0.95 });
   const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x5e4a34, roughness: 1 });
+  // The park is crowned in the year's own colour: a lighter green in the
+  // spring, a deep one in the summer, copper in the autumn and bare sticks in
+  // the winter.
+  const parkCrown = seasonLook().crown;
   const crownMaterial = new THREE.MeshStandardMaterial({
-    color: 0x4f7136,
+    color: new THREE.Color().setHSL(
+      parkCrown.hue + 0.01,
+      parkCrown.sat,
+      parkCrown.light + 0.08
+    ),
     roughness: 1,
     flatShading: true
   });
@@ -4921,6 +4962,56 @@ function buildPolder(parent) {
 }
 
 // ---------------------------------------------------------------------------
+// the year: what it leaves lying along the line
+// ---------------------------------------------------------------------------
+
+/// What the season leaves along the verges: the blossom of a spring day on the
+/// grass, the drifts an autumn leaves in the cess, and the snow of winter
+/// lying over the whole railway.
+function buildSeasonDressing(parent) {
+  const dressing = seasonLook().dressing;
+
+  if (dressing === 'snow') {
+    buildSnowCover(parent);
+    return;
+  }
+  if (dressing === 'none') return;
+
+  const dummy = new THREE.Object3D();
+  const colour = new THREE.Color();
+  const blossom = dressing === 'blossom';
+  const count = 260;
+  const petals = blossom
+    ? [0xf3d6e4, 0xfbf3f6, 0xfff0b8, 0xe7f0d0]
+    : [0xa8672c, 0xc28a3a, 0x8a5a24, 0xd8a94c];
+
+  const clumps = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(0.42, 0),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true }),
+    count
+  );
+
+  for (let i = 0; i < count; i++) {
+    // The blossom lies out on the verges, the leaves nearer the cess, each in
+    // drifts rather than spread evenly down the line.
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const lateral = side * (blossom ? 9 + Math.random() * 9 : 7.4 + Math.random() * 6);
+    const point = routePoint(Math.random() * ROUTE_LENGTH, lateral);
+    dummy.position.set(point.x, 0.14, point.z);
+    dummy.rotation.set(0, Math.random() * Math.PI, 0);
+    dummy.scale.set(1, blossom ? 0.6 : 0.3, 1 + Math.random() * 0.7);
+    dummy.updateMatrix();
+    clumps.setMatrixAt(i, dummy.matrix);
+    colour.setHex(petals[i % petals.length]);
+    clumps.setColorAt(i, colour);
+  }
+
+  clumps.instanceMatrix.needsUpdate = true;
+  if (clumps.instanceColor) clumps.instanceColor.needsUpdate = true;
+  parent.add(clumps);
+}
+
+// ---------------------------------------------------------------------------
 // the district going up
 // ---------------------------------------------------------------------------
 
@@ -5261,7 +5352,11 @@ export function buildWorld(root, time, weather) {
   });
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(5200, 5200),
-    new THREE.MeshStandardMaterial({ map: grassTexture, roughness: 1 })
+    new THREE.MeshStandardMaterial({
+      map: grassTexture,
+      roughness: 1,
+      color: seasonLook().ground
+    })
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(middle.x, -0.06, middle.z);
@@ -5303,13 +5398,13 @@ export function buildWorld(root, time, weather) {
     dummy.updateMatrix();
     trunks.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(point.x, 3 + radius * 0.6, point.z);
-    dummy.scale.set(radius, radius * 0.92, radius);
+    const full = seasonLook().crown.scale;
+    dummy.position.set(point.x, 3 + radius * 0.6 * full, point.z);
+    dummy.scale.set(radius, radius * 0.92 * full, radius);
     dummy.updateMatrix();
     crowns.setMatrixAt(i, dummy.matrix);
 
-    crownColour.setHSL(0.27 + Math.random() * 0.05, 0.42, 0.26 + Math.random() * 0.12);
-    crowns.setColorAt(i, crownColour);
+    crowns.setColorAt(i, seasonCrown(crownColour));
   }
   trunks.instanceMatrix.needsUpdate = true;
   crowns.instanceMatrix.needsUpdate = true;
@@ -5412,6 +5507,9 @@ export function buildWorld(root, time, weather) {
   // of an autumn day blow across it.
   if (weather && weather.id === 'snow') buildSnowCover(world);
   if (weather && weather.id === 'leaf') buildLeafCover(world);
+
+  // And what the year itself leaves lying along it: blossom, drifts or snow.
+  buildSeasonDressing(world);
 
   // Past the terminus the line trails into the depot.
   buildDepot(world);

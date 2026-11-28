@@ -20,6 +20,7 @@ import {
   setCalls,
   setCrowdScale,
   setEventDay,
+  setSeason,
   eventById,
   eventWords,
   dayWorkings,
@@ -30,6 +31,7 @@ import {
   EVENTS,
   LANDMARKS
 } from '../world.js';
+import { drawSeason, weatherIdFor } from '../season.js';
 import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
 import { buildTrain, saloonSpan } from '../train.js';
 import { buildPassengers } from '../passenger.js';
@@ -329,7 +331,13 @@ export class DriveScene extends Scene {
     this.chosenUnit = this.unitIndex;
     this.unit = UNITS[this.unitIndex];
 
-    this.weather = WEATHERS[Math.floor(Math.random() * WEATHERS.length)];
+    // The year the day sits in, which is what the weather is drawn from: a
+    // season is the weather the line already works in rather than another
+    // kind of it.
+    this.season = drawSeason();
+    this.weather =
+      WEATHERS.find((entry) => entry.id === weatherIdFor(this.season)) ||
+      WEATHERS[0];
 
     // The day throws one thing in: a restriction put up mid-section, a late
     // train across the junction, or a signal the signaller puts back.
@@ -418,7 +426,9 @@ export class DriveScene extends Scene {
     );
     this.root.add(ambient);
     this.ambient = ambient;
-    this.ambientBase = ambient.intensity;
+    // The year's own light: a summer day is the brightest, a winter one the
+    // palest.
+    this.ambientBase = ambient.intensity * this.season.ambient;
 
     // The sun is low at dusk, which is what throws the long shadows across
     // the platforms; at night it is only the moon, and the lamps and the
@@ -427,7 +437,10 @@ export class DriveScene extends Scene {
     this.root.add(sun);
     this.sun = sun;
     this.sunLight = sun;
-    this.sunBase = sun.intensity;
+    this.sunBase = sun.intensity * this.season.sun;
+    // The sun carries the year's colour: gold in the summer, copper in the
+    // autumn and a cold white in the winter.
+    sun.color.lerp(new THREE.Color(this.season.sunTint), 0.45);
 
     this.sunTarget = new THREE.Object3D();
     this.root.add(this.sunTarget);
@@ -501,6 +514,9 @@ export class DriveScene extends Scene {
     this.photoFocusPoint = new THREE.Vector3();
     this.announceOn = true;
     this.eventEnd = this.event ? this.serviceStart + this.panel.hours * 3600 : 0;
+    // The year is turned over the line before it is laid, so the country is
+    // painted and crowned for the season the day is worked in.
+    setSeason(this.season);
     const world = buildWorld(this.root, this.timeOfDay, this.weather);
     this.sky = world.sky;
     // The river bridge on the line ahead, and the cars working its far bank.
@@ -531,7 +547,9 @@ export class DriveScene extends Scene {
     this.tunnelFade = 0;
     // The sky is the time of day's own: pale in the morning, amber at dusk
     // and almost gone at night.
-    this.sky.material.color.copy(new THREE.Color(time.skyTint));
+    this.sky.material.color
+      .copy(new THREE.Color(time.skyTint))
+      .lerp(new THREE.Color(this.season.skyTint), 0.4);
     // In fog there is no sky to see, only the mist closing the view down.
     if (foggy) this.sky.visible = false;
     // The station lamps only light the platforms after dark.
@@ -4673,8 +4691,10 @@ export class DriveScene extends Scene {
     ui.nextFreight.textContent = freightNote;
     ui.nextFreight.classList.toggle('sr-shown', freightNote !== '');
 
+    // The season is named beside the weather it brings, so the year in front
+    // of the driver is read on the card as well as seen.
     ui.nextWeather.textContent =
-      `${units} · ${this.weather.name} · ${this.timeOfDay.name}`;
+      `${units} · ${this.season.name} · ${this.weather.name} · ${this.timeOfDay.name}`;
     ui.nextWeather.className = `sr-next-weather sr-${this.weather.id}`;
     if (this.stopPhase === 'shunt') {
       const depot = this.depot;

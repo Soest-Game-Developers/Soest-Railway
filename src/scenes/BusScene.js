@@ -23,6 +23,7 @@ import {
   buildBusCrowd,
   buildBusRoad,
   buildBusStops,
+  paintStopDisplay,
   buildBusInterior,
   setDestination
 } from '../bus.js';
@@ -211,6 +212,15 @@ export class BusScene extends Scene {
     // call at, so the traffic going the other way has stops of its own.
     this.farSide = buildBusStops(this.stops, this.startClock, -1);
     this.root.add(this.farSide.group);
+
+    // The real-time displays at the stops, on both sides of the road: the next
+    // workings off each of them, at the hour the road is actually being worked.
+    this.displays = [...this.street.displays, ...this.farSide.displays];
+    this.late = 0;
+    this.displayClock = 0;
+    this.displayStamps = new Map();
+    // The screens are read once as the road is laid, so no stop is left blank.
+    this.updateDisplays(1, true);
 
     // The next stop is marked over the road: a ring and an arrow, seen from a
     // long way off, so it is clear where the bus has to go.
@@ -539,6 +549,56 @@ export class BusScene extends Scene {
     window.addEventListener('blur', this.onBlur);
   }
 
+  // --- the real-time displays at the stops -------------------------------------
+
+  /// The screens at the stops about the bus, read again about once a second:
+  /// the next three workings off each stop, the hour they are actually
+  /// running at, and the lamp over the stop once it is dark.
+  updateDisplays(dt, force = false) {
+    this.displayClock += dt;
+    if (!force && this.displayClock < 1) return;
+    this.displayClock = 0;
+
+    const lit = Boolean(this.timeOfDay.lampGlow);
+    for (const display of this.displays) {
+      // A stop a long way up or down the road is not in the picture: its
+      // screen is left as it was until the bus comes up to it.
+      if (Math.abs(display.stop.at - this.distance) > 340) continue;
+
+      const rows = this.displayRows(display.stop);
+      const stamp = `${rows.map((row) => row.time + row.connection).join('|')}${lit ? 'lit' : 'day'}`;
+      if (this.displayStamps.get(display) === stamp) continue;
+      this.displayStamps.set(display, stamp);
+      paintStopDisplay(display, { rows, lit });
+    }
+  }
+
+  /// The three workings off a stop, at the hour the road is running them: a
+  /// bus that is late carries its lateness onto the whole board, so the stop
+  /// ahead reads the time the bus will really be there.
+  displayRows(stop) {
+    const connection = this.connectionOf(stop);
+    const rows = [];
+    for (let i = 0; i < 3; i++) {
+      rows.push({
+        time: clockFace(this.startClock + stop.due + i * 450 + this.late),
+        connection
+      });
+    }
+    return rows;
+  }
+
+  /// What a working off the stop connects with: the platform of the station
+  /// the stop stands at, or the station the road runs on to between them.
+  connectionOf(stop) {
+    if (stop.station >= 0) {
+      const station = STATIONS[stop.station];
+      return station ? `Spoor ${station.platform}` : 'Station';
+    }
+    const next = STATIONS.find((station) => station.at > stop.at);
+    return next ? next.name : 'Baarn';
+  }
+
   // --- the run ---------------------------------------------------------------
 
   update(dt) {
@@ -550,6 +610,7 @@ export class BusScene extends Scene {
       this.clock += dt;
       this.drive(dt);
       this.workStops(dt);
+      this.updateDisplays(dt);
     }
 
     // The doors are worked by one figure: shut, opening or open.
@@ -800,6 +861,8 @@ export class BusScene extends Scene {
 
     const remaining = stop.at - this.distance;
     const deviation = this.clock - stop.due;
+    // How late the road is running, which is what the stops ahead show.
+    this.late = Math.max(0, Math.min(900, deviation));
     const state = punctuality(deviation);
     const accuracy = Math.max(0, 1 - Math.abs(remaining) / 8);
 

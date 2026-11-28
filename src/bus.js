@@ -507,6 +507,9 @@ export function buildBusStops(stops, serviceStart = 9 * 3600 + 5 * 60, side = 1)
   const group = new THREE.Group();
   const across = (metres) => side * metres;
   const facing = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+  // Every stop's real-time display, kept so the road can be read on it as the
+  // bus is worked.
+  const displays = [];
 
   const steel = new THREE.MeshStandardMaterial({
     color: 0x8b9299,
@@ -523,6 +526,14 @@ export function buildBusStops(stops, serviceStart = 9 * 3600 + 5 * 60, side = 1)
   });
   const wood = new THREE.MeshStandardMaterial({ color: 0x9a7a4c, roughness: 0.9 });
   const binMaterial = new THREE.MeshStandardMaterial({ color: 0x3b4a3f, roughness: 0.8 });
+  const caseMaterial = new THREE.MeshStandardMaterial({ color: 0x272d34, roughness: 0.7 });
+  const screenGlow = new THREE.MeshBasicMaterial({
+    color: 0xffe6a8,
+    transparent: true,
+    opacity: 0.18,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending
+  });
 
   const place = (parent, width, height, depth, x, y, z, material) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
@@ -582,6 +593,72 @@ export function buildBusStops(stops, serviceStart = 9 * 3600 + 5 * 60, side = 1)
       node.add(bin);
     }
 
+    // The real-time display, on its own slim mast beside the stop: the next
+    // three workings off it, the hour each is actually running at, and the
+    // platform or station it connects with. The stop's own lamp stands on top
+    // of the mast, and the screen, the sign and the board are lit under it
+    // once it is dark.
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.8, 8), post);
+    mast.position.set(across(ROAD_HALF + 0.5), 1.4, 1.7);
+    node.add(mast);
+
+    const screen = document.createElement('canvas');
+    screen.width = 256;
+    screen.height = 148;
+    const screenContext = screen.getContext('2d');
+    const screenTexture = new THREE.CanvasTexture(screen);
+    screenTexture.colorSpace = THREE.SRGBColorSpace;
+    screenTexture.anisotropy = 4;
+
+    place(node, 0.16, 0.64, 0.94, across(ROAD_HALF + 0.5), 2.5, 1.7, caseMaterial);
+
+    const panel = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.84, 0.52),
+      new THREE.MeshBasicMaterial({ map: screenTexture })
+    );
+    panel.position.set(across(ROAD_HALF + 0.5) - side * 0.09, 2.5, 1.7);
+    panel.rotation.y = facing;
+    node.add(panel);
+
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.9), screenGlow);
+    glow.position.set(across(ROAD_HALF + 0.5) - side * 0.14, 2.5, 1.7);
+    glow.rotation.y = facing;
+    glow.visible = false;
+    node.add(glow);
+
+    // The lamp over the stop, on the top of the display's own mast.
+    const lampMaterial = new THREE.MeshStandardMaterial({
+      color: 0x2a2f36,
+      emissive: 0xffe9a8,
+      emissiveIntensity: 0,
+      roughness: 0.4
+    });
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), lampMaterial);
+    lamp.position.set(across(ROAD_HALF + 0.5), 2.9, 1.7);
+    node.add(lamp);
+
+    const lampHalo = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), screenGlow);
+    lampHalo.position.set(across(ROAD_HALF + 0.5), 2.9, 1.7);
+    lampHalo.visible = false;
+    node.add(lampHalo);
+
+    displays.push({
+      stop,
+      side,
+      canvas: screen,
+      context: screenContext,
+      width: 256,
+      height: 148,
+      texture: screenTexture,
+      panel,
+      glow,
+      lamp,
+      lampMaterial,
+      lampHalo,
+      sign,
+      board
+    });
+
     // The bicycle rack beside the shelter, where the metro of the town parks.
     if (stop.station >= 0 && side > 0) {
       for (let i = 0; i < 4; i++) {
@@ -590,7 +667,67 @@ export function buildBusStops(stops, serviceStart = 9 * 3600 + 5 * 60, side = 1)
     }
   });
 
-  return { group };
+  return { group, displays };
+}
+
+/// Paints a stop's real-time display: the next workings off it, the hour each
+/// of them is running at and where it connects, and the light the stop stands
+/// in after dark.
+///
+/// `state.rows` is up to three workings, each `{ time, connection }`, and
+/// `state.lit` is the hour after dark, when the screen is lit and the stop's
+/// own lamp is on.
+export function paintStopDisplay(display, state) {
+  const lit = Boolean(state && state.lit);
+  const rows = (state && state.rows) || [];
+  const context = display.context;
+  if (!context) return;
+  const width = display.width;
+  const height = display.height;
+
+  // The case, and the screen inside it.
+  context.fillStyle = '#0e1626';
+  context.fillRect(0, 0, width, height);
+  context.fillStyle = lit ? '#05080f' : '#eef2f5';
+  context.fillRect(5, 5, width - 10, height - 10);
+
+  // The head of the screen: the line and where it runs to.
+  context.fillStyle = '#1d3f8c';
+  context.fillRect(5, 5, width - 10, 30);
+  context.fillStyle = '#ffd45c';
+  context.font = 'bold 17px system-ui, sans-serif';
+  context.textAlign = 'left';
+  context.fillText('Lijn 5', 16, 26);
+  context.textAlign = 'right';
+  context.fillText('Baarn', width - 16, 26);
+
+  rows.slice(0, 3).forEach((row, index) => {
+    const y = 56 + index * 29;
+    context.textAlign = 'left';
+    context.fillStyle = lit ? '#ffd45c' : '#1d3f8c';
+    context.font = 'bold 20px system-ui, sans-serif';
+    context.fillText(row.time, 16, y);
+
+    context.fillStyle = lit ? '#dbe8f5' : '#2a3340';
+    context.font = '600 15px system-ui, sans-serif';
+    context.fillText(row.connection, 98, y);
+
+    if (index < Math.min(rows.length, 3) - 1) {
+      context.fillStyle = lit ? 'rgba(255, 255, 255, 0.14)' : 'rgba(29, 63, 140, 0.16)';
+      context.fillRect(14, y + 10, width - 28, 1);
+    }
+  });
+
+  display.texture.needsUpdate = true;
+
+  // After dark the screen, the sign, the board and the stop's own lamp are
+  // the light the stop stands in.
+  display.glow.visible = lit;
+  display.lampHalo.visible = lit;
+  display.lampMaterial.emissiveIntensity = lit ? 1.8 : 0;
+  display.panel.material.color.setHex(lit ? 0xffffff : 0xd8dfe4);
+  display.sign.material.color.setHex(lit ? 0xffffff : 0xd8dfe4);
+  display.board.material.color.setHex(lit ? 0xffffff : 0xd8dfe4);
 }
 
 /// The crowd waiting at the stops: each figure is the same handful of blocks

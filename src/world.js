@@ -4231,7 +4231,9 @@ function buildTown(parent) {
     ]) {
       const slope = routePoint(house.at, house.lateral + side * 1.7);
       dummy.position.set(slope.x, 5.75, slope.z);
-      dummy.rotation.set(0, yaw, side * 0.62);
+      // Each slope rises toward the ridge over the middle of the house, so
+      // the two of them meet at a peak rather than in a valley.
+      dummy.rotation.set(0, yaw, -side * 0.62);
       dummy.updateMatrix();
       mesh.setMatrixAt(index, dummy.matrix);
       colour.setHex(ROOFS[index % ROOFS.length]);
@@ -5487,9 +5489,12 @@ export function buildWorld(root, time, weather) {
   // visit, with the works and the site's own lorries about it.
   const district = buildDistrict(world, districtState());
 
-  // The country the line runs through, and the terminus it starts from.
+  // The country the line runs through, and the terminus it starts from: the
+  // Utrecht trainshed stands over the head of the Soest line, where that
+  // service is taken over. The Schiphol line starts out of the tunnel at
+  // Schiphol, so it opens in the country rather than in a station.
   buildLineside(world);
-  buildUtrecht(world, shared);
+  if (lineId() === 'soest') buildUtrecht(world, shared);
 
   // The small things that make a line read as a railway.
   buildLinesideFurniture(world);
@@ -5545,9 +5550,11 @@ export function buildWorld(root, time, weather) {
     }
   }
 
-  // Bilthoven is reached from the car park by a footbridge over the line;
-  // Den Dolder and Soest have their platforms at grade.
-  buildFootbridge(world, 520);
+  // Bilthoven is reached from the car park by a footbridge over the line; Den
+  // Dolder and Soest have their platforms at grade. The Schiphol line's own
+  // bridge stands at Amsterdam Zuid, glazed against the weather.
+  if (lineId() === 'veluwe') buildFootbridge(world, 980, true);
+  else buildFootbridge(world, 520);
 
   // --- signals ------------------------------------------------------------
   const signals = SIGNAL_AT.map((at) => buildSignal(world, at, shared));

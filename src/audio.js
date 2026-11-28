@@ -94,70 +94,430 @@ function playSong() {
 }
 
 // ---------------------------------------------------------------------------
-// the tune: the music the service is worked to when no song file is there
+// the music: the score the service is worked to
 // ---------------------------------------------------------------------------
+//
+// There is no song file in the game, so the music is made of oscillators: a
+// sixteen-bar score in A minor, played two bars at a time so a change of mood
+// is heard within a few seconds. A pad holds the chord, a walking bass tells
+// the bar, a plucked arpeggio runs through it and a tune sits over the top,
+// with a soft pulse under it. A made reverb gives it a room to stand in and a
+// low-pass keeps it under the engine rather than on top of it.
 
-// A cheerful little four-bar turnaround, C, G, Am, F, played as a bass note
-// under an arpeggio through each chord.
-const CHORDS = [
-  [261.63, 329.63, 392.0],
-  [196.0, 246.94, 293.66],
-  [220.0, 261.63, 329.63],
-  [174.61, 220.0, 261.63]
+/// A note of the score by its MIDI number, as a frequency in hertz.
+function hertz(midi) {
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+// The chords the score is built on: three notes over a root an octave below.
+const CHORDS = {
+  Am: { notes: [57, 60, 64] },
+  F: { notes: [53, 57, 60] },
+  C: { notes: [48, 52, 55] },
+  G: { notes: [55, 59, 62] },
+  Dm: { notes: [50, 53, 57] },
+  Em: { notes: [52, 55, 59] }
+};
+
+// Sixteen bars in two halves: the first the tune of the road, the second its
+// answer, and round again for as long as the game is up.
+const SCORE = [
+  'Am', 'F', 'C', 'G', 'Am', 'F', 'G', 'C',
+  'Dm', 'Am', 'Em', 'G', 'F', 'C', 'G', 'Am'
 ];
 
-const BEAT = 60 / 100;
-const BAR = BEAT * 4;
+// The tune over it, bar by bar: the beat it starts on, its note and how long
+// it is held, in beats of four to the bar.
+const MELODY = [
+  [0, 0, 69, 1.5], [0, 1.5, 72, 0.5], [0, 2, 76, 1.5],
+  [1, 0, 72, 1], [1, 1, 69, 1], [1, 2, 65, 2],
+  [2, 0, 67, 1.5], [2, 1.5, 64, 0.5], [2, 2, 67, 2],
+  [3, 0, 74, 2], [3, 2, 71, 1], [3, 3, 67, 1],
+  [4, 0, 69, 1.5], [4, 1.5, 72, 0.5], [4, 2, 76, 1.5],
+  [5, 0, 77, 1.5], [5, 1.5, 76, 0.5], [5, 2, 72, 2],
+  [6, 0, 74, 1], [6, 1, 71, 1], [6, 2, 67, 2],
+  [7, 0, 76, 1], [7, 1, 72, 1], [7, 2, 67, 2],
+  [8, 0, 65, 1.5], [8, 1.5, 69, 0.5], [8, 2, 74, 2],
+  [9, 0, 72, 1.5], [9, 1.5, 71, 0.5], [9, 2, 69, 2],
+  [10, 0, 71, 1.5], [10, 1.5, 67, 0.5], [10, 2, 64, 2],
+  [11, 0, 74, 1], [11, 1, 71, 1], [11, 2, 67, 1], [11, 3, 71, 1],
+  [12, 0, 69, 1.5], [12, 1.5, 72, 0.5], [12, 2, 77, 2],
+  [13, 0, 76, 1.5], [13, 1.5, 74, 0.5], [13, 2, 72, 2],
+  [14, 0, 71, 1], [14, 1, 74, 1], [14, 2, 79, 1.5],
+  [15, 0, 72, 1], [15, 1, 71, 1], [15, 2, 69, 2]
+];
 
-/// One note of the tune, on its own gain, so it sits under the engine.
-function tuneNote(frequency, at, duration, gain, type) {
-  if (!ctx || !tuneGain) return null;
+// What the music is doing: the start screen and the cards are worked to the
+// full score, the cab to a quieter one under the engine, and the night to the
+// sparsest of the three.
+const MOODS = {
+  menu: {
+    level: 0.5,
+    cut: 2600,
+    layers: { pad: 1, bass: 1, pluck: 1, lead: 1, pulse: 1 }
+  },
+  drive: {
+    level: 0.3,
+    cut: 1900,
+    layers: { pad: 0.9, bass: 1, pluck: 0.55, lead: 0.5, pulse: 0.35 }
+  },
+  night: {
+    level: 0.32,
+    cut: 1200,
+    layers: { pad: 1, bass: 0.9, pluck: 0, lead: 0.85, pulse: 0 }
+  }
+};
 
-  const osc = ctx.createOscillator();
+const MUSIC_BEAT = 60 / 96;
+const MUSIC_BAR = MUSIC_BEAT * 4;
+// Bars scheduled in one pass, which is how quickly a change of mood is heard.
+const MUSIC_BARS = 2;
+
+let musicMix = null;
+let musicTone = null;
+let musicMood = 'menu';
+let musicBar = 0;
+let shakerBuffer = null;
+let engineDuck = 0;
+
+/// A hall for the score to stand in, made from noise falling away.
+function reverbImpulse(seconds = 1.7) {
+  const length = Math.max(1, Math.floor(ctx.sampleRate * seconds));
+  const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
+  for (let channel = 0; channel < 2; channel++) {
+    const data = buffer.getChannelData(channel);
+    for (let i = 0; i < length; i++) {
+      const t = i / length;
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 2.6);
+    }
+  }
+  return buffer;
+}
+
+/// A note held through the bar: two sawtooths a few cents apart through their
+/// own filter, so the pad breathes rather than standing still.
+function padVoice(notes, at, duration, gain) {
+  if (!ctx || !musicMix) return null;
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 1500;
+  filter.Q.value = 0.6;
+
   const amp = ctx.createGain();
-  osc.type = type;
-  osc.frequency.value = frequency;
-
   amp.gain.setValueAtTime(0.0001, at);
-  amp.gain.exponentialRampToValueAtTime(gain, at + 0.03);
+  amp.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), at + 0.45);
+  amp.gain.setValueAtTime(Math.max(0.0002, gain), at + Math.max(0.5, duration - 0.35));
   amp.gain.exponentialRampToValueAtTime(0.0001, at + duration);
 
+  filter.connect(amp);
+  amp.connect(musicMix);
+
+  let last = null;
+  for (const note of notes) {
+    for (const detune of [-6, 7]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = hertz(note);
+      osc.detune.value = detune;
+      osc.connect(filter);
+      osc.start(at);
+      osc.stop(at + duration + 0.05);
+      last = osc;
+    }
+  }
+  return last;
+}
+
+/// The bass under the bar: a sine with a little triangle over it, soft enough
+/// to sit under the engine.
+function bassVoice(freq, at, duration, gain) {
+  if (!ctx || !musicMix) return null;
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 520;
+
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.0001, at);
+  amp.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), at + 0.02);
+  amp.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+
+  filter.connect(amp);
+  amp.connect(musicMix);
+
+  const body = ctx.createOscillator();
+  body.type = 'sine';
+  body.frequency.value = freq;
+  body.connect(filter);
+  body.start(at);
+  body.stop(at + duration + 0.05);
+
+  const edge = ctx.createOscillator();
+  edge.type = 'triangle';
+  edge.frequency.value = freq * 2;
+  const edgeGain = ctx.createGain();
+  edgeGain.gain.value = 0.18;
+  edge.connect(edgeGain);
+  edgeGain.connect(filter);
+  edge.start(at);
+  edge.stop(at + duration + 0.05);
+
+  return edge;
+}
+
+/// A plucked note of the arpeggio, panned a little to its side of the line.
+function pluckVoice(freq, at, duration, gain, pan = 0) {
+  if (!ctx || !musicMix) return null;
+
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.0001, at);
+  amp.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), at + 0.008);
+  amp.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+
+  const place = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+  if (place) {
+    place.pan.value = Math.max(-1, Math.min(1, pan));
+    amp.connect(place);
+    place.connect(musicMix);
+  } else {
+    amp.connect(musicMix);
+  }
+
+  const osc = ctx.createOscillator();
+  osc.type = 'triangle';
+  osc.frequency.value = freq;
   osc.connect(amp);
-  amp.connect(tuneGain);
   osc.start(at);
   osc.stop(at + duration + 0.05);
+
+  const shine = ctx.createOscillator();
+  shine.type = 'sine';
+  shine.frequency.value = freq * 2;
+  const shineGain = ctx.createGain();
+  shineGain.gain.value = 0.22;
+  shine.connect(shineGain);
+  shineGain.connect(amp);
+  shine.start(at);
+  shine.stop(at + duration + 0.05);
+
   return osc;
 }
 
-/// Schedules one pass of the tune. The next pass is armed by the last note of
-/// this one, so the loop needs no timer of its own.
-function scheduleTune(startAt) {
-  let last = null;
+/// The tune: a triangle with a little vibrato on it, sitting over the pad.
+function leadVoice(freq, at, duration, gain) {
+  if (!ctx || !musicMix) return null;
 
-  for (let index = 0; index < CHORDS.length; index++) {
-    const chord = CHORDS[index];
-    const barAt = startAt + index * BAR;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 3000;
 
-    last = tuneNote(chord[0] / 2, barAt, BAR * 0.95, 0.09, 'sine');
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.0001, at);
+  amp.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), at + 0.06);
+  amp.gain.setValueAtTime(Math.max(0.0002, gain), at + Math.max(0.08, duration - 0.18));
+  amp.gain.exponentialRampToValueAtTime(0.0001, at + duration);
 
-    for (let step = 0; step < 8; step++) {
-      const note = chord[step % 3] * (step > 3 ? 2 : 1);
-      last = tuneNote(note, barAt + (step * BEAT) / 2, BEAT * 0.55, 0.03, 'triangle');
+  filter.connect(amp);
+  amp.connect(musicMix);
+
+  const osc = ctx.createOscillator();
+  osc.type = 'triangle';
+  osc.frequency.value = freq;
+  osc.connect(filter);
+  osc.start(at);
+  osc.stop(at + duration + 0.05);
+
+  // The vibrato is in cents, a hand's width of it, and it comes in after the
+  // note has spoken rather than with it.
+  const vibrato = ctx.createOscillator();
+  vibrato.type = 'sine';
+  vibrato.frequency.value = 5.1;
+  const depth = ctx.createGain();
+  depth.gain.setValueAtTime(0, at);
+  depth.gain.linearRampToValueAtTime(7, at + 0.22);
+  vibrato.connect(depth);
+  depth.connect(osc.detune);
+  vibrato.start(at);
+  vibrato.stop(at + duration + 0.05);
+
+  return osc;
+}
+
+/// The pulse of the bar: a soft kick on the one and the three, a brushed
+/// shaker on the two and the four.
+function pulseVoice(kind, at, gain) {
+  if (!ctx || !musicMix) return;
+
+  if (kind === 'kick') {
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(118, at);
+    osc.frequency.exponentialRampToValueAtTime(48, at + 0.13);
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0.0001, at);
+    amp.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain * 0.5), at + 0.01);
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.16);
+    osc.connect(amp);
+    amp.connect(musicMix);
+    osc.start(at);
+    osc.stop(at + 0.2);
+    return;
+  }
+
+  if (!shakerBuffer) {
+    const length = Math.floor(ctx.sampleRate * 0.12);
+    shakerBuffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = shakerBuffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 3);
     }
   }
 
-  if (last) last.onended = () => scheduleTune(startAt + CHORDS.length * BAR);
+  const source = ctx.createBufferSource();
+  source.buffer = shakerBuffer;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'highpass';
+  filter.frequency.value = 4200;
+  const amp = ctx.createGain();
+  amp.gain.value = Math.max(0.0002, gain * 0.16);
+  source.connect(filter);
+  filter.connect(amp);
+  amp.connect(musicMix);
+  source.start(at);
 }
 
-/// Starts the tune, which loops for as long as the game is up.
+/// One bar of the score, in the mood in force: every voice it asks for,
+/// scheduled together so the bar is played as one thing.
+function scheduleBar(index, at) {
+  const chord = CHORDS[SCORE[index % SCORE.length]];
+  const mood = MOODS[musicMood] || MOODS.menu;
+  const layers = mood.layers;
+  let tail = null;
+
+  if (layers.pad) {
+    tail = padVoice(chord.notes, at, MUSIC_BAR * 0.98, 0.032 * layers.pad) || tail;
+  }
+
+  if (layers.bass) {
+    const root = chord.notes[0] - 12;
+    bassVoice(hertz(root), at, MUSIC_BAR * 0.44, 0.13 * layers.bass);
+    bassVoice(hertz(root + 7), at + MUSIC_BAR * 0.5, MUSIC_BAR * 0.4, 0.1 * layers.bass);
+  }
+
+  if (layers.pluck) {
+    const pattern = [0, 1, 2, 1, 2, 1, 2, 1];
+    for (let step = 0; step < 8; step++) {
+      const note = chord.notes[pattern[step]] + (step > 3 ? 12 : 0);
+      pluckVoice(
+        hertz(note),
+        at + (step * MUSIC_BEAT) / 2,
+        MUSIC_BEAT * 0.55,
+        0.03 * layers.pluck,
+        step % 2 ? 0.4 : -0.4
+      );
+    }
+  }
+
+  if (layers.lead) {
+    for (const [bar, beat, midi, beats] of MELODY) {
+      if (bar !== index % SCORE.length) continue;
+      leadVoice(
+        hertz(midi),
+        at + beat * MUSIC_BEAT,
+        Math.max(0.12, beats * MUSIC_BEAT * 0.94),
+        0.05 * layers.lead
+      );
+    }
+  }
+
+  if (layers.pulse) {
+    pulseVoice('kick', at, layers.pulse);
+    pulseVoice('kick', at + 2 * MUSIC_BEAT, layers.pulse * 0.8);
+    pulseVoice('shaker', at + MUSIC_BEAT, layers.pulse);
+    pulseVoice('shaker', at + 3 * MUSIC_BEAT, layers.pulse);
+  }
+
+  return tail;
+}
+
+/// Plays the score on from where it was left: the last note of a pass arms the
+/// next one, so the music needs no timer of its own.
+function schedulePass(at) {
+  if (!ctx || !musicMix) return;
+
+  let tail = null;
+  for (let i = 0; i < MUSIC_BARS; i++) {
+    tail = scheduleBar(musicBar + i, at + i * MUSIC_BAR) || tail;
+  }
+  musicBar = (musicBar + MUSIC_BARS) % SCORE.length;
+
+  const next = at + MUSIC_BARS * MUSIC_BAR;
+  if (tail) {
+    tail.onended = () => {
+      if (ctx) schedulePass(Math.max(next, ctx.currentTime + 0.05));
+    };
+  }
+}
+
+/// How loud the music sits, and how much of it is let through: the mood in
+/// force, ducked further while the wheels are loud.
+function applyMusicLevel() {
+  if (!ctx || !tuneGain) return;
+
+  const mood = MOODS[musicMood] || MOODS.menu;
+  const duck = 1 - Math.min(0.5, engineDuck * 0.5);
+  const now = ctx.currentTime;
+
+  tuneGain.gain.setTargetAtTime(mood.level * duck, now, 0.35);
+  if (musicTone) musicTone.frequency.setTargetAtTime(mood.cut, now, 0.6);
+  if (musicGain) musicGain.gain.setTargetAtTime(0.45 * duck, now, 0.35);
+}
+
+/// Picks the music in force: the start screen and the cards are worked to the
+/// whole score, the cab to a quieter one, the night to the sparsest.
+export function setMusicMood(mood = 'menu') {
+  const next = MOODS[mood] ? mood : 'menu';
+  if (next === musicMood) return;
+  musicMood = next;
+  applyMusicLevel();
+}
+
+/// Starts the score, which plays for as long as the game is up.
 export function startTune() {
   if (!ctx || !master || tuneStarted) return;
   tuneStarted = true;
 
+  musicMix = ctx.createGain();
+  musicMix.gain.value = 1;
+
+  musicTone = ctx.createBiquadFilter();
+  musicTone.type = 'lowpass';
+  musicTone.frequency.value = MOODS[musicMood].cut;
+  musicTone.Q.value = 0.4;
+
   tuneGain = ctx.createGain();
-  tuneGain.gain.value = 0.55;
+  tuneGain.gain.value = 0;
+
+  musicMix.connect(musicTone);
+  musicTone.connect(tuneGain);
   tuneGain.connect(master);
-  scheduleTune(ctx.currentTime + 0.2);
+
+  // The hall: a little of the score sent through a made reverb and mixed back
+  // under the dry signal.
+  const hall = ctx.createConvolver();
+  hall.buffer = reverbImpulse();
+  const send = ctx.createGain();
+  send.gain.value = 0.3;
+  const wet = ctx.createGain();
+  wet.gain.value = 0.55;
+  musicTone.connect(send);
+  send.connect(hall);
+  hall.connect(wet);
+  wet.connect(master);
+
+  applyMusicLevel();
+  schedulePass(ctx.currentTime + 0.3);
 }
 
 export function setMuted(value) {
@@ -233,6 +593,11 @@ export function setRailNoise(level) {
   railNoise.last = clamped;
   railNoise.gain.gain.value = clamped;
   railNoise.filter.frequency.value = 240 + clamped * 2800;
+
+  // The wheels are loud when the train is at speed: the score gives way to
+  // them rather than fighting them.
+  engineDuck = clamped / 0.28;
+  applyMusicLevel();
 }
 
 export function click() {

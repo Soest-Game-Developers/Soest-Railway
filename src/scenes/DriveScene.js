@@ -71,6 +71,7 @@ import {
   hornStart,
   hornStop,
   setRailNoise,
+  setMusicMood,
   setMuted,
   isMuted
 } from '../audio.js';
@@ -273,6 +274,7 @@ export class DriveScene extends Scene {
     this.wipers = false;
     this.cabLight = false;
     this.doorsOpen = false;
+    this.doorWarning = false;
     this.dwell = 0;
     this.stationIndex = 0;
     this.stopPhase = 'approach';
@@ -2598,6 +2600,9 @@ export class DriveScene extends Scene {
     this.state = 'running';
     this.keys.clear();
     this.toCab();
+    // The cab is worked to the quieter score, and the night to the sparsest
+    // of the three.
+    setMusicMood(this.timeOfDay && this.timeOfDay.id === 'night' ? 'night' : 'drive');
     this.ui.root.classList.remove('sr-picker-mode');
     this.ui.titleCard.style.display = 'none';
     this.ui.pauseCard.style.display = 'none';
@@ -2619,6 +2624,8 @@ export class DriveScene extends Scene {
     // The driving layer is put away while either card is up, so the cards are
     // read on their own rather than over a half-drawn cab.
     ui.root.classList.toggle('sr-picker-mode', name === 'line' || name === 'picker');
+    // The cards are read to the whole score; the cab takes the quieter one.
+    setMusicMood(name === 'line' || name === 'picker' ? 'menu' : 'drive');
   }
 
   /// Picks what the picker offers: the passenger services, the goods
@@ -2726,6 +2733,7 @@ export class DriveScene extends Scene {
     this.hideTooltip();
     this.setMapOpen(false);
     this.ui.pauseCard.style.display = 'flex';
+    setMusicMood('menu');
   }
 
   resume() {
@@ -2734,6 +2742,7 @@ export class DriveScene extends Scene {
     if (this.panelOpen) this.closeEventPanel(false);
     this.state = 'running';
     this.ui.pauseCard.style.display = 'none';
+    setMusicMood(this.timeOfDay && this.timeOfDay.id === 'night' ? 'night' : 'drive');
   }
 
   /// The pause card's button doubles as a resume; the manager rebuilds the
@@ -3494,7 +3503,18 @@ export class DriveScene extends Scene {
   }
 
   stepTrain(dt) {
-    const power = Math.max(0, this.controller);
+    // The door interlock: with the doors off the closed position the unit
+    // takes no power and is held where it stands, so the platform cannot be
+    // left with the doors open. Only a freight has no doors to hold it.
+    const interlocked = this.doorsOpen && this.working !== 'freight';
+    if (interlocked && this.controller > 0.04 && !this.doorWarning) {
+      this.doorWarning = true;
+      this.flash('Doors open — the power is off until they are shut', 'bad');
+    } else if (!interlocked) {
+      this.doorWarning = false;
+    }
+
+    const power = interlocked ? 0 : Math.max(0, this.controller);
     const brake = Math.max(0, -this.controller);
     const direction = this.reverser;
 
@@ -3511,6 +3531,7 @@ export class DriveScene extends Scene {
     // Climbing works the power out gently from a stand instead of opening it
     // hard, so the wheels do not let go of the rail on the bank.
     this.slipping =
+      !interlocked &&
       slip > 0 &&
       this.driveMode !== 'climb' &&
       !this.emergency &&
@@ -3614,6 +3635,9 @@ export class DriveScene extends Scene {
               : 1);
       this.speed = clamp(next, -ceiling, ceiling);
     }
+
+    // Held at a stand while the doors are open, whatever the bank it is on.
+    if (interlocked) this.speed = 0;
 
     this.distance += this.speed * dt;
 

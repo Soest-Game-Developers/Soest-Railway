@@ -41,10 +41,17 @@ const LINES = {
   veluwe: {
     id: 'veluwe',
     name: 'Schiphol – Utrecht',
+    // Its sweeps are kept in the gaps between its platforms, as the Soest
+    // line's are: Schiphol Airport's platform runs 423 to 618, Amsterdam
+    // Zuid's 918 to 1043, Bijlmer ArenA's 1361 to 1479, Breukelen's 1676 to
+    // 1844, Maarssen's 2204 to 2316 and Utrecht Centraal's 2638 to 2803, and
+    // no curve is laid across any of them.
     curves: [
-      { from: 380, to: 760, rate: -0.30 / 300 },
-      { from: 1180, to: 1520, rate: 0.34 / 280 },
-      { from: 2060, to: 2380, rate: -0.26 / 300 }
+      { from: 660, to: 890, rate: -0.30 / 300 },
+      { from: 1070, to: 1330, rate: 0.32 / 320 },
+      { from: 1500, to: 1650, rate: -0.24 / 240 },
+      { from: 1870, to: 2180, rate: 0.30 / 320 },
+      { from: 2340, to: 2450, rate: -0.26 / 260 }
     ],
     heights: [
       { at: 0, y: 0 },

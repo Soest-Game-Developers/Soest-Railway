@@ -461,8 +461,9 @@ function signTexture(stop) {
   });
 }
 
-/// A stop's timetable: the next few workings off it, and the hour they run.
-function timetableTexture(stop, serviceStart) {
+/// A stop's timetable: the next few workings off it, and the hour they run,
+/// read off the day's own book.
+function timetableTexture(stop, serviceStart, book) {
   return canvasTexture(256, 344, (context, width, height) => {
     context.fillStyle = '#f7f8f9';
     context.fillRect(0, 0, width, height);
@@ -475,9 +476,10 @@ function timetableTexture(stop, serviceStart) {
     context.font = '600 15px system-ui, sans-serif';
     context.fillText('Vertrek', 14, 46);
 
+    const headway = book ? book.headway : 600;
     context.fillStyle = '#2a3340';
     for (let i = 0; i < 4; i++) {
-      const at = Math.round(serviceStart + stop.due + i * 450);
+      const at = Math.round(serviceStart + stop.due + i * headway);
       const hours = Math.floor(((at % 86400) + 86400) % 86400 / 3600);
       const minutes = Math.floor((at % 3600) / 60);
       const face = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
@@ -503,7 +505,7 @@ function timetableTexture(stop, serviceStart) {
 /// `side` is which side of the road they stand on: the kerb side, where the
 /// bus being driven calls, or the other side, where the buses working the
 /// other way call — a pole and its boards there, and nothing more.
-export function buildBusStops(stops, serviceStart = 9 * 3600 + 5 * 60, side = 1) {
+export function buildBusStops(stops, serviceStart = 9 * 3600 + 5 * 60, side = 1, book = null) {
   const group = new THREE.Group();
   const across = (metres) => side * metres;
   const facing = side > 0 ? -Math.PI / 2 : Math.PI / 2;
@@ -565,7 +567,7 @@ export function buildBusStops(stops, serviceStart = 9 * 3600 + 5 * 60, side = 1)
     // The timetable, on the pole under the sign, read from the road.
     const board = new THREE.Mesh(
       new THREE.PlaneGeometry(0.92, 1.24),
-      new THREE.MeshBasicMaterial({ map: timetableTexture(stop, serviceStart) })
+      new THREE.MeshBasicMaterial({ map: timetableTexture(stop, serviceStart, book) })
     );
     board.position.set(across(ROAD_HALF + 0.88), 1.55, -0.03);
     board.rotation.y = facing;
@@ -710,7 +712,20 @@ export function paintStopDisplay(display, state) {
 
     context.fillStyle = lit ? '#dbe8f5' : '#2a3340';
     context.font = '600 15px system-ui, sans-serif';
-    context.fillText(row.connection, 98, y);
+    context.fillText(row.connection, 94, y);
+
+    // The delay the working has run up, read off the clock: it is only said
+    // of a bus that is late, so an on-time one is left plain.
+    if (row.delay) {
+      context.textAlign = 'right';
+      context.fillStyle =
+        row.delay === 'op tijd'
+          ? lit ? '#8ef0c0' : '#1f7a4a'
+          : lit ? '#ff9c8a' : '#a33a26';
+      context.font = 'bold 15px system-ui, sans-serif';
+      context.fillText(row.delay, width - 16, y);
+      context.textAlign = 'left';
+    }
 
     if (index < Math.min(rows.length, 3) - 1) {
       context.fillStyle = lit ? 'rgba(255, 255, 255, 0.14)' : 'rgba(29, 63, 140, 0.16)';

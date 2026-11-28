@@ -29,6 +29,47 @@ export const ROUTE = {
   limit: 50
 };
 
+/// The books the road is worked to: how often a bus leaves each stop, which is
+/// what the whole road is timed by.
+///
+/// The day's book is the hour's own — a service every ten minutes in the rush,
+/// fewer in the evening and through the night, and the Sunday and holiday book
+/// beside them — and the workings at a stop are read off it.
+export const BOOKS = [
+  { id: 'rush', name: 'Rush hour', headway: 600, note: 'a bus every ten minutes' },
+  { id: 'evening', name: 'Evening', headway: 1200, note: 'a bus every twenty minutes' },
+  { id: 'night', name: 'Night', headway: 1800, note: 'a bus every half hour' },
+  {
+    id: 'holiday',
+    name: 'Holiday',
+    headway: 1200,
+    note: 'the Sunday and holiday book'
+  }
+];
+
+/// The book a run is worked to: the hour it is taken out in, and whether the
+/// day is a Sunday or a holiday.
+export function bookFor(timeOfDay = 'morning', holiday = false) {
+  if (holiday) return BOOKS[3];
+  if (timeOfDay === 'night') return BOOKS[2];
+  if (timeOfDay === 'morning') return BOOKS[0];
+  return BOOKS[1];
+}
+
+/// The hour a working is booked off a stop: the one the road starts with, and
+/// the ones after it by the day's own headway.
+export function bookedOff(stop, serviceStart, book, number = 0) {
+  const headway = book ? book.headway : BOOKS[0].headway;
+  return serviceStart + stop.due + number * headway;
+}
+
+/// A working's delay, worked out from the clock: how many minutes the service
+/// clock has run past the time it was booked off the stop.
+export function delayAt(serviceStart, stop, book, clock, number = 0) {
+  const booked = bookedOff(stop, serviceStart, book, number);
+  return Math.max(0, Math.round((serviceStart + clock - booked) / 60));
+}
+
 /// The stops between the stations, where the town will be laid out.
 const BETWEEN = ['Polderweg', 'Kerkplein', 'Soestdijk', 'Baarnseweg'];
 

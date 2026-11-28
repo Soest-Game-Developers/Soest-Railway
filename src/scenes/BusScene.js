@@ -13,7 +13,16 @@ import * as THREE from 'three';
 import { Scene } from '../scene.js';
 import { ROUTE_LENGTH, routeCurvature } from '../route.js';
 import { buildWorld, setWorldLine, setWorking, setEventDay, TIMES, WEATHERS } from '../world.js';
-import { ROUTE, LANE, KERB, buildStops, busPoint } from '../busroute.js';
+import {
+  ROUTE,
+  LANE,
+  KERB,
+  bookFor,
+  bookedOff,
+  delayAt,
+  buildStops,
+  busPoint
+} from '../busroute.js';
 import {
   AXLE_TO_CENTRE,
   BUS_LIVERIES,
@@ -176,6 +185,11 @@ export class BusScene extends Scene {
     // The day the road is worked on, and the service it is worked as.
     this.timeOfDay = TIMES[Math.floor(Math.random() * TIMES.length)];
     this.weather = WEATHERS[Math.floor(Math.random() * WEATHERS.length)];
+    // The book the road is worked to: the rush hour, the evening, the night,
+    // and the Sunday and holiday book, which the workings at every stop are
+    // read off.
+    this.holiday = Math.random() < 0.2;
+    this.book = bookFor(this.timeOfDay.id, this.holiday);
     this.stops = buildStops(this.timeOfDay.id, 1);
     this.livery = BUS_LIVERIES[Math.floor(Math.random() * BUS_LIVERIES.length)];
     this.startClock = 9 * 3600 + 5 * 60;
@@ -206,11 +220,11 @@ export class BusScene extends Scene {
 
     // The road, its stops and the crowd waiting under them.
     this.root.add(buildBusRoad());
-    this.street = buildBusStops(this.stops, this.startClock);
+    this.street = buildBusStops(this.stops, this.startClock, 1, this.book);
     this.root.add(this.street.group);
     // The other side of the road: the poles the buses working the other way
     // call at, so the traffic going the other way has stops of its own.
-    this.farSide = buildBusStops(this.stops, this.startClock, -1);
+    this.farSide = buildBusStops(this.stops, this.startClock, -1, this.book);
     this.root.add(this.farSide.group);
 
     // The real-time displays at the stops, on both sides of the road: the next
@@ -566,7 +580,9 @@ export class BusScene extends Scene {
       if (Math.abs(display.stop.at - this.distance) > 340) continue;
 
       const rows = this.displayRows(display.stop);
-      const stamp = `${rows.map((row) => row.time + row.connection).join('|')}${lit ? 'lit' : 'day'}`;
+      const stamp =
+        `${rows.map((row) => row.time + row.connection + row.delay).join('|')}` +
+        (lit ? 'lit' : 'day');
       if (this.displayStamps.get(display) === stamp) continue;
       this.displayStamps.set(display, stamp);
       paintStopDisplay(display, { rows, lit });
@@ -580,9 +596,12 @@ export class BusScene extends Scene {
     const connection = this.connectionOf(stop);
     const rows = [];
     for (let i = 0; i < 3; i++) {
+      const booked = bookedOff(stop, this.startClock, this.book, i);
+      const late = delayAt(this.startClock, stop, this.book, this.clock, i);
       rows.push({
-        time: clockFace(this.startClock + stop.due + i * 450 + this.late),
-        connection
+        time: clockFace(booked),
+        connection,
+        delay: late > 0 ? `+${late}` : 'op tijd'
       });
     }
     return rows;
@@ -1132,9 +1151,14 @@ export class BusScene extends Scene {
         this.stopPhase === 'stopped'
           ? 'At the stop'
           : `in ${Math.max(0, Math.round(stop.at - this.distance))} m`;
+      // The time the working is booked at the stop, and the delay the road
+      // has carried on from the stop before it.
+      const booked = clockFace(bookedOff(stop, this.startClock, this.book));
+      const late = Math.max(0, Math.round(this.late / 60));
       ui.next.textContent =
         `Next stop · ${stop.name}\n` +
-        `${where} · due ${clockFace(this.startClock + stop.due)}`;
+        `${where} · due ${booked}\n` +
+        `${this.book.name} · ${late > 0 ? `${late} min late` : 'on time'}`;
     } else {
       ui.next.textContent = 'The last stop has been worked';
     }

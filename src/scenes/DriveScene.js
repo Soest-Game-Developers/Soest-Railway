@@ -877,6 +877,7 @@ export class DriveScene extends Scene {
     // away, and the side of it is scrubbed with the pointer.
     this.ui.resultCleanButton.addEventListener('click', () => this.openWash());
     this.ui.washDone.addEventListener('click', () => this.closeWash());
+    this.ui.handoverButton.addEventListener('click', () => this.handOverTheDesk());
     this.ui.resultBoardButton.addEventListener('click', () => this.openBoard());
     this.ui.resultLogButton.addEventListener('click', () => this.openLog());
     this.ui.logBackButton.addEventListener('click', () => this.closeLog());
@@ -1331,6 +1332,15 @@ export class DriveScene extends Scene {
         else if (code === 'ArrowRight' || code === 'KeyD') this.stepPanelAt(this.panelRow, 1);
         else if (code === 'Enter' || code === 'Space') {
           this.closeEventPanel(true);
+        }
+        return;
+      }
+
+      // The handover at the terminus is answered on the Enter, and on the
+      // stone of the card's own button.
+      if (this.handover) {
+        if (code === 'Enter' || code === 'Space' || code === 'KeyE') {
+          this.handOverTheDesk();
         }
         return;
       }
@@ -4165,11 +4175,10 @@ export class DriveScene extends Scene {
     this.arrivalKind = 'none';
 
     if (this.stationIndex >= STATIONS.length) {
-      // Every platform has been worked: in a service the unit is put away in
-      // the depot, and the run is over only when that is done. A freight has
-      // nowhere to be put away, so its run ends with the last yard.
-      if (this.mode === 'service' && this.working !== 'freight') this.beginShunt();
-      else this.finish();
+      // Every platform has been worked: at the terminus the desk is handed to
+      // the relief driver, and only then is the unit put away in the depot —
+      // or, for a freight, the run is over with the last yard.
+      this.beginHandover();
       return;
     }
     this.flash(`Next stop ${STATIONS[this.stationIndex].name}`, 'info');
@@ -4515,6 +4524,69 @@ export class DriveScene extends Scene {
       this.flash('Overload — power cut · bring the handle back', 'bad');
       haptic('spad');
     }
+  }
+
+  /// The last platform has been worked: a relief driver comes up to the cab
+  /// and the driver briefs him on the run — the minutes lost, the stops still
+  /// to work and what the unit is doing — before the desk is handed over. The
+  /// same unit carries on, so the line is not left standing while the shift
+  /// changes.
+  beginHandover() {
+    if (this.handover) return;
+
+    const stations = STATIONS;
+    const last = stations[stations.length - 1];
+    const first = stations[0];
+    // The minutes lost on the run, against the time the terminus was booked.
+    const lost = Math.max(0, Math.round((this.clock - (last ? last.due : 0)) / 60));
+    // The stops the relief driver has to work on the way back.
+    const stops = stations.length;
+    const unitWords =
+      `The unit stands with the doors ${this.doorsOpen ? 'open' : 'shut'}, ` +
+      `the brake ${this.controller < -0.05 ? 'on' : 'off'}, ` +
+      (this.unit.steam ? 'the boiler alight' : 'the pantograph up');
+
+    this.handover = {
+      then:
+        this.mode === 'service' && this.working !== 'freight'
+          ? () => this.beginShunt()
+          : () => this.finish()
+    };
+
+    this.ui.handoverBrief.forEach((entry) => {
+      if (entry.id === 'minutes') {
+        entry.row.textContent = lost > 0
+          ? `The run lost ${lost} min at the stops`
+          : 'The run was kept to the book, not a minute lost';
+      } else if (entry.id === 'stops') {
+        entry.row.textContent =
+          `The ${first ? first.name : 'return'} working is ${stops} stops to work`;
+      } else {
+        entry.row.textContent = unitWords;
+      }
+    });
+    this.ui.handoverCard.style.display = 'flex';
+    // The unit is brought to a stand for the change of driver.
+    this.setController(-1);
+    this.flash('The relief driver is at the cab — press Enter to hand over', 'info');
+    chime();
+    haptic('tick');
+  }
+
+  /// The desk is handed over: a brief that names all three earns its point,
+  /// and the relief driver takes the same unit on.
+  handOverTheDesk() {
+    if (!this.handover) return;
+    const then = this.handover.then;
+    this.handover = null;
+    this.ui.handoverCard.style.display = 'none';
+    this.score += 20;
+    this.log.push({ label: 'Briefed the relief driver', points: 20 });
+    this.flash('Desk handed over · +20', 'good');
+    successTone();
+    haptic('switchClick');
+    click();
+    then();
   }
 
   /// The depot shunt at Baarn: draw forward off the platform to the shunt

@@ -594,6 +594,30 @@ export function buildHUD(stations, lines) {
   const washDone = make('button', 'sr-button', washPanel, 'Done');
   washDone.type = 'button';
 
+  // The handover at the terminus: the relief driver comes up to the cab, the
+  // run is briefed on in three lines, and the desk is handed over.
+  const handoverCard = card('sr-card-handover');
+  make('div', 'sr-picker-kicker', handoverCard, 'Relief driver');
+  make('h2', 'sr-card-heading', handoverCard, 'Handing over the desk');
+  const handoverRows = make('div', 'sr-handover-rows', handoverCard);
+  const handoverBrief = ['minutes', 'stops', 'unit'].map((id) => ({
+    id,
+    row: make('p', 'sr-handover-row', handoverRows, '')
+  }));
+  const handoverButton = make(
+    'button',
+    'sr-button',
+    handoverCard,
+    'Hand over the desk'
+  );
+  handoverButton.type = 'button';
+  make(
+    'p',
+    'sr-card-hint',
+    handoverCard,
+    'The relief driver takes the same unit on'
+  );
+
   // The best runs kept on the device, a card of its own from the result.
   const boardCard = card('sr-card-board');
   make('h2', 'sr-card-heading', boardCard, 'Best runs');
@@ -988,6 +1012,9 @@ export function buildHUD(stations, lines) {
     washPanel,
     washNote,
     washDone,
+    handoverCard,
+    handoverBrief,
+    handoverButton,
     resultBoardButton,
     resultLogButton,
     resultRecordButton,

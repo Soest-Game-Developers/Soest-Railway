@@ -2715,6 +2715,27 @@ html, body {
   margin-bottom: 0;
 }
 
+/* The handover at the terminus: three lines of the brief, then the button. */
+.sr-handover-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 14px 0 18px;
+  width: 100%;
+}
+
+.sr-handover-row {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid rgba(120, 172, 226, 0.22);
+  border-radius: 11px;
+  background: rgba(16, 28, 44, 0.7);
+  color: #eef4fa;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+
 /* The wash: a strip over the picture with how much of the unit is clean. */
 .sr-wash {
   display: none;

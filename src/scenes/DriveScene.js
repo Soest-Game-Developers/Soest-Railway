@@ -709,14 +709,15 @@ export class DriveScene extends Scene {
       entry.row.addEventListener('click', () => this.takeLine(id));
     });
 
-    // Each line is worked by its own stock: the Veluwe line by the Protos,
-    // the Soest line by the three Dutch units.
-    const own = this.line === 'veluwe' ? 'protos' : null;
-    this.ui.unitRows.forEach((entry, index) => {
-      const unit = UNITS[index];
-      const mine = own ? unit.id === own : unit.id !== 'protos';
-      entry.row.style.display = mine ? '' : 'none';
-    });
+    // Every road is worked by the whole fleet: the same units are offered
+    // whichever line is picked, so a class is never kept off a line it can
+    // work. A line has a unit that belongs on it, and that one is the run
+    // the picker opens on.
+    const protos = UNITS.findIndex((unit) => unit.id === 'protos');
+    for (const entry of this.ui.unitRows) entry.row.style.display = '';
+    if (this.unitIndex === null || this.unitIndex === undefined) {
+      this.unitIndex = this.line === 'veluwe' && protos >= 0 ? protos : 0;
+    }
     this.ui.lineBackButton.addEventListener('click', () => this.backToLine());
     this.ui.startButton.addEventListener('click', () => this.begin());
     this.ui.tutorialButton.addEventListener('click', () => this.startMode('tutorial'));

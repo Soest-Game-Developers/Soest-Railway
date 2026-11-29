@@ -525,6 +525,15 @@ export function buildHUD(stations, lines) {
     'Signal box'
   );
   boxButton.type = 'button';
+  // And the box at the terminus, which is reached from the desk once the last
+  // platform has been worked and the unit is being put away.
+  const depotBoxButton = make(
+    'button',
+    'sr-button sr-button-quiet sr-box-button',
+    pauseCard,
+    'Depot box'
+  );
+  depotBoxButton.type = 'button';
 
   // The sounds the player can turn off and on: the score, the wheels, the
   // horns, the warnings and the voice of the stations.
@@ -659,6 +668,22 @@ export function buildHUD(stations, lines) {
   const boxNote = make('p', 'sr-card-hint', boxCard, '');
   const boxBackButton = make('button', 'sr-button', boxCard, 'Back to the desk');
   boxBackButton.type = 'button';
+
+  // The box at the terminus: the yard on its own frame, with its own levers
+  // for the depot roads and the signals over them.
+  const depotBoxCard = card('sr-card-box');
+  make('div', 'sr-picker-kicker', depotBoxCard, 'Signal box · Baarn');
+  make('h2', 'sr-card-heading', depotBoxCard, 'The yard');
+  const depotBoxFrame = make('div', 'sr-box-frame', depotBoxCard);
+  const depotBoxSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  depotBoxSvg.setAttribute('class', 'sr-box-svg');
+  depotBoxSvg.setAttribute('viewBox', '0 0 100 34');
+  depotBoxSvg.setAttribute('preserveAspectRatio', 'none');
+  depotBoxFrame.appendChild(depotBoxSvg);
+  const depotBoxLevers = make('div', 'sr-box-levers', depotBoxCard);
+  const depotBoxNote = make('p', 'sr-card-hint', depotBoxCard, '');
+  const depotBoxBackButton = make('button', 'sr-button', depotBoxCard, 'Back to the desk');
+  depotBoxBackButton.type = 'button';
 
   // The best runs kept on the device, a card of its own from the result.
   const boardCard = card('sr-card-board');
@@ -1004,6 +1029,7 @@ export function buildHUD(stations, lines) {
     pauseCard,
     resumeButton,
     boxButton,
+    depotBoxButton,
     soundButtons,
     panelButton,
     photoButton,
@@ -1063,6 +1089,11 @@ export function buildHUD(stations, lines) {
     boxLevers,
     boxNote,
     boxBackButton,
+    depotBoxCard,
+    depotBoxSvg,
+    depotBoxLevers,
+    depotBoxNote,
+    depotBoxBackButton,
     handoverCard,
     handoverBrief,
     handoverButton,

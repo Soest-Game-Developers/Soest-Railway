@@ -602,6 +602,12 @@ export class DriveScene extends Scene {
     this.boxHolds = new Map();
     this.boxPunished = new Set();
     this.boxRoad = 0;
+    // The box at the terminus: the yard road the unit is being put away on,
+    // and the signal over it, which is set by hand from the frame.
+    this.depotBoxOpen = false;
+    this.depotRoad = 1;
+    this.depotSignal = 'danger';
+    this.depotPunished = new Set();
     for (const junction of this.junctions) {
       junction.setFrozen(this.pointsFrozen);
     }
@@ -932,6 +938,14 @@ export class DriveScene extends Scene {
       this.openSignalBox();
     });
     this.ui.boxBackButton.addEventListener('click', () => this.closeSignalBox());
+    // The box at the terminus, from the pause card.
+    this.ui.depotBoxButton.addEventListener('click', () => {
+      this.resume();
+      this.openDepotBox();
+    });
+    this.ui.depotBoxBackButton.addEventListener('click', () =>
+      this.closeDepotBox()
+    );
     this.ui.handoverButton.addEventListener('click', () => this.handOverTheDesk());
     this.ui.resultBoardButton.addEventListener('click', () => this.openBoard());
     this.ui.resultLogButton.addEventListener('click', () => this.openLog());
@@ -1391,7 +1405,11 @@ export class DriveScene extends Scene {
         return;
       }
 
-      // The box is left with the Escape.
+      // Either box is left with the Escape.
+      if (this.depotBoxOpen) {
+        if (code === 'Escape') this.closeDepotBox();
+        return;
+      }
       if (this.boxOpen) {
         if (code === 'Escape' || code === 'Backslash') this.closeSignalBox();
         return;
@@ -3616,6 +3634,175 @@ export class DriveScene extends Scene {
       sound.button.classList.toggle('sr-sound-on', on);
       sound.button.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // the box at the terminus: the yard set by hand on its own frame
+  // -------------------------------------------------------------------------
+
+  /// The yard at the terminus, drawn on its own frame: the three roads, the
+  /// shed, the stop board, the mark and the turntable, with the unit on it.
+  renderDepotBox() {
+    const ui = this.ui;
+    const depot = this.depot;
+    const svg = ui.depotBoxSvg;
+    const ns = 'http://www.w3.org/2000/svg';
+    svg.replaceChildren();
+
+    const add = (tag, attrs, text) => {
+      const node = document.createElementNS(ns, tag);
+      for (const [key, value] of Object.entries(attrs)) {
+        node.setAttribute(key, String(value));
+      }
+      if (text !== undefined) node.textContent = text;
+      svg.appendChild(node);
+      return node;
+    };
+
+    // The yard, measured along the line from the buffer stop to the turntable.
+    const from = depot.bufferAt - 30;
+    const to = depot.turnAt + 12;
+    const xOf = (at) => 2 + ((at - from) / (to - from)) * 96;
+
+    for (let road = 0; road < 3; road++) {
+      const y = 9 + road * 6;
+      // The road the unit will be put away on is the one lit.
+      const chosen = road + 1 === this.depotRoad;
+      add('line', {
+        x1: 2,
+        y1: y,
+        x2: 98,
+        y2: y,
+        stroke: chosen ? '#ffd98a' : '#7f97b4',
+        'stroke-width': chosen ? 1.4 : 1
+      });
+      add(
+        'text',
+        { x: 1.5, y: y - 2, fill: chosen ? '#ffd98a' : '#7f97b4', 'font-size': 3 },
+        `Road ${road + 1}`
+      );
+    }
+
+    // The shed over the roads, the board and the mark the unit is put at.
+    add('rect', {
+      x: xOf(depot.shedFrom),
+      y: 5.5,
+      width: xOf(depot.shedTo) - xOf(depot.shedFrom),
+      height: 16,
+      fill: 'rgba(120, 172, 226, 0.12)',
+      stroke: '#7f97b4',
+      'stroke-width': 0.8
+    });
+    for (const [at, label] of [
+      [depot.boardAt, 'board'],
+      [depot.markAt, 'mark']
+    ]) {
+      const x = xOf(at);
+      add('circle', { cx: x, cy: 17, r: 1.5, fill: '#93a9c0' });
+      add(
+        'text',
+        { x, y: 31, fill: '#7f97b4', 'font-size': 3, 'text-anchor': 'middle' },
+        label
+      );
+    }
+
+    // The turntable at the end of the yard.
+    add('circle', {
+      cx: xOf(depot.turnAt),
+      cy: 17,
+      r: 4,
+      fill: 'none',
+      stroke: '#7f97b4',
+      'stroke-width': 0.9
+    });
+
+    // The unit being put away, on the road it is standing on.
+    const unitX = xOf(Math.max(from, Math.min(to, this.distance)));
+    add('rect', {
+      x: unitX - 2.6,
+      y: 8.2 + (this.depotRoad - 1) * 6,
+      width: 5.2,
+      height: 2,
+      rx: 0.7,
+      fill: '#ffd98a'
+    });
+
+    // The levers: the road the unit is put away on, and the signal over it.
+    ui.depotBoxLevers.replaceChildren();
+    const lever = (number, label, on, action) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `sr-box-lever${on ? ' sr-box-lever-on' : ''}`;
+      const head = document.createElement('span');
+      head.className = 'sr-box-lever-number';
+      head.textContent = String(number);
+      const text = document.createElement('span');
+      text.className = 'sr-box-lever-label';
+      text.textContent = label;
+      button.append(head, text);
+      button.addEventListener('click', action);
+      ui.depotBoxLevers.append(button);
+    };
+
+    lever(1, `Road points · road ${this.depotRoad}`, true, () =>
+      this.pullDepotPoints()
+    );
+    lever(
+      2,
+      `Depot signal · ${this.depotSignal === 'clear' ? 'off' : 'at danger'}`,
+      this.depotSignal === 'clear',
+      () => this.pullDepotSignal()
+    );
+
+    ui.depotBoxNote.textContent =
+      'Road 2 holds the stored rake · the unit is put away on a free road, with the signal off';
+  }
+
+  /// The box at the terminus is opened once the unit is being put away.
+  openDepotBox() {
+    if (this.state !== 'running' || this.depotBoxOpen) return;
+    if (this.stopPhase !== 'shunt') {
+      this.flash('The yard box is worked once the unit is put away', 'info');
+      return;
+    }
+    this.depotBoxOpen = true;
+    this.ui.depotBoxCard.style.display = 'flex';
+    this.renderDepotBox();
+    click();
+  }
+
+  closeDepotBox() {
+    if (!this.depotBoxOpen) return;
+    this.depotBoxOpen = false;
+    this.ui.depotBoxCard.style.display = 'none';
+    click();
+  }
+
+  /// The road points at the terminus: the road the unit is put away on. Road 2
+  /// is the one the stored rake stands in, so setting the unit into it costs
+  /// the run.
+  pullDepotPoints() {
+    this.depotRoad = (this.depotRoad % 3) + 1;
+    switchClunk();
+    haptic('switchClick');
+    if (this.depotRoad === 2 && !this.depotPunished.has('points')) {
+      this.depotPunished.add('points');
+      this.addPenalty(30, 'Set the road into an occupied siding', true);
+    }
+    this.renderDepotBox();
+  }
+
+  /// The signal over the yard: leaving it off behind the train costs the run.
+  pullDepotSignal() {
+    const clear = this.depotSignal !== 'clear';
+    this.depotSignal = clear ? 'clear' : 'danger';
+    haptic('switchClick');
+    click();
+    if (clear && !this.depotPunished.has('signal')) {
+      this.depotPunished.add('signal');
+      this.addPenalty(25, 'Left the depot signal off behind the train', true);
+    }
+    this.renderDepotBox();
   }
 
   /// Hides every readout and button but the one that brings them back, so

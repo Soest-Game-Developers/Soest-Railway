@@ -4168,20 +4168,31 @@ export class DriveScene extends Scene {
     // to next to nothing when coasting or on the brake. Drawing more than the
     // overhead line can give for too long cuts the power off until the handle
     // is brought back.
-    const draw =
-      Math.max(0, this.controller) *
-      this.unit.power *
-      (this.driveMode === 'eco' ? 760 : this.driveMode === 'speed' ? 1040 : 900) +
-      (this.controller > 0.02 ? Math.abs(this.speed) * 5 : 0);
+    //
+    // A steam engine draws nothing: its power is the fire and the boiler, and
+    // there is no third rail or overhead wire in it to draw a current from.
+    const draw = this.unit.steam
+      ? 0
+      : Math.max(0, this.controller) *
+          this.unit.power *
+          (this.driveMode === 'eco' ? 760 : this.driveMode === 'speed' ? 1040 : 900) +
+        (this.controller > 0.02 ? Math.abs(this.speed) * 5 : 0);
     this.amps += (draw - this.amps) * Math.min(1, dt * 3);
 
-    if (this.amps > TRACTION_LIMIT) {
+    if (this.unit.steam) {
+      this.overload = 0;
+      this.powerCut = false;
+    }
+
+    if (!this.unit.steam && this.amps > TRACTION_LIMIT) {
       this.overload += dt;
-    } else {
+    } else if (!this.unit.steam) {
       this.overload = Math.max(0, this.overload - dt * 1.5);
     }
 
-    if (this.powerCut) {
+    if (this.unit.steam) {
+      // Nothing to cut off, and nothing to restore.
+    } else if (this.powerCut) {
       if (this.controller < 0.05) {
         this.powerCut = false;
         this.flash('Traction current restored', 'good');
@@ -4495,6 +4506,12 @@ export class DriveScene extends Scene {
   /// steadily, and flashes at each neutral section where the wire meets the
   /// pantograph again. It is only in the picture in the outside view.
   updateSparks(dt) {
+    // A steam engine has no pantograph on the wire: there is nothing to
+    // spark and no neutral section to pass.
+    if (this.unit.steam) {
+      this.sparkLevel = 0;
+      return;
+    }
     const wet =
       this.weather.id === 'rain' ||
       this.weather.id === 'snow' ||
@@ -5140,11 +5157,15 @@ export class DriveScene extends Scene {
     ui.limit.classList.toggle('sr-limit-active', limitMph > 0);
     ui.limit.classList.toggle('sr-limit-over', overLimit);
 
-    // The current drawn, red once it is over what the line can give.
-    ui.currentValue.textContent = `${Math.round(running ? this.amps : 0)} A`;
+    // The current drawn, red once it is over what the line can give. A steam
+    // engine is not drawing anything from the line at all, so it reads as a
+    // dash rather than a figure.
+    ui.currentValue.textContent = this.unit.steam
+      ? '—'
+      : `${Math.round(running ? this.amps : 0)} A`;
     ui.currentValue.classList.toggle(
       'sr-current-over',
-      running && (this.amps > TRACTION_LIMIT || this.powerCut)
+      !this.unit.steam && running && (this.amps > TRACTION_LIMIT || this.powerCut)
     );
 
     // The gradient under the wheels, and which way it runs.

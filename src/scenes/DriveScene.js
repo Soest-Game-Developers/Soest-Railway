@@ -166,6 +166,10 @@ const CARGO_LEFT = 60;
 // a train doing the work it is booked for.
 const TRACTION_LIMIT = 1150;
 
+/// How long the signaller's call waits on the telephone before it is counted
+/// against the run.
+const TELEPHONE_SECONDS = 20;
+
 /// The current the unit on this run can draw before the line cuts it off.
 function tractionLimitFor(unit) {
   const power = unit && unit.power ? unit.power : 1;
@@ -608,6 +612,8 @@ export class DriveScene extends Scene {
     this.depotRoad = 1;
     this.depotSignal = 'danger';
     this.depotPunished = new Set();
+    // The signaller's call on the telephone, which is answered or left.
+    this.telephone = null;
     for (const junction of this.junctions) {
       junction.setFrozen(this.pointsFrozen);
     }
@@ -946,6 +952,8 @@ export class DriveScene extends Scene {
     this.ui.depotBoxBackButton.addEventListener('click', () =>
       this.closeDepotBox()
     );
+    // The telephone: answered on its button, or on the O.
+    this.ui.answerButton.addEventListener('click', () => this.answerTelephone());
     this.ui.handoverButton.addEventListener('click', () => this.handOverTheDesk());
     this.ui.resultBoardButton.addEventListener('click', () => this.openBoard());
     this.ui.resultLogButton.addEventListener('click', () => this.openLog());
@@ -1483,6 +1491,8 @@ export class DriveScene extends Scene {
         case 'Slash': this.toggleCleanHud(); break;
         // The box at the junction, where the line is set by hand.
         case 'Backslash': this.openSignalBox(); break;
+        // The signaller's call is taken off the telephone on the O.
+        case 'KeyO': this.answerTelephone(); break;
         // The guard's panel, where the conductor gives his announcements.
         case 'KeyY':
         case 'KeyG': this.openGuardPanel(); break;
@@ -3463,6 +3473,7 @@ export class DriveScene extends Scene {
     this.boxOpen = true;
     this.ui.boxCard.style.display = 'flex';
     this.renderSignalBox();
+    this.ringTelephone();
     this.flash('In the signal box — the line is set by hand from here', 'info');
     click();
   }
@@ -3803,6 +3814,66 @@ export class DriveScene extends Scene {
       this.addPenalty(25, 'Left the depot signal off behind the train', true);
     }
     this.renderDepotBox();
+  }
+
+  // -------------------------------------------------------------------------
+  // the telephone: the signaller calls the box with what the frame is showing
+  // -------------------------------------------------------------------------
+
+  /// The signaller telephones the box as it is opened, with what the frame is
+  /// showing: a signal left off behind the train, the road set against the
+  /// working, the plough still out on the line, or the run losing minutes.
+  ringTelephone() {
+    if (this.telephone) return;
+    const reports = [];
+
+    for (const [index, aspect] of this.boxHolds) {
+      const signal = this.signals[index];
+      if (aspect === 'clear' && signal && this.distance > signal.at) {
+        reports.push(`signal ${index + 1} is off behind you`);
+      }
+    }
+    if (this.boxRoad !== 0) reports.push('the road is set against your working');
+    if (this.ploughWork) reports.push('the plough is still out on the line');
+
+    const ahead = this.stopAhead();
+    const station = ahead >= 0 ? STATIONS[ahead] : null;
+    if (station) {
+      const late = Math.round((this.clock - station.due) / 60);
+      if (late > 0) reports.push(`you are ${late} min late for ${station.name}`);
+    }
+
+    if (!reports.length) return;
+
+    this.telephone = { text: reports[0], clock: TELEPHONE_SECONDS };
+    this.ui.telephone.textContent =
+      `The signaller · ${reports[0]}\nAnswer it · O or the telephone`;
+    this.ui.telephone.style.display = 'block';
+    this.ui.answerButton.style.display = 'block';
+    radioCall();
+    haptic('tick');
+  }
+
+  /// The call is answered: the signaller is told and the desk goes on.
+  answerTelephone() {
+    if (!this.telephone) return;
+    this.telephone = null;
+    this.ui.telephone.style.display = 'none';
+    this.ui.answerButton.style.display = 'none';
+    this.flash('Signaller answered', 'good');
+    click();
+    haptic('switchClick');
+  }
+
+  /// A call left unanswered is a few points off the run.
+  updateTelephone(dt) {
+    if (!this.telephone) return;
+    this.telephone.clock -= dt;
+    if (this.telephone.clock > 0) return;
+    this.telephone = null;
+    this.ui.telephone.style.display = 'none';
+    this.ui.answerButton.style.display = 'none';
+    this.addPenalty(15, 'Left the signaller’s call unanswered', true);
   }
 
   /// Hides every readout and button but the one that brings them back, so
@@ -4727,6 +4798,7 @@ export class DriveScene extends Scene {
       this.bellTimer = 0;
     }
     this.updateWinter(dt);
+    this.updateTelephone(dt);
     // The day's work in the fields, which goes on whatever the train is doing.
     if (this.tractors) this.tractors.update(dt);
     this.updateRoute(dt);
@@ -6295,6 +6367,13 @@ export class DriveScene extends Scene {
       ui.nextEvent.textContent = '';
       ui.nextEvent.classList.remove('sr-shown');
     }
+
+    // While a card is up the driving layer is out of the way, every frame:
+    // a card opened by any path leaves the desk behind it.
+    this.ui.root.classList.toggle(
+      'sr-picker-mode',
+      this.screen === 'line' || this.screen === 'picker'
+    );
 
     ui.clock.textContent = formatClock(this.serviceStart + this.clock);
 

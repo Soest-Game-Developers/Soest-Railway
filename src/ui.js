@@ -60,7 +60,12 @@ export function buildHUD(stations, lines) {
 
   const brand = make('div', 'sr-brand');
   make('div', 'sr-brand-title', brand, 'SOEST RAILWAY');
-  make('div', 'sr-brand-sub', brand, 'Sprinter · Utrecht – Baarn');
+  const brandSub = make(
+    'div',
+    'sr-brand-sub',
+    brand,
+    'Sprinter · Utrecht – Baarn'
+  );
   const clock = make('div', 'sr-brand-clock', brand, '09:00:00');
 
   const lamps = make('div', 'sr-lamps');
@@ -183,7 +188,8 @@ export function buildHUD(stations, lines) {
     'arrow-down',
     'pause',
     'eye-off',
-    'eye'
+    'eye',
+    'phone'
   ]);
   // The way out of the run on a screen with no keyboard: the pause card is
   // one press away from the desk.
@@ -471,7 +477,15 @@ export function buildHUD(stations, lines) {
   multipleButton.setAttribute('aria-pressed', 'false');
   const multipleNote = make('p', 'sr-train-multiple-note', titleCard, '');
 
-  const startButton = make('button', 'sr-button', titleCard, 'Take charge of the train');
+  // The way out of the picker, kept at the foot of the card while its lists
+  // are looked through, so taking the train is always one tap away.
+  const startFooter = make('div', 'sr-card-start', titleCard);
+  const startButton = make(
+    'button',
+    'sr-button',
+    startFooter,
+    'Take charge of the train'
+  );
   startButton.type = 'button';
   // The line can be changed from the departures as well as picked first.
   const lineBackButton = make(
@@ -715,6 +729,16 @@ export function buildHUD(stations, lines) {
   const recordBadges = make('div', 'sr-badges', recordCard);
   const recordBackButton = make('button', 'sr-button', recordCard, 'Back to the result');
   recordBackButton.type = 'button';
+
+  // The telephone: the signaller's call, named over the line with the button
+  // that answers it.
+  const telephone = make('div', 'sr-telephone', root, '');
+  telephone.style.display = 'none';
+  const answerButton = make('button', 'sr-answer-button', root, '');
+  answerButton.type = 'button';
+  answerButton.setAttribute('aria-label', 'Answer the signaller');
+  answerButton.title = 'Answer the signaller';
+  answerButton.style.display = 'none';
 
   // The guard's compartment: a panel small enough to leave the line in sight,
   // floating over the cab while the train is still being worked from the desk.
@@ -1120,6 +1144,8 @@ export function buildHUD(stations, lines) {
     logCard,
     logRows,
     logBackButton,
+    telephone,
+    answerButton,
     guardCard,
     guardLead,
     guardRows,

@@ -1832,7 +1832,9 @@ function buildBrickHalt(group, m) {
 /// rather than running on as two parallel lines for ever.
 function buildUtrechtJunction(parent, at, shared, options = {}) {
   const ownName = options.own || 'BAARN';
-  const branchName = options.branch || 'SCHIPHOL';
+  // The road on the viaduct is the coast line: it leaves Utrecht here for the
+  // dunes and Zandvoort, whichever of the two roads the run itself takes.
+  const branchName = options.branch || 'ZANDVOORT';
 
   const steel = new THREE.MeshStandardMaterial({
     color: 0x9aa3ad,
@@ -1943,12 +1945,14 @@ function buildUtrechtJunction(parent, at, shared, options = {}) {
   };
   board(at - 30, 10.5, ownName, true);
   board(at - 30, 13.6, branchName, false);
+  // And the road itself, named over the viaduct as it leaves.
+  board(at + 74, 22.5, branchName, false);
 
   // The other road: it leaves the station here and climbs away over the town
   // on a viaduct of its own, so the two lines are seen going their own ways.
   layBranch(parent, {
     from: at + 62,
-    length: 520,
+    length: 900,
     start: 8.4,
     sweep: 70,
     rise: 26,
@@ -2026,7 +2030,10 @@ function layBranch(parent, branch) {
     const t = (i + 0.5) / spans;
     const distance = branch.from + branch.length * t;
     const lateral = branch.start + branch.sweep * t * t;
-    const height = branch.rise * Math.pow(t, 1.35);
+    // It climbs away from the station and then runs level on its piers, so the
+    // road is carried across the country rather than climbing for ever.
+    const climb = Math.min(1, t / 0.62);
+    const height = branch.rise * Math.pow(climb, 1.35);
     const point = routePoint(distance, lateral);
 
     // The deck turns with the curve it is laid on, so the viaduct bends away.
@@ -2077,6 +2084,40 @@ function layBranch(parent, branch) {
     mesh.instanceMatrix.needsUpdate = true;
     parent.add(mesh);
   }
+
+  // The far end of the road: it runs into the dunes under a portal, so the
+  // coast line is seen going on into the country rather than stopping in the
+  // air at the end of its viaduct.
+  const endPoint = routePoint(
+    branch.from + branch.length,
+    branch.start + branch.sweep
+  );
+  const endYaw =
+    -endPoint.theta + Math.atan((2 * branch.sweep) / branch.length);
+  const portal = new THREE.Group();
+  portal.position.set(
+    endPoint.x,
+    endPoint.y + branch.rise,
+    endPoint.z
+  );
+  portal.rotation.y = endYaw;
+  parent.add(portal);
+  place(portal, 10.4, 6.6, 1.8, 0, 3.1, 0, branch.deck);
+  place(portal, 7.4, 4.8, 0.5, 0, 2.4, -1.1, branch.rail);
+
+  // The dunes the line runs into, rising over the portal and away.
+  const dune = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(1, 1),
+    new THREE.MeshStandardMaterial({
+      color: 0x6f7f52,
+      roughness: 1,
+      flatShading: true
+    })
+  );
+  dune.position.set(endPoint.x, endPoint.y + 6, endPoint.z);
+  dune.scale.set(58, 30, 46);
+  dune.rotation.y = endYaw;
+  parent.add(dune);
 }
 
 // ---------------------------------------------------------------------------

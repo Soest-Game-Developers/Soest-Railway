@@ -1830,6 +1830,58 @@ function buildBrickHalt(group, m) {
 /// a canopy on iron columns along the platform, and the old platform face
 /// beside the building, out of use and railed off.
 // ---------------------------------------------------------------------------
+// the winter: the drifts the plough takes out of the four-foot
+// ---------------------------------------------------------------------------
+
+/// On a day the line is under snow the drifts lie across the four-foot, and the
+/// plough on the front of the unit takes them out: a drift the train has gone
+/// through is thrown aside, so the line is cleared behind it.
+function buildDrifts(parent) {
+  const group = new THREE.Group();
+  parent.add(group);
+
+  const snow = new THREE.MeshStandardMaterial({
+    color: 0xeef4f8,
+    roughness: 0.95,
+    flatShading: true
+  });
+  const drifts = [];
+
+  for (let i = 0; i < 11; i++) {
+    const at = 190 + i * 250;
+    const point = routePoint(at, 1.8);
+    const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), snow);
+    mesh.position.set(point.x, point.y + 0.25, point.z);
+    mesh.scale.set(5.0, 0.8 + (i % 3) * 0.2, 2.4 + (i % 2) * 0.7);
+    mesh.rotation.y = -point.theta;
+    group.add(mesh);
+    drifts.push({ at, mesh, cleared: false, hit: false });
+  }
+
+  return {
+    drifts,
+    /// The plough has gone through: the drift behind the train is thrown
+    /// aside and the four-foot behind it is clear.
+    update(distance) {
+      for (const drift of drifts) {
+        if (drift.cleared || distance <= drift.at + 2) continue;
+        drift.cleared = true;
+        drift.mesh.visible = false;
+      }
+    },
+    /// The nearest drift still lying ahead, which is what the card names.
+    ahead(distance) {
+      let best = null;
+      for (const drift of drifts) {
+        if (drift.cleared || drift.at < distance) continue;
+        if (!best || drift.at < best.at) best = drift;
+      }
+      return best;
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
 // the throat at Utrecht: the pointwork where the two roads part
 // ---------------------------------------------------------------------------
 
@@ -1974,14 +2026,19 @@ function buildUtrechtJunction(parent, at, shared, options = {}) {
   // The indicator swaps its face with the road that is set, and the signals
   // show it: the points are set for the run before the train is taken.
   let setting = 0;
+  // On a day the line is under snow the pointwork freezes: the blades do not
+  // answer until the ice is worked off them.
+  let frozen = false;
   const apply = () => {
     for (const entry of blades) {
       entry.blade.rotation.y = (setting - 0.5) * 0.1 * entry.side;
     }
     for (const lamp of lamps) {
-      const clear = lamp.road === setting;
-      lamp.material.emissive.setHex(clear ? 0x4fffa0 : 0xff2a1a);
-      lamp.material.emissiveIntensity = clear ? 1.3 : 0.85;
+      const clear = !frozen && lamp.road === setting;
+      lamp.material.emissive.setHex(
+        frozen ? 0x7fd8ff : clear ? 0x4fffa0 : 0xff2a1a
+      );
+      lamp.material.emissiveIntensity = frozen ? 1.2 : clear ? 1.3 : 0.85;
     }
     const white = setting === 1 ? indicators[1] : indicators[0];
     const black = setting === 1 ? indicators[0] : indicators[1];
@@ -1995,10 +2052,23 @@ function buildUtrechtJunction(parent, at, shared, options = {}) {
     to: at + 62,
     road: setting,
     /// The signaller's lever: the road the points are set for, which is the
-    /// road the run is booked on.
+    /// road the run is booked on. They cannot be thrown while they are frozen.
     setRoad(road) {
+      if (frozen) return;
       setting = road === 1 ? 1 : 0;
       apply();
+    },
+    /// Whether the pointwork is frozen, and the ice worked off it.
+    setFrozen(value) {
+      frozen = Boolean(value);
+      apply();
+    },
+    workFree() {
+      frozen = false;
+      apply();
+    },
+    isFrozen() {
+      return frozen;
     },
     update() {}
   };
@@ -6206,7 +6276,10 @@ export function buildWorld(root, time, weather) {
 
   // Snow settles over the whole line when the day turns to it, and the leaves
   // of an autumn day blow across it.
+  // The winter: the snow lies over the line, the drifts lie across the
+  // four-foot, and the plough on the unit takes them out.
   if (weather && weather.id === 'snow') buildSnowCover(world);
+  const plough = weather && weather.id === 'snow' ? buildDrifts(world) : null;
   if (weather && weather.id === 'leaf') buildLeafCover(world);
 
   // And what the year itself leaves lying along it: blossom, drifts or snow.
@@ -6293,6 +6366,7 @@ export function buildWorld(root, time, weather) {
     bridge,
     district,
     junctions,
+    plough,
     yards
   };
 }

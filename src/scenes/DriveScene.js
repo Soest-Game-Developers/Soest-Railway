@@ -569,9 +569,17 @@ export class DriveScene extends Scene {
     // The river bridge on the line ahead, and the cars working its far bank.
     this.bridgeInfo = LANDMARKS.bridge || null;
     this.bridge = world.bridge || null;
+    // The drifts the plough takes out of the four-foot, on a day of snow.
+    this.ploughWork = world.plough || null;
     // The pointwork at the throat: the run takes the road it was booked on,
-    // which the switch is set for before the train is taken.
+    // which the switch is set for before the train is taken. On a day of snow
+    // the pointwork is frozen and the ice has to be worked off it.
     this.junctions = world.junctions || [];
+    this.pointsFrozen = this.weather.id === 'snow';
+    this.frozenWarned = false;
+    for (const junction of this.junctions) {
+      junction.setFrozen(this.pointsFrozen);
+    }
     // The new district going up past the town, a stage further on with
     // every service that is worked.
     this.district = world.district || null;
@@ -1366,7 +1374,12 @@ export class DriveScene extends Scene {
         // the E, the doors on the F beside it, and the AWS reset on the K.
         case 'KeyE': this.toggleEmergency(); break;
         case 'KeyF': this.toggleDoors(); break;
-        case 'KeyK': this.resetAWS(); break;
+        // The K resets the AWS, and works the ice off the frozen points of
+        // a snow day, which is the same hand on the same sort of job.
+        case 'KeyK':
+          if (this.pointsFrozen) this.workThePoints();
+          else this.resetAWS();
+          break;
         case 'KeyL': this.toggleHeadlights(); break;
         case 'KeyV': this.toggleWipers(); break;
         case 'KeyC': this.toggleCabLight(); break;
@@ -4260,6 +4273,7 @@ export class DriveScene extends Scene {
     } else {
       this.bellTimer = 0;
     }
+    this.updateWinter(dt);
     this.updateRoute(dt);
     this.updateRadio(dt);
     this.crowd.update(dt);
@@ -4931,6 +4945,56 @@ export class DriveScene extends Scene {
     this.sparkLevel = spark;
   }
 
+  /// The winter: the plough takes the drifts out of the four-foot as the
+  /// unit goes through them, and the pointwork at the throat is frozen until
+  /// the ice is worked off it.
+  updateWinter(dt) {
+    if (this.ploughWork) {
+      this.ploughWork.update(this.distance);
+      const drift = this.ploughWork.ahead(this.distance);
+      if (drift && !drift.hit && this.distance > drift.at - 2.5) {
+        drift.hit = true;
+        // The plough throws the drift aside: a jolt through the unit and a
+        // few points off the run.
+        this.speed *= 0.45;
+        this.addPenalty(30, 'Drove into a drift', true);
+        this.flash('The plough takes a drift · the four-foot is clear', 'warn');
+        haptic('impact');
+        failTone();
+      }
+    }
+
+    // The points are frozen: the road cannot be worked and the unit is held
+    // at them until the ice is off.
+    if (!this.pointsFrozen) return;
+    for (const junction of this.junctions) {
+      if (this.distance < junction.from - 10 || this.distance > junction.to) continue;
+      this.distance = junction.from - 10;
+      this.speed = 0;
+      if (!this.frozenWarned) {
+        this.frozenWarned = true;
+        this.flash('The points are frozen — K works the ice off them', 'bad');
+        failTone();
+        haptic('spad');
+      }
+    }
+  }
+
+  /// The ice is worked off the pointwork: the blades answer again and the
+  /// road is made for the unit.
+  workThePoints() {
+    if (!this.pointsFrozen) return;
+    this.pointsFrozen = false;
+    this.frozenWarned = false;
+    for (const junction of this.junctions) junction.workFree();
+    switchClunk();
+    haptic('impact');
+    this.score += 20;
+    this.log.push({ label: 'Worked the ice off the points', points: 20 });
+    this.flash('The points are worked free · +20', 'good');
+    successTone();
+  }
+
   updateRoute(dt) {
     for (const signal of this.signals) {
       const remaining = signal.at - this.distance;
@@ -5306,7 +5370,9 @@ export class DriveScene extends Scene {
       // the steam comes up as the handle is opened.
       steam: this.unit.steam
         ? Math.max(0, this.controller) * (0.45 + Math.min(0.55, Math.abs(this.speed) / 16))
-        : 0
+        : 0,
+      // The plough on the nose, on a day the line is under snow.
+      plough: this.weather.id === 'snow'
     });
 
     // The second unit coupled behind the leading one, which is the formation
@@ -5728,10 +5794,23 @@ export class DriveScene extends Scene {
           : crowd && this.boarded >= this.waiting
       );
 
+      // The winter on the card: the drift lying in the four-foot ahead, and
+      // the frozen pointwork that has to be worked before the road will make.
+      if (this.pointsFrozen) {
+        ui.nextBridge.textContent = 'Points frozen at the throat · K works the ice off';
+      } else if (this.ploughWork) {
+        const drift = this.ploughWork.ahead(this.distance);
+        ui.nextBridge.textContent = drift
+          ? `Drift in the four-foot · ${formatDistance(drift.at - this.distance)} ahead`
+          : 'The four-foot is ploughed clear';
+      } else {
+        ui.nextBridge.textContent = '';
+      }
+
       // The river the line crosses on its girder bridge, named on the card as
       // other work ahead is.
       const bridge = this.bridgeInfo;
-      if (bridge) {
+      if (bridge && !this.pointsFrozen && !this.ploughWork) {
         const remaining = bridge.at - this.distance;
         ui.nextBridge.textContent =
           remaining > 0
@@ -5741,7 +5820,7 @@ export class DriveScene extends Scene {
             : remaining > -(bridge.to - bridge.from) / 2 - 25
               ? 'On the river bridge'
               : '';
-      } else {
+      } else if (!this.pointsFrozen && !this.ploughWork) {
         ui.nextBridge.textContent = '';
       }
     } else {

@@ -1030,6 +1030,33 @@ export function buildTrain(unit) {
 
   let doorSlide = 0;
 
+  // The snow plough: a blade across the nose and a wing either side of it,
+  // carried only on a day the line is under snow.
+  const plough = new THREE.Group();
+  const ploughSteel = new THREE.MeshStandardMaterial({
+    color: 0x9aa3ad,
+    roughness: 0.45,
+    metalness: 0.45
+  });
+  const blade = new THREE.Mesh(
+    new THREE.BoxGeometry(2.7, 1.15, 0.45),
+    ploughSteel
+  );
+  blade.position.set(0, 0.78, NOSE_Z - 0.3);
+  blade.rotation.x = -0.42;
+  plough.add(blade);
+  for (const side of [-1, 1]) {
+    const wing = new THREE.Mesh(
+      new THREE.BoxGeometry(1.3, 0.85, 0.4),
+      ploughSteel
+    );
+    wing.position.set(side * 1.6, 0.6, NOSE_Z + 0.35);
+    wing.rotation.set(-0.4, side * 0.55, 0);
+    plough.add(wing);
+  }
+  plough.visible = false;
+  group.add(plough);
+
   return {
     group,
 
@@ -1062,6 +1089,9 @@ export function buildTrain(unit) {
 
       const glow = state.glow || 1.8;
       headlightMaterial.emissiveIntensity = state.headlights ? glow : 0.12;
+
+      // The plough is on the nose on a snow day, and off it again any other.
+      plough.visible = Boolean(state.plough);
 
       // The spark at the wire, which flickers rather than burning steadily.
       const spark = state.spark || 0;

@@ -2674,17 +2674,11 @@ html, body {
   background-image: var(--icon-speaker);
 }
 
-/* The clean screen: the line, and one button to bring the desk back. */
-.sr-hud.sr-clean > * {
+/* The clean screen: the line, and one button to bring the desk back. Only
+   what belongs to the driving desk is put away — a card that is up keeps its
+   own display, and the button stays to bring it all back. */
+.sr-hud.sr-clean > *:not(.sr-card):not(.sr-clean-button) {
   display: none !important;
-}
-
-.sr-hud.sr-clean > .sr-card {
-  display: flex !important;
-}
-
-.sr-hud.sr-clean > .sr-clean-button {
-  display: block !important;
 }
 
 .sr-clean-button {

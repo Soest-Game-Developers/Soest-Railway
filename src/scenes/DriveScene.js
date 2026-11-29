@@ -3110,10 +3110,21 @@ export class DriveScene extends Scene {
     this.flash('Power on with W, or drag the controller in front of you', 'info');
   }
 
+  /// Puts the desk away or brings it back after a pause, so a run that was
+  /// left on the clean screen does not come back to an empty one.
+  showDesk(shown) {
+    if (!this.ui || !this.ui.root) return;
+    this.ui.root.classList.toggle('sr-clean', !shown);
+    this.ui.cleanButton.classList.toggle('sr-clean-on', shown ? false : true);
+  }
+
   /// Hides every readout and button but the one that brings them back, so
   /// the line is watched rather than the desk.
   toggleCleanHud() {
     if (!this.ui || !this.ui.root) return;
+    // The clean screen is for the run: a card on the screen keeps the buttons
+    // it needs, so nothing puts the desk away while a card is up.
+    if (this.state !== 'running') return;
     const hidden = this.ui.root.classList.toggle('sr-clean');
     this.ui.cleanButton.classList.toggle('sr-clean-on', hidden);
     this.ui.cleanButton.setAttribute(
@@ -3249,6 +3260,7 @@ export class DriveScene extends Scene {
     this.hideTooltip();
     this.setMapOpen(false);
     this.ui.pauseCard.style.display = 'flex';
+    this.showDesk(true);
     setMusicMood('menu');
   }
 
@@ -3261,6 +3273,9 @@ export class DriveScene extends Scene {
     if (this.panelOpen) this.closeEventPanel(false);
     this.state = 'running';
     this.ui.pauseCard.style.display = 'none';
+    // A run that was paused on the clean screen comes back to the whole desk.
+    this.ui.root.classList.remove('sr-clean');
+    this.ui.cleanButton.classList.remove('sr-clean-on');
     setMusicMood(this.timeOfDay && this.timeOfDay.id === 'night' ? 'night' : 'drive');
   }
 

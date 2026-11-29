@@ -3243,9 +3243,10 @@ export class DriveScene extends Scene {
         })
       );
 
-      // The side of the unit that stands beside the platform, a little ahead
-      // of the nose so the whole coach is in the picture.
-      const point = routePoint(this.distance + 9, -1.7);
+      // The side of the coach that stands beside the platform: the train runs
+      // back from its nose, so the picture is of that coach and not of the
+      // empty line in front of it.
+      const point = routePoint(this.distance - 9, -1.7);
       plane.position.set(point.x, point.y + 2.1, point.z);
       plane.rotation.y = -point.theta - Math.PI / 2;
       plane.name = 'wash';

@@ -110,7 +110,7 @@ export class ExploreScene extends Scene {
   // --- the layer the passenger reads ------------------------------------
 
   buildHud() {
-    registerIcons(['house', 'pause', 'arrow-right']);
+    registerIcons(['house', 'pause', 'arrow-right', 'chevron-up', 'chevron-down', 'chevron-left', 'chevron-right']);
     clearHUD();
 
     const journey = addText('', { left: '18px', top: '18px', ...CARD });
@@ -119,6 +119,15 @@ export class ExploreScene extends Scene {
       bottom: '30px',
       textAlign: 'right',
       maxWidth: 'min(320px, 60vw)',
+      ...CARD
+    });
+    // The board: what is coming, whether it stops, and how long there is.
+    const board = addText('', {
+      left: '50%',
+      top: '18px',
+      transform: 'translateX(-50%)',
+      textAlign: 'center',
+      minWidth: 'min(300px, 78vw)',
       ...CARD
     });
     const notice = addText('', {
@@ -151,14 +160,65 @@ export class ExploreScene extends Scene {
     });
     pause.addEventListener('pointerdown', () => this.togglePause());
 
-    return { journey, panel, notice, action, home, pause };
+    // Walking the platform: the feet and the head, held rather than tapped.
+    const walkButton = (icon, label, style) => {
+      const button = addButton({ icon, label, style });
+      const press = (event) => {
+        event.preventDefault();
+        this.walkHold[label] = 1;
+        button.style.opacity = '0.7';
+      };
+      const release = () => {
+        this.walkHold[label] = 0;
+        button.style.opacity = '1';
+      };
+      button.addEventListener('pointerdown', press);
+      button.addEventListener('pointerup', release);
+      button.addEventListener('pointercancel', release);
+      button.addEventListener('pointerleave', release);
+      return button;
+    };
+    walkButton('chevron-up', 'forward', {
+      position: 'absolute', left: '104px', bottom: '188px', width: '56px', height: '56px'
+    });
+    walkButton('chevron-left', 'left', {
+      position: 'absolute', left: '40px', bottom: '124px', width: '56px', height: '56px'
+    });
+    walkButton('chevron-down', 'back', {
+      position: 'absolute', left: '104px', bottom: '124px', width: '56px', height: '56px'
+    });
+    walkButton('chevron-right', 'right', {
+      position: 'absolute', left: '168px', bottom: '124px', width: '56px', height: '56px'
+    });
+
+    return { journey, panel, notice, board, action, home, pause };
   }
 
   addListeners() {
+    this.keys = this.keys || new Set();
+    this.walk = this.walk || { along: 0, yaw: 0 };
+    this.walkHold = this.walkHold || {};
+    const WALK_KEYS = [
+      'KeyW',
+      'KeyS',
+      'KeyA',
+      'KeyD',
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowRight'
+    ];
+
     this.onKeyDown = (event) => {
       const code = event.code;
       if (['Space', 'Enter', 'KeyH', 'KeyP', 'Escape'].includes(code)) {
         event.preventDefault();
+      }
+      // The keys that walk the platform are held rather than pressed.
+      if (WALK_KEYS.includes(code)) {
+        event.preventDefault();
+        this.keys.add(code);
+        return;
       }
       if (event.repeat) return;
       if (code === 'KeyH') {
@@ -171,9 +231,42 @@ export class ExploreScene extends Scene {
       }
       if (code === 'Space' || code === 'Enter' || code === 'KeyE') this.act();
     };
-    this.onBlur = () => this.keys.clear();
+    this.onKeyUp = (event) => this.keys.delete(event.code);
+    this.onBlur = () => {
+      this.keys.clear();
+      if (this.walkHold) {
+        for (const key of Object.keys(this.walkHold)) this.walkHold[key] = 0;
+      }
+    };
     window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+  }
+
+  /// Walks the platform: the passenger moves along it with W and S, and turns
+  /// their head with A and D, so the platform is walked rather than stood on.
+  walkStep(dt) {
+    const walk = this.walk;
+    const hold = this.walkHold || {};
+    const grip = (code, key) => (this.keys.has(code) || hold[key] ? 1 : 0);
+
+    const forward =
+      grip('KeyW', 'forward') + grip('ArrowUp', 'forward') -
+      (grip('KeyS', 'back') + grip('ArrowDown', 'back'));
+    const turn =
+      grip('KeyA', 'left') + grip('ArrowLeft', 'left') -
+      (grip('KeyD', 'right') + grip('ArrowRight', 'right'));
+
+    if (forward) walk.along += forward * dt * 2.6;
+    if (turn) walk.yaw += turn * dt * 1.25;
+
+    const platform = STATIONS[this.stationIndex] || {};
+    const span = Math.max(10, (platform.length || 100) / 2 - 5);
+    walk.along = Math.max(-span, Math.min(span, walk.along));
+    // The head turns all the way round rather than a quarter either way, so
+     // the whole platform can be looked at while a service is waited for.
+    walk.yaw = ((walk.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) %
+      (Math.PI * 2) - Math.PI;
   }
 
   // --- the services ------------------------------------------------------
@@ -303,6 +396,10 @@ export class ExploreScene extends Scene {
       if (this.state === 'riding') this.updateRide(dt);
     }
 
+    // The platform is walked rather than stood on: the passenger moves along
+    // it and looks about while the service comes in.
+    if (this.state !== 'riding') this.walkStep(dt);
+
     this.positionCamera(dt);
     this.render();
     this.ui.action.disabled = !(this.state === 'arrived' || this.state === 'reached' || this.state === 'won');
@@ -325,7 +422,11 @@ export class ExploreScene extends Scene {
     if (service.speed < 0.2) service.speed = 0;
     service.distance += service.speed * dt;
 
-    const atStand = service.stops && service.speed < 0.3 && Math.abs(gap) < 2;
+    // A service that stops is brought up to the mark rather than allowed to
+    // run through it, and it counts as standing when it is on it.
+    if (service.stops) service.distance = Math.min(service.distance, service.target);
+    const atStand =
+      service.stops && service.speed < 1.4 && Math.abs(gap) < 3;
 
     if (service.stops && atStand && this.state === 'waiting') {
       this.state = 'arrived';
@@ -437,12 +538,25 @@ export class ExploreScene extends Scene {
 
     const platform = STATIONS[this.stationIndex];
     if (!platform) return;
-    // The passenger stands at the platform edge looking back down the line,
-    // which is the way the service comes in.
-    const stand = routePoint(platform.at - 6, -3.3, PLATFORM_TOP + 1.65);
+    const walk = this.walk || { along: 0, yaw: 0 };
+    // The passenger stands at the platform edge, a step up from where they
+    // have walked to, looking back down the line the service comes in by.
+    const at = platform.at - 6 + walk.along;
+    // The passenger waits at the platform edge, in front of the queue that
+    // stands behind them rather than inside it.
+    const stand = routePoint(at, -1.4, PLATFORM_TOP + 1.65);
     camera.position.set(stand.x, stand.y, stand.z);
-    const look = routePoint(platform.at - 90, -2.2, PLATFORM_TOP + 1.5);
-    this.camTarget.set(look.x, look.y, look.z);
+
+    const ahead = routePoint(at - 90, -2.0, PLATFORM_TOP + 1.5);
+    const dx = ahead.x - stand.x;
+    const dz = ahead.z - stand.z;
+    const cos = Math.cos(walk.yaw);
+    const sin = Math.sin(walk.yaw);
+    this.camTarget.set(
+      stand.x + dx * cos + dz * sin,
+      ahead.y,
+      stand.z - dx * sin + dz * cos
+    );
     camera.lookAt(this.camTarget);
   }
 
@@ -489,6 +603,23 @@ export class ExploreScene extends Scene {
 
     ui.panel.textContent = line;
 
+    // The board over the platform: the next service, whether it stops at this
+    // platform, and how far off it is.
+    const service = this.service;
+    const coming =
+      this.state === 'waiting' || this.state === 'arrived' ? service : null;
+    ui.board.textContent =
+      `Next at ${station.name}\n` +
+      (this.state === 'arrived' && service
+        ? `${service.unit.name} · at the platform · ${Math.ceil(this.dwellLeft)}s`
+        : coming
+          ? `${coming.unit.name} · ${
+              coming.stops ? 'stops here' : 'passes through'
+            } · ${formatMetres(station.at - coming.distance)}`
+          : this.state === 'riding'
+            ? `${this.riding.unit.name} · aboard`
+            : '—');
+
     if (this.paused) {
       ui.panel.textContent = 'Paused · P or Escape carries on';
     }
@@ -528,6 +659,7 @@ export class ExploreScene extends Scene {
 
   dispose() {
     window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
     clearHUD();
   }

@@ -2449,7 +2449,9 @@ function buildUtrecht(parent, shared) {
 
   // The platform the train stands at, and the one across the tracks.
   const length = depth - 30;
-  for (const x of [-3.45, 7.6]) {
+  // The island platform serves the third road from its far side, so its edge
+  // stands clear of the rails rather than across them.
+  for (const x of [-3.45, 11.7]) {
     const platform = new THREE.Mesh(
       new THREE.BoxGeometry(3.1, PLATFORM_TOP, length),
       stone
@@ -2905,8 +2907,11 @@ function buildPermanentWay(parent) {
     new THREE.MeshStandardMaterial({ color: 0x5f7f42, roughness: 1 }),
     count
   );
+  // The bed is centred on the three roads together, not on the first of
+  // them, so every road stands on ballast rather than out on the verge.
+  const ROADS_MIDDLE = (TRACK_X[0] + TRACK_X[TRACK_X.length - 1]) / 2;
   const ballastTop = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(11.2, 0.5, step + 0.5),
+    new THREE.BoxGeometry(13.4, 0.5, step + 0.5),
     ballastMaterial,
     count
   );
@@ -2939,21 +2944,23 @@ function buildPermanentWay(parent) {
     const top = point.y - 0.5;
     const bottom = -0.06;
     const height = Math.max(0.12, top - bottom);
-    dummy.position.set(point.x, overWater ? -60 : bottom + height / 2, point.z);
+    const bed = routePoint(distance, ROADS_MIDDLE);
+    dummy.position.set(bed.x, overWater ? -60 : bottom + height / 2, bed.z);
     dummy.rotation.set(0, yaw, 0);
     dummy.scale.set(1, height, 1);
     dummy.updateMatrix();
     earth.setMatrixAt(i, dummy.matrix);
 
-    // The ballast: a level bed, and a shoulder falling away on either side.
-    dummy.position.set(point.x, point.y - 0.28, point.z);
+    // The ballast: a level bed under the three roads, and a shoulder falling
+    // away on either side of it.
+    dummy.position.set(bed.x, point.y - 0.28, bed.z);
     dummy.rotation.set(0, yaw, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     ballastTop.setMatrixAt(i, dummy.matrix);
 
     for (const side of [-1, 1]) {
-      const edge = routePoint(distance, side * 7.0);
+      const edge = routePoint(distance, ROADS_MIDDLE + side * 9.0);
       dummy.position.set(edge.x, overWater ? -60 : point.y - 0.42, edge.z);
       dummy.rotation.set(0, yaw, -side * 0.5);
       dummy.scale.set(1, 1, 1);

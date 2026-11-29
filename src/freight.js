@@ -12,7 +12,9 @@ const WHEEL_RADIUS = 0.45;
 const WHEEL_Y = RAIL_TOP + WHEEL_RADIUS;
 const FAR_ROAD = 8.4;
 /// Where the loop lies, in route metres, and how far off the running line.
-export const LOOP = { from: 1440, to: 1660, lateral: 11.8 };
+// The loop is the middle road, which is laid there: the rake stands in it
+// rather than out on the verge beside the line.
+export const LOOP = { from: 1440, to: 1660, lateral: 4.2 };
 
 const CONTAINERS = [0xb3402f, 0x2f5f8a, 0x3f7a4f, 0xc99a3a, 0x6a6f75, 0x8a4f6a];
 

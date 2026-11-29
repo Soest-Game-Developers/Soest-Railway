@@ -50,6 +50,7 @@ import {
   successTone
 } from '../audio.js';
 import { haptic } from '../haptics.js';
+import { readBusRecord, addBusRun } from '../busrecord.js';
 import { announce } from '../announce.js';
 import {
   arriving,
@@ -141,6 +142,11 @@ export class BusScene extends Scene {
     this.depot = depotFor(this.stops);
     this.putAway = null;
     this.askedPutAway = false;
+    // The minutes of delay the road has carried at the stops, which the
+    // driver's record keeps beside the runs and the passengers.
+    this.delayCarried = 0;
+    this.recordOpen = false;
+    this.record = readBusRecord();
     // The fares sold on board: one for every passenger who comes through the
     // door, printed out of the machine beside the driver.
     this.fares = 0;
@@ -349,7 +355,9 @@ export class BusScene extends Scene {
       'door-open',
       'bell',
       'house',
-      'pause'
+      'pause',
+      'star',
+      'arrow-left'
     ]);
     clearHUD();
 
@@ -438,6 +446,52 @@ export class BusScene extends Scene {
     });
     results.style.display = 'none';
 
+    // The bus driver's record: a card of the runs taken on this device,
+    // reached from the result of a service.
+    const recordCard = addText('', {
+      ...CARD,
+      left: '50%',
+      top: '50%',
+      transform: 'translate(-50%, -50%)',
+      textAlign: 'center',
+      padding: '22px 26px',
+      maxWidth: 'min(520px, 86vw)',
+      minWidth: 'min(420px, 82vw)',
+      fontSize: '14px',
+      lineHeight: '1.9'
+    });
+    recordCard.style.display = 'none';
+
+    const recordButton = addButton({
+      icon: 'star',
+      label: "The bus driver's record",
+      style: {
+        position: 'absolute',
+        width: '56px',
+        height: '56px',
+        left: '50%',
+        top: 'calc(50% + 116px)',
+        transform: 'translateX(-50%)',
+        display: 'none'
+      }
+    });
+    recordButton.addEventListener('pointerdown', () => this.openBusRecord());
+
+    const recordBack = addButton({
+      icon: 'arrow-left',
+      label: 'Back to the result',
+      style: {
+        position: 'absolute',
+        width: '56px',
+        height: '56px',
+        left: '50%',
+        bottom: '28px',
+        transform: 'translateX(-50%)',
+        display: 'none'
+      }
+    });
+    recordBack.addEventListener('pointerdown', () => this.closeBusRecord());
+
     const control = (icon, label, style) =>
       addButton({
         icon,
@@ -512,6 +566,9 @@ export class BusScene extends Scene {
       request,
       requestButton,
       results,
+      recordCard,
+      recordButton,
+      recordBack,
       viewButton,
       steerLeft,
       steerRight,
@@ -588,6 +645,7 @@ export class BusScene extends Scene {
         'KeyB',
         'KeyL',
         'KeyH',
+        'KeyJ',
         'KeyK',
         'KeyP',
         'KeyR',
@@ -597,7 +655,14 @@ export class BusScene extends Scene {
       if (used.includes(code)) event.preventDefault();
 
       if (this.state === 'results') {
-        if (code === 'KeyR' || code === 'Enter' || code === 'Space') this.restart();
+        if (this.recordOpen) {
+          if (code === 'KeyJ' || code === 'Escape' || code === 'Enter') {
+            this.closeBusRecord();
+          }
+          return;
+        }
+        if (code === 'KeyJ') this.openBusRecord();
+        else if (code === 'KeyR' || code === 'Enter' || code === 'Space') this.restart();
         else if (code === 'KeyH') this.goHome();
         return;
       }
@@ -1065,6 +1130,7 @@ export class BusScene extends Scene {
     const deviation = this.clock - stop.due;
     // How late the road is running, which is what the stops ahead show.
     this.late = Math.max(0, Math.min(900, deviation));
+    this.delayCarried += Math.round(this.late / 60);
     // The bus calls the stop it has drawn up at, and everything waiting there.
     this.speak(arriving(stop.name, this.connectionWords(stop), Math.round(this.late / 60)));
     // The machine names the fare stage the bus is standing in.
@@ -1364,6 +1430,40 @@ export class BusScene extends Scene {
     if (onMark && shut && dark && held) this.finish(true);
   }
 
+  /// The bus driver's record, read as a card of its own: the road's name on
+  /// the front, the three figures under it, and the delays carried and the
+  /// passengers carried under those.
+  openBusRecord() {
+    if (this.state !== 'results') return;
+    const record = readBusRecord();
+    this.record = record;
+    this.recordOpen = true;
+    this.ui.results.style.display = 'none';
+    this.ui.recordButton.style.display = 'none';
+    this.ui.recordCard.style.display = 'block';
+    this.ui.recordBack.style.display = 'block';
+    this.ui.recordCard.textContent =
+      `BUS DRIVER'S RECORD\n` +
+      `Lijn ${ROUTE.number} · ${ROUTE.name}\n\n` +
+      `Runs taken · ${record.runs}\n` +
+      `Stops on time · ${record.onTime}\n` +
+      `Best score · ${record.best}\n\n` +
+      `Delays carried · ${record.delay} min\n` +
+      `Passengers carried · ${record.carried}`;
+    click();
+    haptic('tick');
+  }
+
+  closeBusRecord() {
+    if (!this.recordOpen) return;
+    this.recordOpen = false;
+    this.ui.recordCard.style.display = 'none';
+    this.ui.recordBack.style.display = 'none';
+    this.ui.results.style.display = 'block';
+    this.ui.recordButton.style.display = 'block';
+    click();
+  }
+
   finish(cleanPutAway = false) {
     if (this.state === 'results') return;
 
@@ -1379,6 +1479,15 @@ export class BusScene extends Scene {
       this.score += 150;
       this.log.push({ label: 'Put away at the depot', points: 150 });
     }
+    // The run joins the record kept on this device: the stops made on time,
+    // the score, the minutes of delay carried and the passengers carried.
+    this.record = addBusRun({
+      onTime: this.onTime,
+      score: this.score,
+      delay: this.delayCarried,
+      carried: this.carried
+    });
+
     const putAway = cleanPutAway
       ? 'Put away · in the bay, doors shut, lights off, handbrake on · +150'
       : 'Put away · the bus was not left in the bay';
@@ -1397,13 +1506,14 @@ export class BusScene extends Scene {
         this.missedStops === 1 ? '' : 's'
       } run past\n\n` +
       `${putAway}\n\n` +
-      `${rows}\n\nR drives it again · H goes home`;
+      `${rows}\n\nR drives it again · H goes home · J your record`;
     // The run is over: the bus stops saying anything and the stop's screen is
     // left as it stands.
     this.voiceTimer = 0;
     this.voiceWords = null;
 
     this.ui.results.style.display = 'block';
+    this.ui.recordButton.style.display = 'block';
     successTone();
   }
 

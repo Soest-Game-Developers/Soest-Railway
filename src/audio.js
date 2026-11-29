@@ -65,12 +65,61 @@ const CHORDS = {
   Em: { notes: [52, 55, 59] }
 };
 
-// Sixteen bars in two halves: the first the tune of the road, the second its
-// answer, and round again for as long as the game is up.
-const SCORE = [
-  'Am', 'F', 'C', 'G', 'Am', 'F', 'G', 'C',
-  'Dm', 'Am', 'Em', 'G', 'F', 'C', 'G', 'Am'
+// Two pieces, both in A minor so one leads into the other: the day's, which is
+// the tune of the road, and the evening's, which is the same line worked more
+// slowly. They are played one after the other, sixteen bars each.
+const PIECES = [
+  {
+    chords: [
+      'Am', 'F', 'C', 'G', 'Am', 'F', 'G', 'C',
+      'Dm', 'Am', 'Em', 'G', 'F', 'C', 'G', 'Am'
+    ],
+    melody: [
+      [0, 0, 69, 1.5], [0, 1.5, 72, 0.5], [0, 2, 76, 1.5],
+      [1, 0, 72, 1], [1, 1, 69, 1], [1, 2, 65, 2],
+      [2, 0, 67, 1.5], [2, 1.5, 64, 0.5], [2, 2, 67, 2],
+      [3, 0, 74, 2], [3, 2, 71, 1], [3, 3, 67, 1],
+      [4, 0, 69, 1.5], [4, 1.5, 72, 0.5], [4, 2, 76, 1.5],
+      [5, 0, 77, 1.5], [5, 1.5, 76, 0.5], [5, 2, 72, 2],
+      [6, 0, 74, 1], [6, 1, 71, 1], [6, 2, 67, 2],
+      [7, 0, 76, 1], [7, 1, 72, 1], [7, 2, 67, 2],
+      [8, 0, 65, 1.5], [8, 1.5, 69, 0.5], [8, 2, 74, 2],
+      [9, 0, 72, 1.5], [9, 1.5, 71, 0.5], [9, 2, 69, 2],
+      [10, 0, 71, 1.5], [10, 1.5, 67, 0.5], [10, 2, 64, 2],
+      [11, 0, 74, 1], [11, 1, 71, 1], [11, 2, 67, 1], [11, 3, 71, 1],
+      [12, 0, 69, 1.5], [12, 1.5, 72, 0.5], [12, 2, 77, 2],
+      [13, 0, 76, 1.5], [13, 1.5, 74, 0.5], [13, 2, 72, 2],
+      [14, 0, 71, 1], [14, 1, 74, 1], [14, 2, 79, 1.5],
+      [15, 0, 72, 1], [15, 1, 71, 1], [15, 2, 69, 2]
+    ]
+  },
+  {
+    chords: [
+      'Am', 'Em', 'F', 'C', 'Dm', 'Am', 'Em', 'Am',
+      'F', 'C', 'G', 'Em', 'Am', 'F', 'Em', 'Am'
+    ],
+    melody: [
+      [0, 0, 64, 2], [0, 2, 72, 2],
+      [1, 0, 71, 1.5], [1, 1.5, 67, 0.5], [1, 2, 64, 2],
+      [2, 0, 65, 2], [2, 2, 69, 1], [2, 3, 72, 1],
+      [3, 0, 76, 1.5], [3, 1.5, 72, 0.5], [3, 2, 67, 2],
+      [4, 0, 74, 1.5], [4, 1.5, 72, 0.5], [4, 2, 69, 2],
+      [5, 0, 72, 2], [5, 2, 76, 1.5],
+      [6, 0, 71, 2], [6, 2, 64, 1], [6, 3, 67, 1],
+      [7, 0, 69, 4],
+      [8, 0, 77, 1.5], [8, 1.5, 76, 0.5], [8, 2, 74, 2],
+      [9, 0, 72, 1.5], [9, 1.5, 74, 0.5], [9, 2, 76, 2],
+      [10, 0, 74, 2], [10, 2, 71, 1], [10, 3, 67, 1],
+      [11, 0, 76, 2], [11, 2, 71, 1.5],
+      [12, 0, 69, 1.5], [12, 1.5, 72, 0.5], [12, 2, 76, 2],
+      [13, 0, 77, 1.5], [13, 1.5, 76, 0.5], [13, 2, 72, 2],
+      [14, 0, 71, 2], [14, 2, 67, 1.5],
+      [15, 0, 69, 4]
+    ]
+  }
 ];
+
+let musicScore = 0;
 
 // The tune over it, bar by bar: the beat it starts on, its note and how long
 // it is held, in beats of four to the bar.
@@ -336,7 +385,9 @@ function pulseVoice(kind, at, gain) {
 /// One bar of the score, in the mood in force: every voice it asks for,
 /// scheduled together so the bar is played as one thing.
 function scheduleBar(index, at) {
-  const chord = CHORDS[SCORE[index % SCORE.length]];
+  const piece = PIECES[musicScore % PIECES.length];
+  const bars = piece.chords.length;
+  const chord = CHORDS[piece.chords[index % bars]];
   const mood = MOODS[musicMood] || MOODS.menu;
   const layers = mood.layers;
   let tail = null;
@@ -366,8 +417,8 @@ function scheduleBar(index, at) {
   }
 
   if (layers.lead) {
-    for (const [bar, beat, midi, beats] of MELODY) {
-      if (bar !== index % SCORE.length) continue;
+    for (const [bar, beat, midi, beats] of piece.melody) {
+      if (bar !== index % bars) continue;
       leadVoice(
         hertz(midi),
         at + beat * MUSIC_BEAT,
@@ -396,7 +447,9 @@ function schedulePass(at) {
   for (let i = 0; i < MUSIC_BARS; i++) {
     tail = scheduleBar(musicBar + i, at + i * MUSIC_BAR) || tail;
   }
-  musicBar = (musicBar + MUSIC_BARS) % SCORE.length;
+  musicBar = (musicBar + MUSIC_BARS) % PIECES[musicScore % PIECES.length].chords.length;
+  // One piece leads into the other, sixteen bars at a time.
+  if (musicBar === 0) musicScore = (musicScore + 1) % PIECES.length;
 
   const next = at + MUSIC_BARS * MUSIC_BAR;
   if (tail) {
@@ -543,6 +596,54 @@ export function setRailNoise(level) {
   // them rather than fighting them.
   engineDuck = clamped / 0.28;
   applyMusicLevel();
+}
+
+/// The pointwork under the wheels: the two clacks of a bogie running across
+/// the frog, with the low knock of the blades under them.
+export function switchClunk() {
+  if (!ctx || !master) return;
+  const now = ctx.currentTime;
+
+  // A clack is a short burst of noise with the ring taken out of it, which is
+  // what a wheel on a rail joint sounds like from inside the cab.
+  for (const [delay, level] of [[0, 0.2], [0.13, 0.15], [0.26, 0.12]]) {
+    const length = Math.floor(ctx.sampleRate * 0.09);
+    const noise = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = noise.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      const fall = Math.pow(1 - i / length, 2.4);
+      data[i] = (Math.random() * 2 - 1) * fall;
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = noise;
+
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 1500;
+    band.Q.value = 1.1;
+
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(level, now + delay);
+
+    source.connect(band);
+    band.connect(amp);
+    amp.connect(master);
+    source.start(now + delay);
+  }
+
+  // The blades take the weight of the bogie: a low knock under the clacks.
+  const knock = ctx.createOscillator();
+  knock.type = 'sine';
+  knock.frequency.setValueAtTime(96, now);
+  knock.frequency.exponentialRampToValueAtTime(48, now + 0.22);
+  const knockAmp = ctx.createGain();
+  knockAmp.gain.setValueAtTime(0.0001, now);
+  knockAmp.gain.exponentialRampToValueAtTime(0.16, now + 0.012);
+  knockAmp.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+  knock.connect(knockAmp);
+  knockAmp.connect(master);
+  knock.start(now);
+  knock.stop(now + 0.34);
 }
 
 export function click() {

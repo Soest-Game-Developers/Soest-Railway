@@ -73,6 +73,7 @@ import {
   hornStart,
   hornStop,
   setRailNoise,
+  switchClunk,
   setMusicMood,
   setMuted,
   isMuted
@@ -3955,8 +3956,15 @@ export class DriveScene extends Scene {
       }
       this.readHeldKeys(dt);
       this.stepTrain(dt);
-      // The pointwork at the throat, kept where the switch is set for the run.
-      for (const junction of this.junctions) junction.update(dt);
+      // The pointwork at the throat, kept where the switch is set for the
+      // run, and heard as the wheels run across it.
+      for (const junction of this.junctions) {
+        junction.update(dt);
+        if (!junction.heard && this.distance > junction.from + 6) {
+          junction.heard = true;
+          switchClunk();
+        }
+      }
       this.updateSparks(dt);
       this.updateWorld(dt);
       this.updateTutorial();

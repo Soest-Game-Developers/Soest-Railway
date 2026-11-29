@@ -13,21 +13,6 @@ let railNoise = null;
 let hornNodes = null;
 let muted = false;
 
-// The songs the service is run to, played one after the other and round
-// again for as long as the game is up. Drop the two downloads from Suno into
-// assets/ under exactly these names and they play; until then the game simply
-// runs quietly.
-const SONGS = [
-  'assets/soest-railway-song.mp3',
-  'assets/soest-grote-spooravontuur.mp3'
-];
-
-let musicGain = null;
-let musicSource = null;
-let musicBuffers = [];
-let musicIndex = 0;
-let musicStarted = false;
-
 let tuneGain = null;
 let tuneStarted = false;
 
@@ -46,51 +31,12 @@ export function unlockAudio() {
   startMusic();
 }
 
-/// Fetches the two songs and plays them in turn. A browser that cannot
-/// decode one of them still runs the game: it is simply quiet.
-export async function startMusic() {
-  if (!ctx || !master || musicStarted) return;
-  musicStarted = true;
-
-  musicGain = ctx.createGain();
-  musicGain.gain.value = 0.45;
-  musicGain.connect(master);
-
-  for (const path of SONGS) {
-    try {
-      const response = await fetch(path);
-      const data = await response.arrayBuffer();
-      musicBuffers.push(await ctx.decodeAudioData(data));
-    } catch (error) {
-      // The song file is not there yet, or this browser cannot decode it.
-      console.info(`Song not loaded: ${path}`);
-      musicBuffers.push(null);
-    }
-  }
-
-  if (musicBuffers.some((buffer) => buffer)) {
-    playSong();
-  } else {
-    startTune();
-  }
-}
-
-function playSong() {
-  const buffer = musicBuffers[musicIndex];
-  if (!buffer) {
-    musicIndex = (musicIndex + 1) % SONGS.length;
-    if (musicBuffers.some((entry) => entry)) playSong();
-    return;
-  }
-
-  musicSource = ctx.createBufferSource();
-  musicSource.buffer = buffer;
-  musicSource.connect(musicGain);
-  musicSource.onended = () => {
-    musicIndex = (musicIndex + 1) % SONGS.length;
-    playSong();
-  };
-  musicSource.start();
+/// Starts the music the game is worked to. The score is the one the game
+/// ships with: it is made of oscillators, so there is nothing to fetch and
+/// nothing to fail to load.
+export function startMusic() {
+  if (!ctx || !master) return;
+  startTune();
 }
 
 // ---------------------------------------------------------------------------
@@ -471,7 +417,6 @@ function applyMusicLevel() {
 
   tuneGain.gain.setTargetAtTime(mood.level * duck, now, 0.35);
   if (musicTone) musicTone.frequency.setTargetAtTime(mood.cut, now, 0.6);
-  if (musicGain) musicGain.gain.setTargetAtTime(0.45 * duck, now, 0.35);
 }
 
 /// Picks the music in force: the start screen and the cards are worked to the
@@ -630,6 +575,14 @@ export function successTone() {
 
 export function failTone() {
   // Quiet: the score is read on the screen, not heard.
+}
+
+/// The saloon bell: a passenger has rung for the next stop, so it is struck
+/// twice in the cab as the lamp comes on over the driver.
+export function requestBell() {
+  if (!ctx) return;
+  blip(1180, 0.22, { type: 'sine', gain: 0.15 });
+  window.setTimeout(() => blip(880, 0.3, { type: 'sine', gain: 0.15 }), 250);
 }
 
 /// The two horns of a British Railways Stadler unit — the Class 755, 745 and

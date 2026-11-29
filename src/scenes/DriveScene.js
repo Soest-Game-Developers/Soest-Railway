@@ -821,6 +821,8 @@ export class DriveScene extends Scene {
     // The guard's panel: one button to open it from the cab, and one row for
     // each announcement he can give from it.
     this.ui.guardButton.addEventListener('click', () => this.openGuardPanel());
+    // Pausing from the desk, on a screen with no keyboard.
+    this.ui.pauseButton.addEventListener('click', () => this.pause());
     this.ui.guardBackButton.addEventListener('click', () => this.closeGuardPanel());
     this.ui.guardButtons = GUARD_CALLS.map((call, index) => {
       const button = document.createElement('button');
@@ -1326,7 +1328,8 @@ export class DriveScene extends Scene {
         // The day's card, which the event days keep.
         case 'KeyI': this.openDriverCard(); break;
         // The guard's panel, where the conductor gives his announcements.
-        case 'KeyY': this.openGuardPanel(); break;
+        case 'KeyY':
+        case 'KeyG': this.openGuardPanel(); break;
         case 'Space': this.startHorn(); break;
         case 'Escape':
         case 'KeyP':
@@ -2931,7 +2934,7 @@ export class DriveScene extends Scene {
     this.emergency = true;
     this.controller = -1;
     haptic('spad');
-    this.flash('Emergency brake applied — press X to release', 'bad');
+    this.flash('Emergency brake applied — the EMERG button releases it', 'bad');
   }
 
   toggleDoors() {
@@ -4284,10 +4287,10 @@ export class DriveScene extends Scene {
 
     for (const car of [ahead, traffic.branch, ...traffic.passers]) {
       const gap = Math.abs(car.distance - this.distance);
-      // Nothing is drawn right on top of the driver's own train: a unit that
-      // is standing in the same place is a train glitched into it, so it is
-      // kept out of the picture until there is a gap between them.
-      car.model.group.visible = gap < 720 && gap > 48;
+      // The other units work the far road, so they are never on the rails the
+      // driver is on: they are drawn until they are out of sight in the haze,
+      // and a unit is watched coming up and past rather than vanishing.
+      car.model.group.visible = gap < 900;
 
       const point = routePoint(car.distance, car.lateral);
       car.model.group.position.set(point.x, point.y, point.z);

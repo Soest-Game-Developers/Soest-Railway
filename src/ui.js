@@ -17,6 +17,12 @@ function clockFace(seconds) {
   return `${pad(Math.floor(total / 3600))}:${pad(Math.floor((total % 3600) / 60))}`;
 }
 
+/// The far end of the line being worked, which is where its services go.
+function lineEnd() {
+  const parts = lineName().split('–');
+  return (parts[parts.length - 1] || 'Baarn').trim();
+}
+
 const timeName = (id) =>
   (TIMES.find((entry) => entry.id === id) || TIMES[0]).name;
 
@@ -167,8 +173,17 @@ export function buildHUD(stations, lines) {
     'zoom-in',
     'zoom-out',
     'arrow-up',
-    'arrow-down'
+    'arrow-down',
+    'pause'
   ]);
+  // The way out of the run on a screen with no keyboard: the pause card is
+  // one press away from the desk.
+  const pauseButton = make('button', 'sr-view-button sr-pause-button', next, '');
+  pauseButton.type = 'button';
+  pauseButton.setAttribute('aria-label', 'Pause');
+  pauseButton.title = 'Pause';
+  make('span', 'sr-view-label', pauseButton, 'Pause');
+
   const viewButton = make('button', 'sr-view-button', next, '');
   viewButton.type = 'button';
   viewButton.setAttribute('aria-label', 'Outside view');
@@ -321,11 +336,6 @@ export function buildHUD(stations, lines) {
       country: 'The road to Schiphol, by way of Breukelen',
       open: true
     },
-    {
-      ends: 'Amsterdam – Zandvoort',
-      country: 'The coast line through the dunes',
-      open: false
-    }
   ].map((line, index) => {
     const row = make('button', 'sr-line', lineList);
     row.type = 'button';
@@ -402,7 +412,9 @@ export function buildHUD(stations, lines) {
       'span',
       'sr-departure-weather',
       row,
-      entry.number ? `Trein ${entry.number}` : entry.cargo || 'to Baarn'
+      entry.number
+        ? `Trein ${entry.number}`
+        : entry.cargo || `to ${lineEnd()}`
     );
     // An event working is named by its day, which is what the driver is
     // choosing with the service; an ordinary one by its time of day.
@@ -830,6 +842,7 @@ export function buildHUD(stations, lines) {
     announce,
     announceNl,
     announceEn,
+    pauseButton,
     viewButton,
     viewLabel,
     homeButton,

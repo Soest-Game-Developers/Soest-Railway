@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { Scene } from '../scene.js';
 import { ROUTE_LENGTH, routeCurvature } from '../route.js';
-import { buildWorld, setWorldLine, setWorking, setEventDay, TIMES, WEATHERS } from '../world.js';
+import { buildWorld, setWorldLine, setWorking, setEventDay, TIMES, WEATHERS, STATIONS } from '../world.js';
 import {
   ROUTE,
   LANE,
@@ -43,10 +43,19 @@ import {
   failTone,
   hornStart,
   hornStop,
+  requestBell,
   setRailNoise,
   successTone
 } from '../audio.js';
 import { haptic } from '../haptics.js';
+import { announce } from '../announce.js';
+import {
+  arriving,
+  connectionTo,
+  nextStop,
+  missedStop,
+  cancelledWorking
+} from '../voice.js';
 
 /// How late or early a stop still counts as on the book, in seconds.
 const ON_TIME = 20;
@@ -194,6 +203,18 @@ export class BusScene extends Scene {
     this.livery = BUS_LIVERIES[Math.floor(Math.random() * BUS_LIVERIES.length)];
     this.startClock = 9 * 3600 + 5 * 60;
 
+    // The voice of the OV: the words the bus is saying at this moment, and the
+    // working of the day's book that has been taken off the road, which every
+    // stop's board names and the bus calls out once on its way.
+    this.voiceWords = null;
+    this.voiceTimer = 0;
+    this.cancelledIndex = 1;
+    this.cancelledSaid = false;
+
+    // The stop a passenger has rung for from the saloon: which stop it is,
+    // what it is called, and whether it has been stood at or gone past.
+    this.request = null;
+
     // The hour: the sky, the haze and the two lights the railway is lit by.
     const time = this.timeOfDay;
     const background = new THREE.Color(time.background);
@@ -323,6 +344,7 @@ export class BusScene extends Scene {
     const people = addText('', {
       right: '18px',
       bottom: '188px',
+      maxWidth: 'min(210px, 44vw)',
       textAlign: 'right',
       ...CARD
     });
@@ -341,6 +363,53 @@ export class BusScene extends Scene {
       ...CARD
     });
     notice.style.display = 'none';
+
+    // The voice of the OV in the bus: the Dutch line with the English read
+    // underneath it, under the notice.
+    const voiceNl = addText('', {
+      ...CARD,
+      left: '50%',
+      top: '120px',
+      transform: 'translateX(-50%)',
+      textAlign: 'center',
+      maxWidth: 'min(520px, 86vw)'
+    });
+    const voiceEn = addText('', {
+      ...CARD,
+      left: '50%',
+      top: '152px',
+      transform: 'translateX(-50%)',
+      textAlign: 'center',
+      maxWidth: 'min(520px, 86vw)',
+      font: '600 12px/1.4 system-ui, -apple-system, sans-serif',
+      color: '#a8c0d8'
+    });
+    voiceNl.style.display = 'none';
+    voiceEn.style.display = 'none';
+
+    // The stop a passenger has rung for: the lamp in the cab, naming the stop,
+    // and the button that clears it once they are off.
+    const request = addText('', {
+      ...CARD,
+      right: '18px',
+      top: '92px',
+      textAlign: 'right',
+      borderColor: 'rgba(255, 190, 90, 0.75)'
+    });
+    request.style.display = 'none';
+    const requestButton = addButton({
+      icon: 'bell',
+      label: 'Clear the stop request',
+      style: {
+        position: 'absolute',
+        right: '18px',
+        top: '168px',
+        width: '64px',
+        height: '64px'
+      }
+    });
+    requestButton.style.display = 'none';
+    requestButton.addEventListener('pointerdown', () => this.clearRequest());
 
     const results = addText('', {
       ...CARD,
@@ -423,6 +492,10 @@ export class BusScene extends Scene {
       people,
       speed,
       notice,
+      voiceNl,
+      voiceEn,
+      request,
+      requestButton,
       results,
       viewButton,
       steerLeft,
@@ -498,6 +571,7 @@ export class BusScene extends Scene {
         'Space',
         'KeyE',
         'KeyH',
+        'KeyK',
         'KeyP',
         'KeyR',
         'Escape',
@@ -530,6 +604,11 @@ export class BusScene extends Scene {
       }
       if (code === 'KeyC') {
         this.toggleView();
+        return;
+      }
+      // The lamp of the stop a passenger rang for is cleared on the K.
+      if (code === 'KeyK') {
+        this.clearRequest();
         return;
       }
       if (code === 'Space') {
@@ -580,12 +659,15 @@ export class BusScene extends Scene {
       if (Math.abs(display.stop.at - this.distance) > 340) continue;
 
       const rows = this.displayRows(display.stop);
+      const note = this.stopNote(display.stop);
       const stamp =
-        `${rows.map((row) => row.time + row.connection + row.delay).join('|')}` +
+        `${rows
+          .map((row) => row.time + row.connection + row.delay + (row.cancelled ? 'X' : ''))
+          .join('|')}|${note}` +
         (lit ? 'lit' : 'day');
       if (this.displayStamps.get(display) === stamp) continue;
       this.displayStamps.set(display, stamp);
-      paintStopDisplay(display, { rows, lit });
+      paintStopDisplay(display, { rows, lit, note });
     }
   }
 
@@ -601,7 +683,10 @@ export class BusScene extends Scene {
       rows.push({
         time: clockFace(booked),
         connection,
-        delay: late > 0 ? `+${late}` : 'op tijd'
+        delay: late > 0 ? `+${late}` : 'op tijd',
+        // One working of the book has been taken off the road, and the board
+        // of every stop names it as it is.
+        cancelled: i === this.cancelledIndex
       });
     }
     return rows;
@@ -618,12 +703,52 @@ export class BusScene extends Scene {
     return next ? next.name : 'Baarn';
   }
 
+  /// What the stop itself is saying, along the foot of its screen: the bus is
+  /// here, or the road is running late — nothing that is not so.
+  stopNote(stop) {
+    if (
+      this.stopPhase === 'stopped' &&
+      this.stops[this.stopIndex] &&
+      this.stops[this.stopIndex].index === stop.index
+    ) {
+      return 'Bus is er';
+    }
+    if (this.late > 60) return `Vertraagd +${Math.round(this.late / 60)}`;
+    return '';
+  }
+
+  // --- the voice of the OV ---------------------------------------------------
+
+  /// What the bus says: the Dutch line is spoken where the browser has a Dutch
+  /// voice, and the English one is read underneath it on the screen either way.
+  speak(words) {
+    if (!words) return;
+    this.voiceWords = words;
+    this.voiceTimer = 7;
+    announce(words.nl, words.en);
+  }
+
+  /// What the stop connects with, for the announcement: the platform of the
+  /// station it stands at, or the station the road runs on to between stops.
+  connectionWords(stop) {
+    if (stop.station >= 0) {
+      const station = STATIONS[stop.station];
+      return connectionTo(
+        station ? station.platform : null,
+        station ? station.name : 'het station'
+      );
+    }
+    const next = STATIONS.find((station) => station.at > stop.at);
+    return connectionTo(null, next ? next.name : 'Baarn');
+  }
+
   // --- the run ---------------------------------------------------------------
 
   update(dt) {
     this.time += dt;
 
     if (this.messageTimer > 0) this.messageTimer -= dt;
+    if (this.voiceTimer > 0) this.voiceTimer -= dt;
 
     if (this.state === 'running') {
       this.clock += dt;
@@ -833,13 +958,32 @@ export class BusScene extends Scene {
 
     if (this.stopPhase === 'approach') {
       this.waitingNow = stop.waiting || 0;
+      // The stop is called as the bus comes up to it, and the working that has
+      // been taken off the road is named on the way there.
+      if (!stop.called && remaining <= 260 && remaining > 0) {
+        stop.called = true;
+        this.speak(nextStop(stop.name));
+      }
+      if (!this.cancelledSaid && this.stopIndex >= 1 && remaining <= 700 && remaining > 0) {
+        this.cancelledSaid = true;
+        const booked = bookedOff(stop, this.startClock, this.book, this.cancelledIndex);
+        this.speak(cancelledWorking(clockFace(booked)));
+      }
       if (this.speed < 0.3 && Math.abs(remaining) <= 8) {
         this.arrive(stop);
       } else if (remaining < -16) {
         // The stop has gone by: the people waiting there are left standing,
         // and the service is down as it is.
         this.missedStops += 1;
-        this.addPenalty(110, `Ran past ${stop.name}`);
+        this.speak(missedStop(stop.name));
+        // A stop that was rung for and gone past is down as a missed stop, and
+        // its request is left on the board naming it.
+        const rungFor = Boolean(this.request && this.request.index === this.stopIndex);
+        if (rungFor) this.request.missed = true;
+        this.addPenalty(
+          110,
+          rungFor ? `Ran past ${stop.name} · stop request left` : `Ran past ${stop.name}`
+        );
         haptic('spad');
         this.stopIndex += 1;
       }
@@ -882,6 +1026,8 @@ export class BusScene extends Scene {
     const deviation = this.clock - stop.due;
     // How late the road is running, which is what the stops ahead show.
     this.late = Math.max(0, Math.min(900, deviation));
+    // The bus calls the stop it has drawn up at, and everything waiting there.
+    this.speak(arriving(stop.name, this.connectionWords(stop), Math.round(this.late / 60)));
     const state = punctuality(deviation);
     const accuracy = Math.max(0, 1 - Math.abs(remaining) / 8);
 
@@ -897,6 +1043,14 @@ export class BusScene extends Scene {
 
     this.score += points;
     this.log.push({ label: `${stop.name} · ${state.text}`, points });
+
+    // The stop a passenger rang for has been stood at: a small bonus for it.
+    if (this.request && this.request.index === this.stopIndex && !this.request.served) {
+      this.request.served = true;
+      this.score += 25;
+      this.log.push({ label: `Stop request · ${stop.name}`, points: 25 });
+      this.message(`Stop request answered · ${stop.name} · +25`, 'good');
+    }
     this.message(
       `${stop.name} · ${state.text} · ${points >= 0 ? '+' : ''}${points}`,
       state.kind === 'ontime' ? 'good' : 'warn'
@@ -937,7 +1091,32 @@ export class BusScene extends Scene {
     this.stopIndex += 1;
     this.waitingNow = 0;
     this.boardedNow = 0;
+    // Somebody aboard rings for the stop the bus is now running at.
+    this.ringForNext();
     click();
+  }
+
+  /// A passenger rings for the stop ahead from the saloon: the bell is struck
+  /// in the cab and the lamp comes on naming the stop the bus has to stand at.
+  /// Not every stop is asked for, and only somebody aboard can ask for one.
+  ringForNext() {
+    const stop = this.stops[this.stopIndex];
+    if (!stop || this.request) return;
+    if (this.aboard <= 0) return;
+    if (Math.random() > 0.6) return;
+    this.request = { index: this.stopIndex, name: stop.name, served: false, missed: false };
+    requestBell();
+    haptic('doorChime');
+    this.message(`Stop requested · ${stop.name}`, 'info');
+  }
+
+  /// The lamp is cleared from the cab once the passenger who rang it is off.
+  clearRequest() {
+    if (!this.request) return;
+    this.request = null;
+    this.message('Stop request lamp cleared', 'info');
+    click();
+    haptic('switchClick');
   }
 
   toggleDoors() {
@@ -1058,11 +1237,11 @@ export class BusScene extends Scene {
     const pose = this.pose;
 
     if (this.view === 'cab') {
-      // The seat is on the left of the bus, behind the wheel: the eye sits a
-      // little above it, looking out through the glass.
-      const eyeX = pose.x + pose.rightX * -0.55 + pose.forwardX * 3.3;
-      const eyeZ = pose.z + pose.rightZ * -0.55 + pose.forwardZ * 3.3;
-      const eyeY = pose.y + 2.32;
+      // The seat is on the left of the bus, behind the wheel: the eye sits over
+      // it, above the dash and below the roof, looking out through the glass.
+      const eyeX = pose.x + pose.rightX * -0.55 + pose.forwardX * 3.55;
+      const eyeZ = pose.z + pose.rightZ * -0.55 + pose.forwardZ * 3.55;
+      const eyeY = pose.y + 2.2;
 
       // Down the road the bus is pointed, with the look-around on top of it so
       // a finger on the glass turns the head.
@@ -1127,6 +1306,11 @@ export class BusScene extends Scene {
         this.missedStops === 1 ? '' : 's'
       } run past\n\n` +
       `${rows}\n\nR drives it again · H goes home`;
+    // The run is over: the bus stops saying anything and the stop's screen is
+    // left as it stands.
+    this.voiceTimer = 0;
+    this.voiceWords = null;
+
     this.ui.results.style.display = 'block';
     successTone();
   }
@@ -1178,6 +1362,31 @@ export class BusScene extends Scene {
       (wheelDegrees === 0
         ? 'Wheel centred'
         : `Wheel ${Math.abs(wheelDegrees)}° ${wheelDegrees > 0 ? 'right' : 'left'}`);
+
+    if (this.request) {
+      ui.request.style.display = 'block';
+      ui.requestButton.style.display = '';
+      ui.request.textContent =
+        `Stop requested\n${this.request.name}\n` +
+        (this.request.missed
+          ? 'gone past · still on the board'
+          : this.request.served
+            ? 'stood at · clear it on K'
+            : 'stand at it');
+    } else {
+      ui.request.style.display = 'none';
+      ui.requestButton.style.display = 'none';
+    }
+
+    if (this.voiceWords && this.voiceTimer > 0) {
+      ui.voiceNl.style.display = 'block';
+      ui.voiceEn.style.display = 'block';
+      ui.voiceNl.textContent = this.voiceWords.nl;
+      ui.voiceEn.textContent = this.voiceWords.en;
+    } else {
+      ui.voiceNl.style.display = 'none';
+      ui.voiceEn.style.display = 'none';
+    }
 
     if (this.messageTimer > 0) {
       ui.notice.style.display = 'block';

@@ -1,6 +1,6 @@
 {
   "name": "Soest Openbaar Vervoer",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "entry": "index.html",
   "engine": "three 0.185.0",
   "orientation": "any"

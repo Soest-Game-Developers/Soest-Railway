@@ -350,6 +350,11 @@ html, body {
   right: 14px;
   bottom: auto;
   min-width: 172px;
+  /* The card keeps itself on the screen, however much it has to say. */
+  max-height: calc(100% - 186px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   text-align: right;
 }
 
@@ -791,7 +796,7 @@ html, body {
 
 .sr-warning {
   position: absolute;
-  top: 80px;
+  top: 112px;
   left: 50%;
   transform: translateX(-50%);
   font-size: 14px;
@@ -801,7 +806,8 @@ html, body {
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
   opacity: 0;
   transition: opacity 140ms ease;
-  white-space: nowrap;
+  max-width: 90%;
+  text-align: center;
 }
 
 .sr-warning.sr-visible {
@@ -2668,6 +2674,18 @@ html, body {
   background-image: var(--icon-speaker);
 }
 
+.sr-pause-button {
+  margin-top: 6px;
+  background-image: var(--icon-pause);
+}
+
+/* A button that is doing its work is not offered again. */
+.sr-boot-button:disabled {
+  opacity: 0.55;
+  filter: grayscale(0.35);
+  cursor: default;
+}
+
 
 /* The panel floats over the line rather than covering it: the train keeps
    being worked from the desk while the guard says his piece. */
@@ -2675,8 +2693,12 @@ html, body {
   display: none;
   position: absolute;
   left: 16px;
-  bottom: 306px;
+  bottom: 96px;
   width: min(268px, 66vw);
+  /* It grows within the screen rather than off the top of it. */
+  max-height: calc(100% - 150px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 9px 10px 10px;
   border: 1px solid rgba(120, 172, 226, 0.3);
   border-radius: 14px;

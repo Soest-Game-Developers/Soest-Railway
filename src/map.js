@@ -165,7 +165,8 @@ export function buildLineMap(stations, line) {
     body.setAttribute('height', '6');
     body.setAttribute('rx', '2');
     const label = mark('text', 'sr-map-unit-name', group, '');
-    label.setAttribute('y', '-6');
+    // Above the station names rather than across them.
+    label.setAttribute('y', '-26');
     label.setAttribute('text-anchor', 'middle');
     group.style.display = 'none';
     markers.push({ group, body, label });

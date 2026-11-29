@@ -1830,6 +1830,133 @@ function buildBrickHalt(group, m) {
 /// a canopy on iron columns along the platform, and the old platform face
 /// beside the building, out of use and railed off.
 // ---------------------------------------------------------------------------
+// the fields: the tractors working them
+// ---------------------------------------------------------------------------
+
+/// A tractor working up and down its field: the body, the cab over the back
+/// axle, the two big wheels behind and the small ones in front, with a plough
+/// carried behind it and the furrow it leaves in the soil. It is a small thing
+/// seen from the line rather than a machine the driver works.
+function buildTractor(colour) {
+  const group = new THREE.Group();
+
+  const paint = new THREE.MeshStandardMaterial({ color: colour, roughness: 0.7 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1d2024, roughness: 0.9 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x8f979e, roughness: 0.5, metalness: 0.4 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0xa8c0d0, roughness: 0.3, metalness: 0.2, transparent: true, opacity: 0.4 });
+
+  const box = (width, height, depth, x, y, z, material) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
+
+  // The bonnet, the cab and the roll bar over it.
+  box(1.2, 0.7, 2.2, 0, 0.95, -0.4, paint);
+  box(1.3, 0.16, 2.0, 0, 1.36, -0.5, dark);
+  box(1.1, 0.9, 0.9, 0, 1.85, 0.9, paint);
+  box(1.0, 0.6, 0.06, 0, 1.9, 0.46, glass);
+  for (const side of [-1, 1]) {
+    box(0.08, 0.9, 0.08, side * 0.55, 1.85, 1.3, dark);
+  }
+  box(1.28, 0.1, 0.1, 0, 2.3, 1.3, paint);
+  box(0.12, 0.5, 0.12, 0.42, 1.6, -1.2, steel);
+
+  // The wheels: two big ones behind and two small ones in front.
+  for (const side of [-1, 1]) {
+    const big = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.4, 12), dark);
+    big.rotation.z = Math.PI / 2;
+    big.position.set(side * 0.75, 0.62, 0.8);
+    group.add(big);
+    const small = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.3, 10), dark);
+    small.rotation.z = Math.PI / 2;
+    small.position.set(side * 0.68, 0.38, -1.1);
+    group.add(small);
+  }
+
+  // The plough behind it, and the furrow it is turning over.
+  const plough = new THREE.Group();
+  plough.position.set(0, 0, 1.7);
+  group.add(plough);
+  for (const side of [-1, 0, 1]) {
+    const share = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.7), steel);
+    share.position.set(side * 0.55, 0.35, 0);
+    share.rotation.x = -0.4;
+    plough.add(share);
+  }
+  const furrow = new THREE.Group();
+  furrow.position.set(0, 0.06, 2.5);
+  group.add(furrow);
+  for (const side of [-1, 1]) {
+    const ridge = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.16, 1.4), dark);
+    ridge.position.set(side * 0.6, 0, 0);
+    furrow.add(ridge);
+  }
+
+  return { group, furrow };
+}
+
+/// The tractors out on the fields, working up and down them all day: each keeps
+/// to its own strip, turns at the end of it and comes back the other way. They
+/// are only a detail about the country seen from the line.
+function buildTractors(parent) {
+  const group = new THREE.Group();
+  parent.add(group);
+
+  const strips = [
+    { at: 760, lateral: 46, half: 26, colour: 0x2f6a8a },
+    { at: 1520, lateral: 62, half: 22, colour: 0x8a4a2a },
+    { at: 2380, lateral: 40, half: 24, colour: 0x4a6a3a },
+    { at: 1180, lateral: -48, half: 20, colour: 0x6a6a2a }
+  ];
+
+  const tractors = strips.map((strip) => {
+    const { group: model, furrow } = buildTractor(strip.colour);
+    group.add(model);
+    return {
+      ...strip,
+      model,
+      furrow,
+      along: (Math.random() * 2 - 1) * strip.half,
+      direction: Math.random() < 0.5 ? 1 : -1,
+      speed: 1.1 + Math.random() * 0.5
+    };
+  });
+
+  const place = (tractor) => {
+    const distance = tractor.at + tractor.along;
+    const point = routePoint(distance, tractor.lateral);
+    tractor.model.position.set(point.x, point.y + 0.06, point.z);
+    tractor.model.rotation.y =
+      -point.theta + (tractor.direction < 0 ? Math.PI : 0);
+    // The furrow lies under the shares, so it goes with the tractor.
+    tractor.furrow.visible = true;
+  };
+
+  tractors.forEach(place);
+
+  return {
+    tractors,
+    /// The day's work in the fields: each tractor takes another pace along its
+    /// strip, and turns and comes back when it reaches the end of it.
+    update(dt) {
+      for (const tractor of tractors) {
+        tractor.along += tractor.direction * tractor.speed * dt;
+        if (tractor.along > tractor.half) {
+          tractor.along = tractor.half;
+          tractor.direction = -1;
+        } else if (tractor.along < -tractor.half) {
+          tractor.along = -tractor.half;
+          tractor.direction = 1;
+        }
+        place(tractor);
+      }
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
 // the winter: the drifts the plough takes out of the four-foot
 // ---------------------------------------------------------------------------
 
@@ -6280,6 +6407,8 @@ export function buildWorld(root, time, weather) {
   // four-foot, and the plough on the unit takes them out.
   if (weather && weather.id === 'snow') buildSnowCover(world);
   const plough = weather && weather.id === 'snow' ? buildDrifts(world) : null;
+  // And the tractors working the fields beside the line.
+  const tractors = buildTractors(world);
   if (weather && weather.id === 'leaf') buildLeafCover(world);
 
   // And what the year itself leaves lying along it: blossom, drifts or snow.
@@ -6367,6 +6496,7 @@ export function buildWorld(root, time, weather) {
     district,
     junctions,
     plough,
+    tractors,
     yards
   };
 }

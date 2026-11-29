@@ -571,6 +571,8 @@ export class DriveScene extends Scene {
     this.bridge = world.bridge || null;
     // The drifts the plough takes out of the four-foot, on a day of snow.
     this.ploughWork = world.plough || null;
+    // The tractors working the fields beside the line.
+    this.tractors = world.tractors || null;
     // The pointwork at the throat: the run takes the road it was booked on,
     // which the switch is set for before the train is taken. On a day of snow
     // the pointwork is frozen and the ice has to be worked off it.
@@ -4466,6 +4468,8 @@ export class DriveScene extends Scene {
       this.bellTimer = 0;
     }
     this.updateWinter(dt);
+    // The day's work in the fields, which goes on whatever the train is doing.
+    if (this.tractors) this.tractors.update(dt);
     this.updateRoute(dt);
     this.updateRadio(dt);
     this.crowd.update(dt);

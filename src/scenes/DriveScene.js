@@ -151,7 +151,17 @@ const CARGO_LEFT = 60;
 
 // The overhead line can give so much current; a unit that draws more than
 // that for too long has its power cut off until the handle is brought back.
+// What the overhead line can give, in amps, for a unit of ordinary power: a
+// unit that draws harder — the high-speed set does — is given a limit of its
+// own in proportion, so the protection is against a fault rather than against
+// a train doing the work it is booked for.
 const TRACTION_LIMIT = 1150;
+
+/// The current the unit on this run can draw before the line cuts it off.
+function tractionLimitFor(unit) {
+  const power = unit && unit.power ? unit.power : 1;
+  return TRACTION_LIMIT * Math.max(1, power);
+}
 const OVERLOAD_SECONDS = 6;
 
 // The signaller calls once in every service with what is happening ahead, and
@@ -713,10 +723,9 @@ export class DriveScene extends Scene {
     this.ui.lineButton.addEventListener('click', () => this.takeLine('soest'));
     this.ui.lineBusButton.addEventListener('click', () => this.takeBus());
     this.ui.lineExploreButton.addEventListener('click', () => this.takeExplore());
-    this.ui.lineRows.forEach((entry, index) => {
+    this.ui.lineRows.forEach((entry) => {
       if (!entry.open) return;
-      const id = index === 1 ? 'veluwe' : 'soest';
-      entry.row.addEventListener('click', () => this.takeLine(id));
+      entry.row.addEventListener('click', () => this.takeLine(entry.id || 'soest'));
     });
 
     // Every road is worked by the whole fleet: the same units are offered
@@ -4486,7 +4495,7 @@ export class DriveScene extends Scene {
       this.powerCut = false;
     }
 
-    if (!this.unit.steam && this.amps > TRACTION_LIMIT) {
+    if (!this.unit.steam && this.amps > tractionLimitFor(this.unit)) {
       this.overload += dt;
     } else if (!this.unit.steam) {
       this.overload = Math.max(0, this.overload - dt * 1.5);
@@ -5485,7 +5494,9 @@ export class DriveScene extends Scene {
       : `${Math.round(running ? this.amps : 0)} A`;
     ui.currentValue.classList.toggle(
       'sr-current-over',
-      !this.unit.steam && running && (this.amps > TRACTION_LIMIT || this.powerCut)
+      !this.unit.steam &&
+      running &&
+      (this.amps > tractionLimitFor(this.unit) || this.powerCut)
     );
 
     // The gradient under the wheels, and which way it runs.

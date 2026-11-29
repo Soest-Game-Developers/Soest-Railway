@@ -336,13 +336,21 @@ export function buildHUD(stations, lines) {
   const lineList = make('div', 'sr-lines', lineCard);
   const lineRows = [
     {
+      id: 'soest',
       ends: 'Utrecht Centraal – Baarn',
       country: 'The road to Baarn, by way of Soest',
       open: true
     },
     {
+      id: 'veluwe',
       ends: 'Utrecht – Schiphol',
       country: 'The road to Schiphol, by way of Breukelen',
+      open: true
+    },
+    {
+      id: 'zandvoort',
+      ends: 'Utrecht – Zandvoort',
+      country: 'The coast line over the dunes, by way of Haarlem',
       open: true
     },
   ].map((line, index) => {

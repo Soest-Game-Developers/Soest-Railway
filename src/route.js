@@ -35,37 +35,62 @@ const LINES = {
       { at: 3000, y: 2 }
     ]
   },
-  // The Schiphol – Utrecht line: its own sweeps out of Schiphol, its own long
-  // climb over the polder and its own drop into Utrecht, kept between its
-  // platforms as the Soest line's are.
+  // The Utrecht – Schiphol line: worked from Utrecht like the Soest line, so
+  // its own sweeps are read the other way round — out of Utrecht over the
+  // polder and away to Schiphol — and kept between its platforms so no curve is
+  // laid across a platform.
   veluwe: {
     id: 'veluwe',
-    name: 'Schiphol – Utrecht',
-    // Its sweeps are kept in the gaps between its platforms, as the Soest
-    // line's are: Schiphol Airport's platform runs 423 to 618, Amsterdam
-    // Zuid's 918 to 1043, Bijlmer ArenA's 1361 to 1479, Breukelen's 1676 to
-    // 1844, Maarssen's 2204 to 2316 and Utrecht Centraal's 2638 to 2803, and
-    // no curve is laid across any of them.
+    name: 'Utrecht – Schiphol',
+    // Its sweeps are kept in the gaps between its platforms: Utrecht Centraal's
+    // platform runs 182 to 378, Maarssen's 684 to 796, Breukelen's 1156 to
+    // 1324, Bijlmer ArenA's 1521 to 1639, Amsterdam Zuid's 1958 to 2082 and
+    // Schiphol Airport's 2383 to 2577.
     curves: [
-      { from: 660, to: 890, rate: -0.30 / 300 },
-      { from: 1070, to: 1330, rate: 0.32 / 320 },
-      { from: 1500, to: 1650, rate: -0.24 / 240 },
-      { from: 1870, to: 2180, rate: 0.30 / 320 },
-      { from: 2340, to: 2450, rate: -0.26 / 260 }
+      { from: 550, to: 660, rate: 0.26 / 260 },
+      { from: 820, to: 1130, rate: -0.30 / 320 },
+      { from: 1350, to: 1500, rate: 0.24 / 240 },
+      { from: 1670, to: 1930, rate: -0.32 / 320 },
+      { from: 2110, to: 2340, rate: 0.30 / 300 }
     ],
     heights: [
+      // Out of Utrecht on the level, over the river on its girder bridge, and
+      // away over the polder before it drops down to Schiphol.
+      { at: 0, y: 3 },
+      { at: 340, y: 3 },
+      { at: 420, y: 4.2 },
+      { at: 530, y: 4.2 },
+      { at: 620, y: 6 },
+      { at: 850, y: 9 },
+      { at: 1320, y: 22 },
+      { at: 1800, y: 14 },
+      { at: 2440, y: 2 },
+      { at: 3000, y: 0 }
+    ]
+  },
+  // The coast line: out of Utrecht over the polder, then up onto the dunes and
+  // down onto the seaside at Zandvoort. Its sweeps are kept in the gaps
+  // between its platforms, as the other two lines' are: Amsterdam Centraal's
+  // platform runs 1105 to 1295, Haarlem's 1815 to 1985 and Zandvoort aan
+  // Zee's 2560 to 2680.
+  zandvoort: {
+    id: 'zandvoort',
+    name: 'Utrecht – Zandvoort',
+    curves: [
+      { from: 640, to: 960, rate: 0.30 / 320 },
+      { from: 1360, to: 1740, rate: -0.34 / 380 },
+      { from: 2040, to: 2480, rate: 0.28 / 300 }
+    ],
+    // The polder is flat; the last of the line climbs into the dunes and drops
+    // again onto the front at Zandvoort, which stands a little above the sea.
+    heights: [
       { at: 0, y: 0 },
-      { at: 560, y: 2 },
-      { at: 1200, y: 14 },
-      { at: 1680, y: 22 },
-      { at: 2150, y: 9 },
-      { at: 2380, y: 6 },
-      // The line comes down onto the level and runs level over the river it
-      // crosses on its girder bridge, before it drops into Utrecht.
-      { at: 2470, y: 4.2 },
-      { at: 2580, y: 4.2 },
-      { at: 2660, y: 3 },
-      { at: 3000, y: 3 }
+      { at: 900, y: 1 },
+      { at: 1900, y: 2 },
+      { at: 2300, y: 10 },
+      { at: 2560, y: 14 },
+      { at: 2820, y: 6 },
+      { at: 3000, y: 4 }
     ]
   }
 };

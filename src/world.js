@@ -1307,8 +1307,19 @@ export function bookedWorkings() {
 
 /// The stations of the line as laid, which is what a working's calls are
 /// numbered against, and what every station means to a badge.
+/// The world of the line being worked: its stations, its working, its signals,
+/// its boards and its landmarks.
+function lineWorld() {
+  return LINES[lineId()] || SOEST_LINE;
+}
+
+/// The goods yards of the line being worked, which a freight calls at.
+function lineCargo() {
+  return CARGO[lineId()] || CARGO.soest;
+}
+
 export function lineStations() {
-  return (lineId() === 'veluwe' ? VELUWE_LINE : SOEST_LINE).stations;
+  return lineWorld().stations;
 }
 
 /// A vintage railway poster, painted the way the old companies painted them:
@@ -3264,6 +3275,94 @@ const SOEST_LINE = {
   landmarks: LANDMARKS
 };
 
+/// The coast line out of Utrecht: four platforms of its own on its own
+/// alignment, its own booked times, its own units and its own landmarks, laid
+/// out through the polder and up onto the dunes to the sea.
+const ZANDVOORT_LINE = {
+  stations: [
+    {
+      name: 'Utrecht Centraal',
+      platform: 2,
+      at: 520,
+      due: 60,
+      waiting: 18,
+      colour: '#2a3444',
+      style: 'grand',
+      length: 165,
+      palette: { paving: 0xa9a59c, stripe: 0xf2f4f5, structure: 0xd3cab8, roof: 0x2f3a49, trim: 0x1f3f7a }
+    },
+    {
+      name: 'Amsterdam Centraal',
+      platform: 4,
+      at: 1200,
+      due: 168,
+      waiting: 20,
+      colour: '#3a2f2a',
+      style: 'cafe',
+      length: 190,
+      palette: { paving: 0xa8a49c, stripe: 0xf2f4f5, structure: 0x8a5a46, roof: 0x394048, trim: 0xd9c9a3 }
+    },
+    {
+      name: 'Haarlem',
+      platform: 3,
+      at: 1900,
+      due: 250,
+      waiting: 11,
+      colour: '#2b3a4a',
+      style: 'island',
+      length: 170,
+      palette: { paving: 0x8e4a3a, stripe: 0xf2f4f5, structure: 0x8b5a44, roof: 0x3f3a36, trim: 0x1f3f7a }
+    },
+    {
+      name: 'Zandvoort aan Zee',
+      platform: 1,
+      at: 2620,
+      due: 320,
+      waiting: 9,
+      colour: '#1f4535',
+      style: 'halt',
+      length: 120,
+      palette: { paving: 0xa8a59d, stripe: 0xf2f4f5, structure: 0x9aa39c, roof: 0x5b646b, trim: 0x1f3f7a }
+    }
+  ],
+  departures: [
+    { start: 9 * 3600, time: 'morning', unit: 'flirt' },
+    { start: 17 * 3600 + 20 * 60, time: 'dusk', unit: 'protos', weekend: true },
+    { start: 21 * 3600 + 10 * 60, time: 'night', unit: 'sprinter', weekend: true },
+    // The goods working to the coast, its own cargo and its own running time.
+    {
+      start: 6 * 3600 + 55 * 60,
+      time: 'morning',
+      unit: 'freight',
+      cargo: 'Containers for the coast'
+    },
+    // And the museum day's working over the dunes, beside the normal service.
+    {
+      start: 12 * 3600 + 45 * 60,
+      time: 'morning',
+      unit: 'mat64v',
+      festival: true,
+      event: 'museum',
+      number: '7350',
+      destination: 'Zandvoort',
+      calls: [0, 2, 3]
+    }
+  ],
+  signals: [860, 1620, 2100, 2400, 2760],
+  restrictions: [
+    { from: 700, to: 840, limit: 40 },
+    { from: 1400, to: 1520, limit: 20 },
+    { from: 2100, to: 2200, limit: 40 }
+  ],
+  landmarks: {
+    // The bore through the dunes, the viaduct over the polder road, and the
+    // crossing out of Utrecht.
+    tunnel: { from: 2300, to: 2420 },
+    viaduct: { from: 1490, to: 1610 },
+    crossing: { at: 300 }
+  }
+};
+
 /// The Utrecht – Schiphol line, laid on its own alignment: six stations of its
 /// own, worked from Utrecht like the Soest line, with its own working times and
 /// its own signals, boards and landmarks.
@@ -3371,7 +3470,11 @@ const VELUWE_LINE = {
   }
 };
 
-const LINES = { soest: SOEST_LINE, veluwe: VELUWE_LINE };
+const LINES = {
+  soest: SOEST_LINE,
+  veluwe: VELUWE_LINE,
+  zandvoort: ZANDVOORT_LINE
+};
 
 // ---------------------------------------------------------------------------
 // the goods yards: the cargo stations a freight working calls at
@@ -3398,6 +3501,32 @@ export const CARGO = {
       platform: 1,
       at: 2780,
       due: 300,
+      waiting: 0,
+      colour: '#2a3444',
+      style: 'halt',
+      length: 120,
+      cargo: 'containers',
+      palette: { paving: 0x9a958a, stripe: 0xf2f4f5, structure: 0x7d5a42, roof: 0x4a525c, trim: 0x1f3f7a }
+    }
+  ],
+  zandvoort: [
+    {
+      name: 'Haarlem yard',
+      platform: 1,
+      at: 1500,
+      due: 190,
+      waiting: 0,
+      colour: '#1f4535',
+      style: 'brickhalt',
+      length: 120,
+      cargo: 'containers',
+      palette: { paving: 0x8a8578, stripe: 0xf2f4f5, structure: 0x8c4a38, roof: 0x3f454e, trim: 0x2f5d4a }
+    },
+    {
+      name: 'Zandvoort yard',
+      platform: 1,
+      at: 2760,
+      due: 320,
       waiting: 0,
       colour: '#2a3444',
       style: 'halt',
@@ -3446,8 +3575,7 @@ export function workingKind() {
 export function setWorking(kind) {
   const freight = kind === 'freight';
   working = freight ? 'freight' : 'passengers';
-  const line = lineId() === 'veluwe' ? VELUWE_LINE : SOEST_LINE;
-  STATIONS = freight ? CARGO[lineId() === 'veluwe' ? 'veluwe' : 'soest'] : line.stations;
+  STATIONS = freight ? lineCargo() : lineWorld().stations;
 }
 
 
@@ -3455,10 +3583,7 @@ export function setWorking(kind) {
 /// stopping pattern, so the run is worked at those platforms alone, while the
 /// world itself is laid out along the whole line.
 export function setCalls(indexes) {
-  const line = lineId() === 'veluwe' ? VELUWE_LINE : SOEST_LINE;
-  const full = working === 'freight'
-    ? CARGO[lineId() === 'veluwe' ? 'veluwe' : 'soest']
-    : line.stations;
+  const full = working === 'freight' ? lineCargo() : lineWorld().stations;
 
   if (!indexes || !indexes.length) {
     STATIONS = full;
@@ -3500,7 +3625,7 @@ export function setWorldLine(id) {
   SIGNAL_AT = line.signals;
   SPEED_RESTRICTIONS = line.restrictions;
   LANDMARKS = line.landmarks;
-  setRouteLine(id === 'veluwe' ? 'veluwe' : 'soest');
+  setRouteLine(LINES[id] ? id : 'soest');
 }
 
 
@@ -6055,11 +6180,14 @@ export function buildWorld(root, time, weather) {
   // The throat out of Utrecht: the pointwork where the two roads part. It is
   // set for the road the run is booked on — the one picked on the opening
   // card — and the other road leaves the station here on its own viaduct.
-  const schiphol = lineId() === 'veluwe';
+  // The throat is set for the road the run is booked on, and the road the run
+  // is not on leaves on the viaduct, named for the line it runs to.
+  const road = lineId();
   const junctions = [
     buildUtrechtJunction(world, 400, shared, {
-      own: schiphol ? 'SCHIPHOL' : 'BAARN',
-      branch: schiphol ? 'BAARN' : 'SCHIPHOL'
+      own: road === 'veluwe' ? 'SCHIPHOL' : road === 'zandvoort' ? 'ZANDVOORT' : 'BAARN',
+      branch:
+        road === 'veluwe' ? 'ZANDVOORT' : road === 'zandvoort' ? 'BAARN' : 'ZANDVOORT'
     })
   ];
   for (const junction of junctions) junction.setRoad(0);

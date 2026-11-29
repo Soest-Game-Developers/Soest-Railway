@@ -113,6 +113,11 @@ export function buildLife(stations, crossing) {
         const point = routePoint(walk.distance, walk.lateral);
         walk.model.position.set(point.x, 0, point.z);
         walk.model.rotation.y = -point.theta + (walk.speed < 0 ? Math.PI : 0);
+        // The walk up and down the forecourt is walked: a step a pace.
+        walk.gait = (walk.gait || 0) + dt * Math.abs(walk.speed) * 5.4;
+        if (walk.model.userData && walk.model.userData.setGait) {
+          walk.model.userData.setGait(walk.gait);
+        }
       }
 
       // The staff: one steps off the train at every station, blows the

@@ -90,6 +90,9 @@ export function buildPassengers(stations, options = {}) {
         camera: spotter && Math.random() < 0.75,
         strollFrom: null,
         strollTo: null,
+        // How far through the step the walker is: the legs and the arms are
+        // swung off this, so the crowd walks rather than slides.
+        gait: Math.random() * Math.PI * 2,
         outfit: outfit.id,
         coat: outfit.coat,
         trousers: outfit.trousers,
@@ -196,17 +199,37 @@ export function buildPassengers(stations, options = {}) {
     }
 
     const size = person.size;
-    for (const part of parts) {
+    // The walk itself: the legs take the step one ahead of the other, the arms
+    // swing against the leg on their own side, and the body rises over the leg
+    // that is under it and falls between the steps. It reads as a walk from
+    // the platform and from the cab alike.
+    const step = Math.sin(person.gait || 0);
+    const forwardX = -Math.sin(person.yaw);
+    const forwardZ = -Math.cos(person.yaw);
+    const bob = Math.abs(step) * 0.03;
+    parts.forEach((part, slot) => {
+      let along = 0;
+      let lift = 0;
+      if (slot === 0 || slot === 1) {
+        // A leg: half a stride either way from the hip, lifting as it comes
+        // under the body.
+        const swing = slot === 0 ? step : -step;
+        along = swing * 0.17;
+        lift = Math.max(0, swing) * 0.05;
+      } else if (slot === 3 || slot === 4) {
+        // An arm, swinging against the leg on its own side.
+        along = (slot === 3 ? -step : step) * 0.13;
+      }
       dummy.position.set(
-        person.x + part.x * size,
-        person.y + part.y * size,
-        person.z + part.z * size
+        person.x + part.x * size + forwardX * along * size,
+        person.y + part.y * size + (slot <= 1 ? lift : bob) * size,
+        person.z + part.z * size + forwardZ * along * size
       );
       dummy.rotation.set(0, person.yaw, 0);
       dummy.scale.setScalar(size);
       dummy.updateMatrix();
       part.mesh.setMatrixAt(index, dummy.matrix);
-    }
+    });
 
     dummy.position.set(
       person.x + face.x * size,
@@ -325,6 +348,8 @@ export function buildPassengers(stations, options = {}) {
           person.x = person.strollFrom.x + dx * t;
           person.z = person.strollFrom.z + dz * t;
           person.yaw = Math.atan2(dx, dz);
+          // A short step every pace, so the walk keeps to the speed they go.
+          person.gait += dt * STROLL_SPEED * 7;
           write(person, index);
           moved = true;
           return;
@@ -346,6 +371,8 @@ export function buildPassengers(stations, options = {}) {
         person.y = person.from.y + (person.to.y - person.from.y) * progress;
         person.z = person.from.z + (person.to.z - person.from.z) * progress;
         if (progress >= 1) person.state = 'aboard';
+        // The walk to the doorway is a walk: a step for every stride made.
+        person.gait += dt * WALK_SPEED * 7;
 
         write(person, index);
         moved = true;

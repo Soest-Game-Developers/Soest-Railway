@@ -223,12 +223,37 @@ export function buildPerson({ coat, trousers, skin, hair }) {
     hair: colour(hair === undefined ? 0x2a1d16 : hair)
   };
 
-  for (const spec of blockSpecs()) {
+  // The legs and the arms hang from their own pivots at the hip and the
+  // shoulder, so the figure can be walked: the blocks are set under the pivot
+  // and the pivot is turned, which swings the limb rather than the whole body.
+  const limbs = [];
+  blockSpecs().forEach((spec, slot) => {
     const mesh = new THREE.Mesh(spec.geometry, materials[spec.colour]);
-    mesh.position.set(spec.x, spec.y, spec.z);
     mesh.castShadow = true;
-    group.add(mesh);
-  }
+    const limb = slot === 0 || slot === 1 || slot === 3 || slot === 4;
+    if (!limb) {
+      mesh.position.set(spec.x, spec.y, spec.z);
+      group.add(mesh);
+      return;
+    }
+    const height = spec.geometry.parameters.height;
+    const pivot = new THREE.Group();
+    pivot.position.set(spec.x, spec.y + height / 2, spec.z);
+    mesh.position.set(0, -height / 2, 0);
+    pivot.add(mesh);
+    group.add(pivot);
+    limbs.push({ pivot, side: slot === 0 || slot === 3 ? -1 : 1, slot });
+  });
+
+  /// The figure walks: the legs swing one against the other from the hip and
+  /// the arms swing against them, a stride at a time.
+  group.userData.setGait = (phase) => {
+    const step = Math.sin(phase);
+    for (const limb of limbs) {
+      const forward = limb.slot <= 1 ? step : -step;
+      limb.pivot.rotation.x = forward * limb.side * 0.5;
+    }
+  };
 
   const face = faceSpec();
   const faceMesh = new THREE.Mesh(

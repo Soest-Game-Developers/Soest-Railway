@@ -577,6 +577,12 @@ export class DriveScene extends Scene {
     this.junctions = world.junctions || [];
     this.pointsFrozen = this.weather.id === 'snow';
     this.frozenWarned = false;
+    // The signal box: which signals are held by hand from the frame, and what
+    // the box has already charged the run for.
+    this.boxOpen = false;
+    this.boxHolds = new Map();
+    this.boxPunished = new Set();
+    this.boxRoad = 0;
     for (const junction of this.junctions) {
       junction.setFrozen(this.pointsFrozen);
     }
@@ -885,6 +891,12 @@ export class DriveScene extends Scene {
     // away, and the side of it is scrubbed with the pointer.
     this.ui.resultCleanButton.addEventListener('click', () => this.openWash());
     this.ui.washDone.addEventListener('click', () => this.closeWash());
+    // The box at the junction, from the pause card and from the backslash.
+    this.ui.boxButton.addEventListener('click', () => {
+      this.resume();
+      this.openSignalBox();
+    });
+    this.ui.boxBackButton.addEventListener('click', () => this.closeSignalBox());
     this.ui.handoverButton.addEventListener('click', () => this.handOverTheDesk());
     this.ui.resultBoardButton.addEventListener('click', () => this.openBoard());
     this.ui.resultLogButton.addEventListener('click', () => this.openLog());
@@ -1344,6 +1356,12 @@ export class DriveScene extends Scene {
         return;
       }
 
+      // The box is left with the Escape.
+      if (this.boxOpen) {
+        if (code === 'Escape' || code === 'Backslash') this.closeSignalBox();
+        return;
+      }
+
       // The handover at the terminus is answered on the Enter, and on the
       // stone of the card's own button.
       if (this.handover) {
@@ -1410,6 +1428,8 @@ export class DriveScene extends Scene {
         case 'KeyI': this.openDriverCard(); break;
         // The clean screen, which leaves the line and nothing else.
         case 'Slash': this.toggleCleanHud(); break;
+        // The box at the junction, where the line is set by hand.
+        case 'Backslash': this.openSignalBox(); break;
         // The guard's panel, where the conductor gives his announcements.
         case 'KeyY':
         case 'KeyG': this.openGuardPanel(); break;
@@ -3372,6 +3392,178 @@ export class DriveScene extends Scene {
     click();
   }
 
+  // -------------------------------------------------------------------------
+  // the signal box: the line set by hand on the frame
+  // -------------------------------------------------------------------------
+
+  /// The number a working carries, as the box reads it off the frame.
+  workingNumber(index) {
+    const departure = DEPARTURES[index % Math.max(1, DEPARTURES.length)];
+    if (departure && departure.number) return departure.number;
+    return String(4050 + index * 22);
+  }
+
+  /// The whole line on the frame: every train on it read by its number, and
+  /// the levers that set the points and the signals.
+  openSignalBox() {
+    if (this.state !== 'running' || this.boxOpen) return;
+    this.boxOpen = true;
+    this.ui.boxCard.style.display = 'flex';
+    this.renderSignalBox();
+    this.flash('In the signal box — the line is set by hand from here', 'info');
+    click();
+  }
+
+  closeSignalBox() {
+    if (!this.boxOpen) return;
+    this.boxOpen = false;
+    this.ui.boxCard.style.display = 'none';
+    click();
+  }
+
+  /// The frame is drawn as the box is opened and as a lever is pulled: the
+  /// line from end to end, the stations on it and every train on it.
+  renderSignalBox() {
+    const ui = this.ui;
+    const stations = STATIONS;
+    const lastAt = stations[stations.length - 1].at || 1;
+    const svg = ui.boxSvg;
+    const ns = 'http://www.w3.org/2000/svg';
+    svg.replaceChildren();
+
+    const add = (tag, attrs, text) => {
+      const node = document.createElementNS(ns, tag);
+      for (const [key, value] of Object.entries(attrs)) {
+        node.setAttribute(key, String(value));
+      }
+      if (text !== undefined) node.textContent = text;
+      svg.appendChild(node);
+      return node;
+    };
+
+    // The line, drawn straight across the frame, with the stations on it.
+    add('line', {
+      x1: 2,
+      y1: 17,
+      x2: 98,
+      y2: 17,
+      stroke: '#7f97b4',
+      'stroke-width': 1.2
+    });
+    for (const station of stations) {
+      const x = 2 + (station.at / lastAt) * 96;
+      add('circle', { cx: x, cy: 17, r: 1.6, fill: '#93a9c0' });
+      add(
+        'text',
+        { x, y: 31, fill: '#7f97b4', 'font-size': 3.2, 'text-anchor': 'middle' },
+        station.name
+      );
+    }
+
+    // Every train on the line, read by its number: the one being worked in
+    // amber, the others in steel.
+    const train = (fraction, number, mine, above) => {
+      const x = 2 + Math.max(0, Math.min(1, fraction)) * 96;
+      add('rect', {
+        x: x - 2.4,
+        y: above ? 9 : 18.2,
+        width: 4.8,
+        height: 2.6,
+        rx: 0.8,
+        fill: mine ? '#ffd98a' : '#8ba0b6'
+      });
+      add(
+        'text',
+        {
+          x,
+          y: above ? 7.5 : 25,
+          fill: mine ? '#ffd98a' : '#93a9c0',
+          'font-size': 3.2,
+          'text-anchor': 'middle'
+        },
+        number
+      );
+    };
+
+    train(this.distance / lastAt, this.departureNumber || this.workingNumber(0), true, false);
+    if (this.traffic) {
+      const others = [this.traffic.ahead, this.traffic.branch, ...this.traffic.passers];
+      others.forEach((car, index) => {
+        if (!car) return;
+        train(car.distance / lastAt, this.workingNumber(index + 1), false, index % 2 === 0);
+      });
+    }
+
+    // The levers: the points first, then a lever for every signal on the line.
+    ui.boxLevers.replaceChildren();
+    const lever = (number, label, on, action) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `sr-box-lever${on ? ' sr-box-lever-on' : ''}`;
+      const head = document.createElement('span');
+      head.className = 'sr-box-lever-number';
+      head.textContent = String(number);
+      const text = document.createElement('span');
+      text.className = 'sr-box-lever-label';
+      text.textContent = label;
+      button.append(head, text);
+      button.addEventListener('click', action);
+      ui.boxLevers.append(button);
+    };
+
+    lever(
+      1,
+      this.boxRoad === 0 ? 'Points · the road worked' : 'Points · the other road',
+      this.boxRoad === 0,
+      () => this.pullPointsLever()
+    );
+    this.signals.forEach((signal, index) => {
+      const clear = this.boxHolds.get(index) === 'clear';
+      lever(
+        index + 2,
+        `Signal ${index + 1} · ${clear ? 'off' : 'at danger'}`,
+        clear,
+        () => this.pullSignalLever(index)
+      );
+    });
+
+    ui.boxNote.textContent =
+      'The points are set for the road you are working · the levers under them are the signals';
+  }
+
+  /// The points lever: it sets the road, and setting it against the working
+  /// costs the run.
+  pullPointsLever() {
+    const junction = this.junctions[0];
+    if (!junction) return;
+    const next = this.boxRoad === 0 ? 1 : 0;
+    this.boxRoad = next;
+    junction.setRoad(next);
+    switchClunk();
+    haptic('switchClick');
+    if (next !== 0 && !this.boxPunished.has('points')) {
+      this.boxPunished.add('points');
+      this.addPenalty(30, 'Set the points against the working', true);
+    }
+    this.renderSignalBox();
+  }
+
+  /// A signal lever: it holds that signal at the aspect it is set to by hand,
+  /// and leaving one off behind a train costs the run.
+  pullSignalLever(index) {
+    const clear = this.boxHolds.get(index) !== 'clear';
+    this.boxHolds.set(index, clear ? 'clear' : 'danger');
+    const signal = this.signals[index];
+    if (signal) signal.red = !clear;
+    haptic('switchClick');
+    click();
+    if (clear && signal && this.distance > signal.at && !this.boxPunished.has(index)) {
+      this.boxPunished.add(index);
+      this.addPenalty(25, 'Left a signal off behind the train', true);
+    }
+    this.renderSignalBox();
+  }
+
   /// Hides every readout and button but the one that brings them back, so
   /// the line is watched rather than the desk.
   toggleCleanHud() {
@@ -4996,6 +5188,11 @@ export class DriveScene extends Scene {
   }
 
   updateRoute(dt) {
+    // A signal held by hand from the box keeps the aspect it was set to.
+    this.signals.forEach((signal, index) => {
+      if (!this.boxHolds.has(index)) return;
+      signal.red = this.boxHolds.get(index) === 'danger';
+    });
     for (const signal of this.signals) {
       const remaining = signal.at - this.distance;
 

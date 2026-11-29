@@ -516,6 +516,15 @@ export function buildHUD(stations, lines) {
   const pauseCard = card('sr-card-pause');
   make('h2', 'sr-card-heading', pauseCard, 'Paused');
   const resumeButton = make('button', 'sr-button', pauseCard, 'Resume');
+  // The box at the junction is reached from the desk, the driver leaving the
+  // cab to set the line by hand.
+  const boxButton = make(
+    'button',
+    'sr-button sr-button-quiet sr-box-button',
+    pauseCard,
+    'Signal box'
+  );
+  boxButton.type = 'button';
   resumeButton.type = 'button';
   // The day itself is set up from here: the event, its workings, the crowd
   // it turns out and how long it lasts.
@@ -617,6 +626,23 @@ export function buildHUD(stations, lines) {
     handoverCard,
     'The relief driver takes the same unit on'
   );
+
+  // The signal box at the junction: the whole line drawn across the frame, a
+  // lever for the points and one for every signal, and the way back to the
+  // desk under them.
+  const boxCard = card('sr-card-box');
+  make('div', 'sr-picker-kicker', boxCard, 'Signal box · Utrecht');
+  make('h2', 'sr-card-heading', boxCard, 'The frame');
+  const boxFrame = make('div', 'sr-box-frame', boxCard);
+  const boxSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  boxSvg.setAttribute('class', 'sr-box-svg');
+  boxSvg.setAttribute('viewBox', '0 0 100 34');
+  boxSvg.setAttribute('preserveAspectRatio', 'none');
+  boxFrame.appendChild(boxSvg);
+  const boxLevers = make('div', 'sr-box-levers', boxCard);
+  const boxNote = make('p', 'sr-card-hint', boxCard, '');
+  const boxBackButton = make('button', 'sr-button', boxCard, 'Back to the desk');
+  boxBackButton.type = 'button';
 
   // The best runs kept on the device, a card of its own from the result.
   const boardCard = card('sr-card-board');
@@ -1008,10 +1034,16 @@ export function buildHUD(stations, lines) {
     resultBadges,
     resultRows,
     restartButton,
+    boxButton,
     resultCleanButton,
     washPanel,
     washNote,
     washDone,
+    boxCard,
+    boxSvg,
+    boxLevers,
+    boxNote,
+    boxBackButton,
     handoverCard,
     handoverBrief,
     handoverButton,

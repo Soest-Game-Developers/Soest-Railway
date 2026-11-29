@@ -87,6 +87,23 @@ export function busPoint(distance, lateral = 0, up = 0) {
 ///
 /// `timeOfDay` is the hour the service is worked at and `crowd` scales the
 /// whole road, so a rush hour fills the stops and a night run empties them.
+/// The depot the road trails into past the last stop: the wash the bus is
+/// drawn through, the fuel point beside it, and the bay it is left standing in
+/// at the end of the day, which is where the put-away is worked.
+export function depotFor(stops) {
+  const last = stops[stops.length - 1];
+  const at = Math.round((last ? last.at : 2740) + 46);
+  return {
+    at,
+    from: at - 8,
+    to: at + 46,
+    mark: at + 34,
+    wash: { from: at - 4, to: at + 10 },
+    pump: at + 18,
+    hut: at + 52
+  };
+}
+
 export function buildStops(timeOfDay = 'morning', crowd = 1) {
   const busy =
     (timeOfDay === 'morning' ? 1.5 : timeOfDay === 'night' ? 0.35 : 1) * crowd;

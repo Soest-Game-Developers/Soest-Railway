@@ -21,6 +21,7 @@ import {
   bookedOff,
   delayAt,
   buildStops,
+  depotFor,
   busPoint
 } from '../busroute.js';
 import {
@@ -32,6 +33,7 @@ import {
   buildBusCrowd,
   buildBusRoad,
   buildBusStops,
+  buildBusDepot,
   paintStopDisplay,
   buildBusInterior,
   setDestination
@@ -132,6 +134,13 @@ export class BusScene extends Scene {
     this.onTime = 0;
     this.missedStops = 0;
     this.carried = 0;
+    // What the bus is left like at the end of the day: the handbrake is off,
+    // the lights are on, and the depot is where the put-away is worked.
+    this.handbrake = false;
+    this.lights = true;
+    this.depot = depotFor(this.stops);
+    this.putAway = null;
+    this.askedPutAway = false;
     // The fares sold on board: one for every passenger who comes through the
     // door, printed out of the machine beside the driver.
     this.fares = 0;
@@ -249,6 +258,9 @@ export class BusScene extends Scene {
     // The other side of the road: the poles the buses working the other way
     // call at, so the traffic going the other way has stops of its own.
     this.farSide = buildBusStops(this.stops, this.startClock, -1, this.book);
+    // The road trails into the depot past the last stop: the bay, the wash and
+    // the fuel point the bus is put away at.
+    this.root.add(buildBusDepot(this.depot));
     this.root.add(this.farSide.group);
 
     // The real-time displays at the stops, on both sides of the road: the next
@@ -573,6 +585,8 @@ export class BusScene extends Scene {
         'ArrowRight',
         'Space',
         'KeyE',
+        'KeyB',
+        'KeyL',
         'KeyH',
         'KeyK',
         'KeyP',
@@ -612,6 +626,17 @@ export class BusScene extends Scene {
       // The lamp of the stop a passenger rang for is cleared on the K.
       if (code === 'KeyK') {
         this.clearRequest();
+        return;
+      }
+      // The lamps of the bus, and the handbrake it is left standing on.
+      if (code === 'KeyL') {
+        this.lights = !this.lights;
+        this.message(`Lights ${this.lights ? 'on' : 'off'}`, 'info');
+        return;
+      }
+      if (code === 'KeyB') {
+        this.handbrake = !this.handbrake;
+        this.message(`Handbrake ${this.handbrake ? 'on' : 'off'}`, this.handbrake ? 'good' : 'warn');
         return;
       }
       if (code === 'Space') {
@@ -799,7 +824,7 @@ export class BusScene extends Scene {
 
     setRailNoise(Math.min(1, this.speed / 14));
 
-    if (this.distance >= ROUTE_LENGTH - 18) this.finish();
+    if (this.distance >= ROUTE_LENGTH - 18) this.finish(false);
   }
 
   /// The steering wheel under the driver's hand. It never snaps over: it goes
@@ -840,6 +865,9 @@ export class BusScene extends Scene {
     if (this.doors > 0.05) {
       // The doors are open, so the interlock holds the bus where it stands.
       accel = -4.5;
+    } else if (this.handbrake) {
+      // The handbrake is on: the bus does not move, whatever the pedals say.
+      accel = -4.5;
     } else {
       // The pull tails off as the speed comes up, and the rolling resistance
       // holds it a shade under the limit.
@@ -850,6 +878,7 @@ export class BusScene extends Scene {
     }
 
     this.speed = clamp(this.speed + accel * dt, 0, top + 0.6);
+    if (this.handbrake) this.speed = 0;
     this.accel = dt > 0 ? (this.speed - before) / dt : 0;
   }
 
@@ -953,7 +982,9 @@ export class BusScene extends Scene {
     const last = this.stops[this.stops.length - 1];
 
     if (!stop) {
-      if (this.distance >= last.at + 40) this.finish();
+      // The last stop has been worked: the road runs on into the depot, and
+      // the bus is put away there.
+      this.workPutAway();
       return;
     }
 
@@ -1012,13 +1043,14 @@ export class BusScene extends Scene {
       }
     }
 
-    // The last stop has been worked and the doors are shut, so the run is done.
+    // The last stop has been worked and the doors are shut, so the road runs
+    // on to the depot and the bus is put away there.
     if (
       this.stopPhase === 'approach' &&
       this.stopIndex >= this.stops.length &&
       this.distance > last.at
     ) {
-      this.finish();
+      this.askedPutAway = false;
     }
   }
 
@@ -1303,13 +1335,53 @@ export class BusScene extends Scene {
     this.crowd.update(0);
   }
 
-  finish() {
+  /// The bus is put away at the end of the day: it is drawn into the bay at
+  /// the depot, stood on the mark, the doors are shut, the lights put out and
+  /// the handbrake left on. The put-away is scored on those four things, and
+  /// a clean one closes the service with a bonus.
+  workPutAway() {
+    const depot = this.depot;
+
+    if (!this.askedPutAway && this.distance > depot.from - 70) {
+      this.askedPutAway = true;
+      this.message('Put the bus away · draw into the bay at the depot', 'info');
+    }
+
+    // Ran on past the bay: the bus is left on the road, and the put-away is
+    // not the clean one it could have been.
+    if (this.distance > depot.to + 6) {
+      this.finish(false);
+      return;
+    }
+
+    const inBay = this.distance > depot.from && this.distance < depot.to;
+    const onMark =
+      inBay && Math.abs(this.distance - depot.mark) < 4 && Math.abs(this.speed) < 0.3;
+    const shut = this.doorsTarget <= 0 && this.doors < 0.05;
+    const dark = !this.lights;
+    const held = this.handbrake;
+
+    if (onMark && shut && dark && held) this.finish(true);
+  }
+
+  finish(cleanPutAway = false) {
     if (this.state === 'results') return;
 
     this.state = 'results';
     this.doorsTarget = 0;
     this.speed = 0;
+    this.handbrake = true;
     setRailNoise(0);
+
+    // The put-away is what closes the service: a clean one earns its bonus
+    // and is named on the result beside everything else the run did.
+    if (cleanPutAway) {
+      this.score += 150;
+      this.log.push({ label: 'Put away at the depot', points: 150 });
+    }
+    const putAway = cleanPutAway
+      ? 'Put away · in the bay, doors shut, lights off, handbrake on · +150'
+      : 'Put away · the bus was not left in the bay';
 
     const stops = this.stops.length;
     const rows = this.log
@@ -1324,6 +1396,7 @@ export class BusScene extends Scene {
       `${this.missedStops} stop${
         this.missedStops === 1 ? '' : 's'
       } run past\n\n` +
+      `${putAway}\n\n` +
       `${rows}\n\nR drives it again · H goes home`;
     // The run is over: the bus stops saying anything and the stop's screen is
     // left as it stands.
@@ -1363,7 +1436,23 @@ export class BusScene extends Scene {
         `${where} · due ${booked}\n` +
         `${this.book.name} · ${late > 0 ? `${late} min late` : 'on time'}`;
     } else {
-      ui.next.textContent = 'The last stop has been worked';
+      // The road runs on into the depot: the bay it is put away in, and what
+      // the bus is standing like.
+      const depot = this.depot;
+      const inBay = this.distance > depot.from && this.distance < depot.to;
+      const toMark = Math.round(Math.abs(depot.mark - this.distance));
+      const where = inBay
+        ? toMark < 4 && Math.abs(this.speed) < 0.3
+          ? 'On the mark'
+          : `${toMark} m to the mark`
+        : this.distance < depot.from
+          ? `depot in ${Math.max(0, Math.round(depot.from - this.distance))} m`
+          : `${Math.max(0, Math.round(this.distance - depot.to))} m past the bay`;
+      ui.next.textContent =
+        `Put the bus away · the depot\n${where}\n` +
+        `Doors ${this.doorsTarget > 0 ? 'open' : 'shut'} · ` +
+        `lights ${this.lights ? 'on' : 'off'} · ` +
+        `handbrake ${this.handbrake ? 'on' : 'off'}`;
     }
 
     const doors =

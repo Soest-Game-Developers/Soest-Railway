@@ -10,8 +10,8 @@
 // platform crowd is, so a stop full of people costs a handful of draw calls.
 
 import * as THREE from 'three';
-import { ROUTE_LENGTH } from './route.js';
-import { busPoint, ROAD_HALF, GROUND, LANE } from './busroute.js';
+import { ROUTE_LENGTH, routePoint } from './route.js';
+import { busPoint, ROAD_HALF, ROAD_LATERAL, GROUND, LANE } from './busroute.js';
 import { blockSpecs, faceSpec, faceTexture } from './person.js';
 
 const COATS = [0x22304a, 0x3b4450, 0x4a4034, 0x53303a, 0x2c3a3a, 0x1d2230];
@@ -462,6 +462,76 @@ export function buildBusInterior(livery) {
       hornButton.emissiveIntensity = on ? 1.4 : 0.15;
     }
   };
+}
+
+/// The depot the road trails into past the last stop: a forecourt, the bay
+/// the bus is left standing in with its stop mark, the wash it is drawn
+/// through, the fuel point beside it and the hut the driver signs off in.
+export function buildBusDepot(depot) {
+  const group = new THREE.Group();
+
+  const tarmac = new THREE.MeshStandardMaterial({ color: 0x4b4f52, roughness: 0.95 });
+  const paint = new THREE.MeshStandardMaterial({ color: 0xe8e8e4, roughness: 0.9 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x8f979e, roughness: 0.6, metalness: 0.4 });
+  const brush = new THREE.MeshStandardMaterial({ color: 0x2f6a8a, roughness: 0.9 });
+  const cabinet = new THREE.MeshStandardMaterial({ color: 0xd8b23a, roughness: 0.7 });
+  const brick = new THREE.MeshStandardMaterial({ color: 0x8a5a44, roughness: 0.95 });
+  const roof = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.9 });
+
+  const place = (width, height, depth, x, y, z, material) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
+
+  // The forecourt, laid on the polder's own ground beside the road: the group
+  // stands at the head of the bay, and everything in it is measured up from
+  // there, so the wash, the pump and the mark are where the depot says.
+  const head = routePoint(depot.from, ROAD_LATERAL);
+  group.position.set(head.x, GROUND, head.z);
+  group.rotation.y = -head.theta;
+
+  const length = depot.to - depot.from;
+  place(ROAD_HALF * 2 + 18, 0.12, length + 26, 0, 0.02, length / 2, tarmac);
+
+  // The bay: its two lines down its sides, the stop mark across it, and the
+  // name of the bay painted at its head.
+  for (const side of [-1, 1]) {
+    place(0.16, 0.04, length - 6, side * (LANE + 1.4), 0.1, length / 2, paint);
+  }
+  const markAt = depot.mark - depot.from;
+  place(LANE * 2 + 2.8, 0.05, 0.42, 0, 0.11, markAt, paint);
+  place(2.6, 0.05, 0.42, 0, 0.11, markAt - 3.2, paint);
+
+  // The wash: a gantry over the road with its brushes hanging under it.
+  const washAt = ((depot.wash.from + depot.wash.to) / 2) - depot.from;
+  for (const side of [-1, 1]) {
+    place(0.34, 4.4, 0.34, side * (ROAD_HALF + 1.1), 2.2, washAt, steel);
+  }
+  place(ROAD_HALF * 2 + 2.8, 0.36, 0.4, 0, 4.5, washAt, steel);
+  for (const side of [-1, 1]) {
+    for (const z of [washAt - 1.4, washAt + 1.4]) {
+      place(0.7, 3.4, 0.7, side * 1.9, 2.1, z, brush);
+    }
+  }
+
+  // The fuel point beside the bay, with its hose and its small canopy.
+  const pumpAt = depot.pump - depot.from;
+  place(0.9, 1.5, 0.7, -LANE - 3.4, 0.8, pumpAt, cabinet);
+  place(0.2, 0.2, 1.6, -LANE - 2.7, 1.4, pumpAt, steel);
+  place(3.6, 0.18, 3.0, -LANE - 3.6, 3.1, pumpAt, roof);
+  for (const side of [-1, 1]) {
+    place(0.2, 2.1, 0.2, -LANE - 3.6 + side * 1.5, 1.6, pumpAt, steel);
+  }
+
+  // The hut the driver signs off in, at the head of the bay.
+  const hutAt = depot.hut - depot.from;
+  place(4.6, 2.8, 3.6, -LANE - 4.2, 1.4, hutAt, brick);
+  place(5.0, 0.3, 4.0, -LANE - 4.2, 2.9, hutAt, roof);
+  place(0.9, 1.9, 0.12, -LANE - 2.2, 0.95, hutAt, paint);
+
+  return group;
 }
 
 /// The road the bus runs on: the carriageway, the dashed line down it, the

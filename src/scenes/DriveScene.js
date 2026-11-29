@@ -39,7 +39,13 @@ import { buildRainfall, buildSnowfall, buildLeaffall } from '../rainfall.js';
 import { recordRun } from '../scores.js';
 import { recordLog, readLog } from '../log.js';
 import { addRun, readRecord } from '../record.js';
-import { routePoint, routeCurvature, routeGrade, ROUTE_LENGTH } from '../route.js';
+import {
+  routePoint,
+  routeCurvature,
+  routeGrade,
+  lineName,
+  ROUTE_LENGTH
+} from '../route.js';
 import { unitById, UNITS } from '../units.js';
 import { buildTraffic } from '../traffic.js';
 import { buildFreight } from '../freight.js';
@@ -75,6 +81,9 @@ import {
   setRailNoise,
   switchClunk,
   setMusicMood,
+  setChannel,
+  isChannelOn,
+  channelState,
   setMuted,
   isMuted
 } from '../audio.js';
@@ -272,6 +281,14 @@ export class DriveScene extends Scene {
     // A line already picked is the one the railway is laid along: its
     // alignment, its stations and its working are what the world is built to.
     if (this.line) setWorldLine(this.line);
+    // The brand card names the road the service is on, rather than one of them.
+    if (this.ui && this.ui.brandSub) {
+      this.ui.brandSub.textContent = lineName();
+    }
+    // The unit picked names itself beside it.
+    if (this.ui && this.ui.brandSub && this.unit && this.unit.name) {
+      this.ui.brandSub.textContent = `${this.unit.name.split(' · ')[0]} · ${lineName()}`;
+    }
 
     // The working picked decides where the train calls: a service at the
     // platforms, or a freight at the goods yards.
@@ -725,6 +742,8 @@ export class DriveScene extends Scene {
     this.root.add(this.leaffall.points);
 
     this.ui = buildHUD(STATIONS, DEPARTURES);
+    // The brand card names the road the service is on and the unit working it.
+    this.nameTheBrand();
     // The day's card is kept for the event days alone: on an ordinary day
     // there is no historical working to read about or to photograph.
     this.ui.driverButton.style.display = this.event ? '' : 'none';
@@ -736,13 +755,17 @@ export class DriveScene extends Scene {
     // come after it; a line already picked goes straight to the departures.
     this.ready = false;
     this.showScreen(this.line ? 'picker' : 'line');
-    this.ui.lineButton.addEventListener('click', () => this.takeLine('soest'));
+    // The road picked on the card is the one every button under it works:
+    // the rail, the bus and the passenger challenge all go the same way.
+    this.chosenLine = this.line || 'soest';
+    this.ui.lineButton.addEventListener('click', () => this.takeLine(this.chosenLine));
     this.ui.lineBusButton.addEventListener('click', () => this.takeBus());
     this.ui.lineExploreButton.addEventListener('click', () => this.takeExplore());
     this.ui.lineRows.forEach((entry) => {
       if (!entry.open) return;
-      entry.row.addEventListener('click', () => this.takeLine(entry.id || 'soest'));
+      entry.row.addEventListener('click', () => this.chooseLine(entry.id || 'soest'));
     });
+    this.renderLineChoice();
 
     // Every road is worked by the whole fleet: the same units are offered
     // whichever line is picked, so a class is never kept off a line it can
@@ -894,6 +917,16 @@ export class DriveScene extends Scene {
     this.ui.resultCleanButton.addEventListener('click', () => this.openWash());
     this.ui.washDone.addEventListener('click', () => this.closeWash());
     // The box at the junction, from the pause card and from the backslash.
+    // The five groups of sounds, each turned off and on from the desk.
+    for (const sound of this.ui.soundButtons || []) {
+      sound.button.addEventListener('click', () => {
+        setChannel(sound.id, !isChannelOn(sound.id));
+        this.renderSoundSwitches();
+        click();
+        haptic('switchClick');
+      });
+    }
+    this.renderSoundSwitches();
     this.ui.boxButton.addEventListener('click', () => {
       this.resume();
       this.openSignalBox();
@@ -3566,6 +3599,25 @@ export class DriveScene extends Scene {
     this.renderSignalBox();
   }
 
+  /// The brand card in the cab names the road the service is on and the unit
+  /// working it, rather than the Soest line's own on every road.
+  nameTheBrand() {
+    if (!this.ui || !this.ui.brandSub) return;
+    const unit = this.unit && this.unit.name ? this.unit.name.split(' · ')[0] : '';
+    this.ui.brandSub.textContent = unit ? `${unit} · ${lineName()}` : lineName();
+  }
+
+  /// The switches on the pause card say which groups of sounds are on.
+  renderSoundSwitches() {
+    if (!this.ui || !this.ui.soundButtons) return;
+    const state = channelState();
+    for (const sound of this.ui.soundButtons) {
+      const on = state[sound.id] !== false;
+      sound.button.classList.toggle('sr-sound-on', on);
+      sound.button.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+
   /// Hides every readout and button but the one that brings them back, so
   /// the line is watched rather than the desk.
   toggleCleanHud() {
@@ -3648,17 +3700,37 @@ export class DriveScene extends Scene {
   /// Takes the service on the line picked: another line is laid afresh and the
   /// railway is built to it, while the line already laid goes straight on to
   /// the departures.
-  takeLine(id = 'soest') {
+  /// Picks the road on the card, which is the one the buttons under it take:
+  /// the row is lit in the line's blue rather than the service being started
+  /// the moment it is touched.
+  chooseLine(id = 'soest') {
+    this.chosenLine = id;
+    this.renderLineChoice();
+    click();
+  }
+
+  /// The road picked on the card is the one lit on it.
+  renderLineChoice() {
+    if (!this.ui || !this.ui.lineRows) return;
+    for (const entry of this.ui.lineRows) {
+      const chosen = entry.id === this.chosenLine;
+      entry.row.classList.toggle('sr-line-chosen', chosen);
+      entry.row.setAttribute('aria-pressed', chosen ? 'true' : 'false');
+    }
+  }
+
+  takeLine(id = null) {
     if (this.screen !== 'line') return;
     unlockAudio();
     click();
 
-    if (id === this.line) {
+    const road = id || this.chosenLine || 'soest';
+    if (road === this.line) {
       this.showScreen('picker');
       return;
     }
 
-    this.game.start(DriveScene, 0, null, false, this.mode, false, id);
+    this.game.start(DriveScene, 0, null, false, this.mode, false, road);
   }
 
   /// Takes the bus out on the road beside the line picked, instead of a train:
@@ -3666,7 +3738,7 @@ export class DriveScene extends Scene {
   takeBus() {
     unlockAudio();
     click();
-    this.game.start(BusScene, this.line || 'soest');
+    this.game.start(BusScene, this.chosenLine || this.line || 'soest');
   }
 
   /// Takes the line as a passenger: the challenge of riding from one end of
@@ -3674,7 +3746,7 @@ export class DriveScene extends Scene {
   takeExplore() {
     unlockAudio();
     click();
-    this.game.start(ExploreScene, this.line || 'soest');
+    this.game.start(ExploreScene, this.chosenLine || this.line || 'soest');
   }
 
   /// Chooses one of the day's departures on the opening screen.

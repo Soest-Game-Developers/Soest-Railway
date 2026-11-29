@@ -10,7 +10,7 @@
 // Dutch voice, and read on the card in both languages either way. The game is
 // quiet when it is muted, and nothing is spoken while the page is hidden.
 
-import { isMuted } from './audio.js';
+import { isMuted, isChannelOn } from './audio.js';
 
 let voice = null;
 let looked = false;
@@ -38,7 +38,7 @@ function dutchVoice() {
 /// the language he has been given rather than both — and then that one is what
 /// is spoken, whatever voice the browser has.
 export function announce(nl, en) {
-  if (!canSpeak() || isMuted()) return;
+  if (!canSpeak() || isMuted() || !isChannelOn('voice')) return;
 
   if (!looked) {
     voice = dutchVoice();

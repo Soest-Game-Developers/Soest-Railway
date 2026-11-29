@@ -13,6 +13,41 @@ let railNoise = null;
 let hornNodes = null;
 let muted = false;
 
+// The sounds are kept in five groups, each of which the player can turn off and
+// on from the desk: the score, the wheels, the horns, the warnings and the
+// voice of the stations and the conductor.
+const channels = {
+  music: true,
+  engine: true,
+  horn: true,
+  effects: true,
+  voice: true
+};
+
+/// Whether a group of sounds is turned on.
+export function isChannelOn(name) {
+  return channels[name] !== false;
+}
+
+/// Turns a group of sounds on or off, and answers with the whole of the set.
+export function setChannel(name, on) {
+  if (!(name in channels)) return { ...channels };
+  channels[name] = Boolean(on);
+  if (name === 'engine') {
+    if (!channels.engine) {
+      if (railNoise) railNoise.gain.gain.value = 0;
+      if (freightNoise && freightNoise.gain) freightNoise.gain.value = 0;
+    }
+  }
+  if (name === 'music') applyMusicLevel();
+  return { ...channels };
+}
+
+/// The five groups of sounds, as they stand.
+export function channelState() {
+  return { ...channels };
+}
+
 let tuneGain = null;
 let tuneStarted = false;
 
@@ -468,7 +503,11 @@ function applyMusicLevel() {
   const duck = 1 - Math.min(0.5, engineDuck * 0.5);
   const now = ctx.currentTime;
 
-  tuneGain.gain.setTargetAtTime(mood.level * duck, now, 0.35);
+  tuneGain.gain.setTargetAtTime(
+    (channels.music ? mood.level : 0) * duck,
+    now,
+    0.35
+  );
   if (musicTone) musicTone.frequency.setTargetAtTime(mood.cut, now, 0.6);
 }
 
@@ -528,7 +567,7 @@ export function isMuted() {
 }
 
 function blip(freq, duration, { type = 'sine', gain = 0.2, sweep = 0 } = {}) {
-  if (!ctx || !master) return;
+  if (!ctx || !master || !channels.effects) return;
   const now = ctx.currentTime;
   const osc = ctx.createOscillator();
   const amp = ctx.createGain();
@@ -586,7 +625,7 @@ function startRailNoise() {
 /// How loud and how bright the wheels are, from 0 to about 0.3.
 export function setRailNoise(level) {
   if (!railNoise) return;
-  const clamped = Math.max(0, Math.min(0.28, level));
+  const clamped = channels.engine ? Math.max(0, Math.min(0.28, level)) : 0;
   if (Math.abs(clamped - railNoise.last) < 0.004) return;
   railNoise.last = clamped;
   railNoise.gain.gain.value = clamped;
@@ -723,7 +762,7 @@ let hornVoices = { high: null, low: null };
 /// horn twice does nothing, so a key held down does not stack them.
 export function hornStart(which = 'high') {
   const horn = HORNS[which] || HORNS.high;
-  if (!ctx || hornVoices[which]) return;
+  if (!ctx || hornVoices[which] || !channels.horn) return;
   const now = ctx.currentTime;
 
   const amp = ctx.createGain();
@@ -794,6 +833,7 @@ let freightNoise = null;
 /// close the workings are.
 export function setFreightNoise(level) {
   if (!ctx || !master) return;
+  const wanted = channels.engine ? level : 0;
   if (!freightNoise) {
     const source = ctx.createBufferSource();
     source.buffer = rumbleBuffer();
@@ -809,7 +849,7 @@ export function setFreightNoise(level) {
     source.start();
     freightNoise = { gain, filter, last: -1 };
   }
-  const clamped = Math.max(0, Math.min(0.22, level));
+  const clamped = Math.max(0, Math.min(0.22, wanted));
   if (Math.abs(clamped - freightNoise.last) < 0.004) return;
   freightNoise.last = clamped;
   freightNoise.gain.gain.value = clamped;

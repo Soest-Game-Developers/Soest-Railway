@@ -395,7 +395,7 @@ export function buildHUD(stations, lines) {
     'p',
     'sr-card-hint',
     lineCard,
-    'Both roads leave Utrecht over the same throat · the switch is set for the road you take · Enter takes the service'
+    'Every road leaves Utrecht over the same throat · pick one, then Enter takes the service on it'
   );
   lineCard.style.display = 'none';
 
@@ -525,6 +525,22 @@ export function buildHUD(stations, lines) {
     'Signal box'
   );
   boxButton.type = 'button';
+
+  // The sounds the player can turn off and on: the score, the wheels, the
+  // horns, the warnings and the voice of the stations.
+  const soundPanel = make('div', 'sr-sound', pauseCard);
+  const soundButtons = [
+    { id: 'music', label: 'Music' },
+    { id: 'engine', label: 'Wheels' },
+    { id: 'horn', label: 'Horns' },
+    { id: 'effects', label: 'Warnings' },
+    { id: 'voice', label: 'Voice' }
+  ].map((sound) => {
+    const button = make('button', 'sr-sound-button', soundPanel, sound.label);
+    button.type = 'button';
+    button.setAttribute('aria-pressed', 'true');
+    return { ...sound, button };
+  });
   resumeButton.type = 'button';
   // The day itself is set up from here: the event, its workings, the crowd
   // it turns out and how long it lasts.
@@ -947,6 +963,7 @@ export function buildHUD(stations, lines) {
     radio,
     radioCall,
     radioButton,
+    brandSub,
     message,
     warning,
     tooltip,
@@ -986,6 +1003,8 @@ export function buildHUD(stations, lines) {
     multipleNote,
     pauseCard,
     resumeButton,
+    boxButton,
+    soundButtons,
     panelButton,
     photoButton,
     photoHud,

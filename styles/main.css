@@ -2543,3 +2543,195 @@ html, body {
 .sr-route-stop-low .sr-route-name {
   transform: translateY(9px);
 }
+
+
+/* --- the admin's camera over the whole map, and the code that opens it --- */
+
+/* Over the map nothing of the desk is in the picture either. */
+.sr-hud.sr-admin-view > *:not(.sr-admin-mode):not(.sr-pass):not(.sr-message) {
+  display: none;
+}
+
+.sr-admin-mode {
+  display: none;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.sr-admin-mode.sr-photo-open { display: block; }
+
+/* The named keys of the camera, beside the pad it is flown with. The symbol
+   sits at the left and the name is read after it, never over it. */
+.sr-photo-key.sr-admin-overhead,
+.sr-photo-key.sr-admin-whole,
+.sr-photo-key.sr-admin-lock {
+  width: auto;
+  min-width: 54px;
+  padding: 0 12px 0 32px;
+  background-position: 8px center;
+  background-size: 18px 18px;
+  justify-content: flex-start;
+}
+
+/* The code pad: the only way into the camera the first time it is wanted. */
+.sr-pass {
+  display: none;
+  position: absolute;
+  inset: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  background: radial-gradient(
+    ellipse at 50% 40%,
+    rgba(11, 22, 38, 0.95),
+    rgba(3, 7, 13, 0.99)
+  );
+  pointer-events: auto;
+}
+
+.sr-pass.sr-pass-open { display: flex; }
+
+.sr-pass-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #7f97b4;
+}
+
+.sr-pass-title {
+  font-size: 20px;
+  font-weight: 800;
+  color: #eaf6ff;
+}
+
+.sr-pass-dots {
+  display: flex;
+  gap: 10px;
+  margin: 4px 0 8px;
+}
+
+.sr-pass-dot {
+  width: 14px;
+  height: 14px;
+  border: 1px solid rgba(140, 190, 240, 0.5);
+  border-radius: 50%;
+  background: rgba(120, 172, 226, 0.12);
+}
+
+.sr-pass-dot.sr-pass-dot-full {
+  border-color: #6cc0ff;
+  background: #6cc0ff;
+}
+
+.sr-pass-keys {
+  display: grid;
+  grid-template-columns: repeat(3, 62px);
+  gap: 8px;
+}
+
+.sr-pass-key {
+  height: 52px;
+  padding: 0;
+  border: 1px solid rgba(140, 190, 240, 0.32);
+  border-radius: 12px;
+  background: rgba(120, 172, 226, 0.12);
+  font: 700 18px/1 -apple-system, system-ui, sans-serif;
+  color: #dfeaf6;
+  cursor: pointer;
+}
+
+.sr-pass-key:active { transform: scale(0.95); }
+
+.sr-pass-blank { display: block; }
+
+.sr-pass-hint {
+  min-height: 16px;
+  font: 600 12px/1.4 -apple-system, system-ui, sans-serif;
+  color: #93a8c2;
+}
+
+.sr-pass-cancel { margin-top: 4px; }
+
+/* --- the guard's panel: a small popup over the cab ------------------------ */
+
+.sr-camera-button {
+  margin-top: 6px;
+  background-image: var(--icon-camera);
+}
+
+.sr-guard-button {
+  margin-top: 6px;
+  background-image: var(--icon-speaker);
+}
+
+
+/* The panel floats over the line rather than covering it: the train keeps
+   being worked from the desk while the guard says his piece. */
+.sr-guard-pop {
+  display: none;
+  position: absolute;
+  left: 16px;
+  bottom: 306px;
+  width: min(268px, 66vw);
+  padding: 9px 10px 10px;
+  border: 1px solid rgba(120, 172, 226, 0.3);
+  border-radius: 14px;
+  background: rgba(9, 17, 29, 0.9);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+}
+
+.sr-guard-pop.sr-guard-open { display: block; }
+
+.sr-guard-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.sr-guard-lead {
+  overflow: hidden;
+  font: 700 10px/1.2 -apple-system, system-ui, sans-serif;
+  color: #cfe6ff;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sr-guard-rows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  width: 100%;
+}
+
+.sr-guard-call {
+  padding: 6px 7px;
+  border-radius: 8px;
+  font: 700 10px/1.25 -apple-system, system-ui, sans-serif;
+  text-align: left;
+}
+
+.sr-guard-note {
+  margin-top: 6px;
+  font: 600 9px/1.3 -apple-system, system-ui, sans-serif;
+  color: #7f97b4;
+}
+
+.sr-guard-close {
+  margin-top: 7px;
+  width: 100%;
+  padding: 6px 0;
+  border: 1px solid rgba(140, 190, 240, 0.28);
+  border-radius: 9px;
+  background: rgba(120, 172, 226, 0.12);
+  font: 800 10px/1 -apple-system, system-ui, sans-serif;
+  letter-spacing: 0.05em;
+  color: #cfe6ff;
+  cursor: pointer;
+}

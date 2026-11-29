@@ -10,6 +10,7 @@ import { UNITS } from './units.js';
 import { buildPerson } from './person.js';
 import { disposeSceneGraph } from './scene.js';
 import { districtState, STAGES, PLOTS } from './district.js';
+import { buildCar, buildLorry } from './car.js';
 
 /// The service runs the Utrecht – Baarn line by way of Den Dolder, which is
 /// where Soest and its neighbours sit. Each station carries its own accent
@@ -771,10 +772,13 @@ function buildStation(parent, station, shared) {
     case 'brickhalt': buildBrickHalt(group, materials, platformX, station); break;
     case 'grand': buildGrand(group, materials, platformX, station); break;
     case 'cafe': buildCafe(group, materials, platformX, station); break;
+    case 'terminal': buildTerminalStation(group, materials, platformX, station); break;
     default: break;
   }
 
-  buildStationForecourt(group, station, materials);
+  // A station under the terminal has no forecourt of its own: everything about
+  // it is inside the box the airport stands over.
+  if (station.style !== 'terminal') buildStationForecourt(group, station, materials);
 
   buildFurniture(group, station, materials);
   buildStationBoards(group, station, materials);
@@ -867,11 +871,6 @@ function buildStationForecourt(group, station, m) {
   const tarmac = new THREE.MeshStandardMaterial({ color: 0x4b4f52, roughness: 0.95 });
   const kerb = new THREE.MeshStandardMaterial({ color: 0xb9b6ad, roughness: 0.9 });
   const line = new THREE.MeshBasicMaterial({ color: 0xe8e8e4 });
-  const carPaint = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.45,
-    metalness: 0.25
-  });
   const trunk = new THREE.MeshStandardMaterial({ color: 0x5e4a34, roughness: 1 });
   const crown = new THREE.MeshStandardMaterial({
     color: 0x4f7136,
@@ -892,26 +891,17 @@ function buildStationForecourt(group, station, m) {
     group.add(head);
   };
 
+  // The cars in the bays, each one a car rather than a slab: a body, glass,
+  // wheels and its own paint.
   const cars = (count, bays) => {
-    const mesh = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(1.8, 1.1, 4.2),
-      carPaint,
-      count
-    );
-    const dummy = new THREE.Object3D();
-    const colour = new THREE.Color();
     const paint = [0xb3402f, 0x2f5f8a, 0xdfe3e6, 0x3b3f44, 0x8a8f95, 0x6a7f4a];
     for (let i = 0; i < count; i++) {
       const [x, z] = bays[i % bays.length];
-      dummy.position.set(x + (Math.random() - 0.5) * 0.3, 0.6, z);
-      dummy.rotation.set(0, Math.random() < 0.5 ? 0 : Math.PI, 0);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-      mesh.setColorAt(i, colour.setHex(paint[i % paint.length]));
+      const model = buildCar({ colour: paint[i % paint.length] });
+      model.group.position.set(x + (Math.random() - 0.5) * 0.3, 0, z);
+      model.group.rotation.y = Math.random() < 0.5 ? 0 : Math.PI;
+      group.add(model.group);
     }
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    group.add(mesh);
   };
 
   const cycleRack = (x, z, count = 6) => {
@@ -1828,6 +1818,472 @@ function buildBrickHalt(group, m) {
 /// Soest: the 1898 NCS station — a tall gabled brick building with a clock,
 /// a canopy on iron columns along the platform, and the old platform face
 /// beside the building, out of use and railed off.
+// ---------------------------------------------------------------------------
+// the throat at Utrecht: the pointwork where the two roads part
+// ---------------------------------------------------------------------------
+
+/// Both lines leave Utrecht over the same throat, and the way out of the station
+/// is laid as a railway lays its pointwork: the turnout off the running line
+/// with its blades, its frog and the check rails beside it, the machine that
+/// works the blades with its rod, the painted indicator that shows which road is
+/// set, a signal over each of the two roads, and the boards naming where they
+/// go. The road the run is not on leaves the station here and goes its own way
+/// — up over the town on a viaduct of its own — so the two lines part for good
+/// rather than running on as two parallel lines for ever.
+function buildUtrechtJunction(parent, at, shared, options = {}) {
+  const ownName = options.own || 'BAARN';
+  const branchName = options.branch || 'SCHIPHOL';
+
+  const steel = new THREE.MeshStandardMaterial({
+    color: 0x9aa3ad,
+    roughness: 0.35,
+    metalness: 0.8
+  });
+  const concrete = new THREE.MeshStandardMaterial({ color: 0x8d8b84, roughness: 0.95 });
+  const materials = {
+    rail: steel,
+    ballast: new THREE.MeshStandardMaterial({ color: 0x6d6a62, roughness: 1 }),
+    sleeper: new THREE.MeshStandardMaterial({ color: 0x4a4038, roughness: 1 })
+  };
+  const bladeMat = new THREE.MeshStandardMaterial({
+    color: 0x7f8892,
+    roughness: 0.3,
+    metalness: 0.85
+  });
+  const machineMat = new THREE.MeshStandardMaterial({ color: 0xd8b23a, roughness: 0.6 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x14181d, roughness: 1 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.8 });
+
+  // The turnout itself: the road off the running line and over to the far road.
+  layYardRoad(parent, { from: at, to: at + 62, fromLateral: 0, toLateral: 8.4 }, materials);
+
+  // The frog: the crossing where the diverging rail meets the one of the
+  // running line, with its nose and the check rails either side of it.
+  const frog = routePoint(at + 15, 2.1);
+  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 2.6), steel);
+  nose.position.set(frog.x, frog.y + 0.16, frog.z);
+  nose.rotation.y = -frog.theta;
+  parent.add(nose);
+  for (const side of [-1, 1]) {
+    for (const along of [at + 11, at + 19]) {
+      const check = routePoint(along, 1.1 + side * 0.9);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.15, 4.2), steel);
+      bar.position.set(check.x, check.y + 0.18, check.z);
+      bar.rotation.y = -check.theta;
+      parent.add(bar);
+    }
+  }
+
+  // The blades at the toe of the switch, their machine, its rod, the painted
+  // indicator beside it and the troughing the cables are worked in.
+  const toe = routePoint(at, 0);
+  const group = new THREE.Group();
+  group.position.set(toe.x, toe.y, toe.z);
+  group.rotation.y = -toe.theta;
+  parent.add(group);
+
+  const blades = [];
+  for (const side of [-1, 1]) {
+    const blade = place(group, 0.07, 0.15, 5.6, side * GAUGE_HALF, 0.27, 2.4, bladeMat);
+    blades.push({ blade, side });
+  }
+  place(group, 1.0, 0.42, 1.5, -2.6, 0.3, -0.4, machineMat);
+  place(group, 0.9, 0.1, 0.12, -2.1, 0.26, 0.6, steel);
+  // The indicator: a white face on the road the points are set for.
+  place(group, 0.09, 1.0, 0.09, -2.6, 0.5, 1.4, shared.postMat);
+  const indicators = [
+    place(group, 0.34, 0.34, 0.05, -2.6, 1.05, 1.4, whiteMat),
+    place(group, 0.34, 0.34, 0.05, -2.6, 1.05, 1.37, darkMat)
+  ];
+  // The cables, running back along the cess in their troughing.
+  place(group, 0.44, 0.26, 26, -2.9, 0.2, -14, concrete);
+
+  // The signals over the two roads: the one the run is set for is off, and the
+  // other stands at danger until the road is set that way.
+  const lamps = [];
+  const signal = (distance, lateral, road) => {
+    const spot = routePoint(distance, lateral);
+    const box = new THREE.Group();
+    box.position.set(spot.x, spot.y, spot.z);
+    box.rotation.y = -spot.theta + Math.PI / 2;
+    parent.add(box);
+    place(box, 0.12, 1.7, 0.12, 0, 0.85, 0, shared.postMat);
+    place(box, 0.5, 0.5, 0.06, 0, 1.75, 0, darkMat);
+    const material = new THREE.MeshStandardMaterial({
+      color: 0x1b2029,
+      emissive: 0xff2a1a,
+      emissiveIntensity: 1.1,
+      roughness: 0.6
+    });
+    const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.16, 12), material);
+    lamp.position.set(0, 1.75, 0.04);
+    box.add(lamp);
+    lamps.push({ road, material });
+  };
+  signal(at + 26, 0, 0);
+  signal(at + 26, 8.4, 1);
+
+  // The boards over the throat, with the road the run is on lit in the blue.
+  const board = (distance, lateral, text, chosen) => {
+    const spot = routePoint(distance, lateral);
+    const box = new THREE.Group();
+    box.position.set(spot.x, spot.y, spot.z);
+    box.rotation.y = -spot.theta + Math.PI / 2;
+    parent.add(box);
+    place(box, 0.1, 2.4, 0.1, 0, 1.2, 0, shared.postMat);
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.4, 1.0),
+      new THREE.MeshBasicMaterial({
+        map: signTexture([text], { background: chosen ? '#1d3f8c' : '#2a3038' }),
+        side: THREE.DoubleSide
+      })
+    );
+    face.position.set(0, 2.2, 0.03);
+    box.add(face);
+  };
+  board(at - 30, 10.5, ownName, true);
+  board(at - 30, 13.6, branchName, false);
+
+  // The other road: it leaves the station here and climbs away over the town
+  // on a viaduct of its own, so the two lines are seen going their own ways.
+  layBranch(parent, {
+    from: at + 62,
+    length: 520,
+    start: 8.4,
+    sweep: 70,
+    rise: 26,
+    rail: steel,
+    deck: concrete
+  });
+
+  // The indicator swaps its face with the road that is set, and the signals
+  // show it: the points are set for the run before the train is taken.
+  let setting = 0;
+  const apply = () => {
+    for (const entry of blades) {
+      entry.blade.rotation.y = (setting - 0.5) * 0.1 * entry.side;
+    }
+    for (const lamp of lamps) {
+      const clear = lamp.road === setting;
+      lamp.material.emissive.setHex(clear ? 0x4fffa0 : 0xff2a1a);
+      lamp.material.emissiveIntensity = clear ? 1.3 : 0.85;
+    }
+    const white = setting === 1 ? indicators[1] : indicators[0];
+    const black = setting === 1 ? indicators[0] : indicators[1];
+    white.material.color.setHex(0xe8e8e2);
+    black.material.color.setHex(0x1b2029);
+  };
+  apply();
+
+  return {
+    from: at,
+    to: at + 62,
+    road: setting,
+    /// The signaller's lever: the road the points are set for, which is the
+    /// road the run is booked on.
+    setRoad(road) {
+      setting = road === 1 ? 1 : 0;
+      apply();
+    },
+    update() {}
+  };
+}
+
+/// A road that leaves the line and goes its own way: it climbs onto a viaduct
+/// of its own, curving away over the town and out across the country, with its
+/// piers standing in the fields below and its parapets either side of the deck.
+function layBranch(parent, branch) {
+  const step = 6;
+  const spans = Math.max(2, Math.round(branch.length / step));
+  const dummy = new THREE.Object3D();
+
+  const deck = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(7.0, 0.9, step + 0.4),
+    branch.deck,
+    spans
+  );
+  const parapet = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.3, 0.85, step + 0.4),
+    branch.deck,
+    spans * 2
+  );
+  const rails = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.075, 0.16, step + 0.3),
+    branch.rail,
+    spans * 2
+  );
+  const piers = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.5, 1, 1.5),
+    branch.deck,
+    Math.max(1, Math.ceil(spans / 7)) * 2
+  );
+
+  let parapetIndex = 0;
+  let railIndex = 0;
+  let pierIndex = 0;
+
+  for (let i = 0; i < spans; i++) {
+    const t = (i + 0.5) / spans;
+    const distance = branch.from + branch.length * t;
+    const lateral = branch.start + branch.sweep * t * t;
+    const height = branch.rise * Math.pow(t, 1.35);
+    const point = routePoint(distance, lateral);
+
+    // The deck turns with the curve it is laid on, so the viaduct bends away.
+    const slope = (2 * branch.sweep * t) / branch.length;
+    const yaw = -point.theta + Math.atan(slope);
+    const cos = Math.cos(point.theta);
+    const sin = Math.sin(point.theta);
+
+    dummy.position.set(point.x, point.y + height + 0.45, point.z);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    deck.setMatrixAt(i, dummy.matrix);
+
+    for (const side of [-1, 1]) {
+      dummy.position.set(
+        point.x + cos * side * 3.3,
+        point.y + height + 1.35,
+        point.z + sin * side * 3.3
+      );
+      dummy.rotation.set(0, yaw, 0);
+      dummy.updateMatrix();
+      parapet.setMatrixAt(parapetIndex++, dummy.matrix);
+
+      const rail = routePoint(distance, lateral + side * GAUGE_HALF);
+      dummy.position.set(rail.x, rail.y + height + 1.02, rail.z);
+      dummy.updateMatrix();
+      rails.setMatrixAt(railIndex++, dummy.matrix);
+    }
+
+    // The piers, every seventh length, carrying the deck to the ground.
+    if (i % 7 === 0 && height > 1.4) {
+      for (const side of [-1, 1]) {
+        dummy.position.set(
+          point.x + cos * side * 2.6,
+          point.y + height / 2,
+          point.z + sin * side * 2.6
+        );
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(1, Math.max(0.4, height), 1);
+        dummy.updateMatrix();
+        piers.setMatrixAt(pierIndex++, dummy.matrix);
+      }
+    }
+  }
+
+  for (const mesh of [deck, parapet, rails, piers]) {
+    mesh.instanceMatrix.needsUpdate = true;
+    parent.add(mesh);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Schiphol Airport: the station under the terminal
+// ---------------------------------------------------------------------------
+
+/// Schiphol Airport is not a platform in the open: it is under the terminal,
+/// and the trains run in beneath the airport to reach it. So the platforms are
+/// built in a box — a wall either side of the three roads and a ceiling over
+/// them — with the terminal itself standing on top of the box, the escalators
+/// and the lifts climbing from the platform into it, and the platform read by
+/// its own run of lights, because the sun never comes down here.
+function buildTerminalStation(group, m, platformX, station) {
+  const length = station.length || 180;
+  const half = length / 2 + 14;
+
+  const concrete = new THREE.MeshStandardMaterial({ color: 0xd6d4cd, roughness: 0.92 });
+  const soffit = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.9 });
+  const steel = new THREE.MeshStandardMaterial({
+    color: 0x6e7780,
+    roughness: 0.5,
+    metalness: 0.5
+  });
+  const glow = new THREE.MeshStandardMaterial({
+    color: 0xfff6df,
+    emissive: 0xfff2cf,
+    emissiveIntensity: 1.15,
+    roughness: 0.4
+  });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x14181d, roughness: 1 });
+
+  // The box: a wall either side and the ceiling the airport stands on. They are
+  // carried down below the rail datum, so the box stands on the ground it was
+  // cut into rather than floating over it.
+  for (const x of [-10.6, 10.6]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.7, 11, half * 2), concrete);
+    wall.position.set(x, 2.0, 0);
+    group.add(wall);
+    wall.receiveShadow = true;
+  }
+  const ceiling = new THREE.Mesh(new THREE.BoxGeometry(21.9, 0.5, half * 2), soffit);
+  ceiling.position.set(0, 7.65, 0);
+  group.add(ceiling);
+
+  // The station's own light, one run of strips over the platform and over each
+  // of the three roads.
+  for (const x of [-3.4, 0, 4.2, 8.4]) {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.12, half * 2 - 6), glow);
+    strip.position.set(x, 7.34, 0);
+    group.add(strip);
+  }
+
+  // The terminal itself: the hall over the box, its glazed band and its roof.
+  const hall = new THREE.Mesh(new THREE.BoxGeometry(34, 6.2, half * 2 + 16), concrete);
+  hall.position.set(0, 10.95, 0);
+  group.add(hall);
+  const band = new THREE.Mesh(new THREE.BoxGeometry(34.4, 2.1, half * 2 + 16.4), m.glass);
+  band.position.set(0, 9.7, 0);
+  group.add(band);
+  const roofSlab = new THREE.Mesh(new THREE.BoxGeometry(35, 0.6, half * 2 + 17), steel);
+  roofSlab.position.set(0, 14.3, 0);
+  group.add(roofSlab);
+
+  // The airport's name over the platform, hung under the ceiling where the
+  // driver reads it as the train comes in.
+  const board = new THREE.Mesh(
+    new THREE.PlaneGeometry(9.2, 1.9),
+    new THREE.MeshBasicMaterial({
+      map: signTexture(['SCHIPHOL', 'AIRPORT'], { background: '#0b2f6b' }),
+      side: THREE.DoubleSide
+    })
+  );
+  board.position.set(-8.6, 5.7, 0);
+  board.rotation.y = Math.PI / 2;
+  group.add(board);
+
+  // The escalators and the lifts from the platform up into the terminal.
+  for (const z of [-30, 30]) {
+    const run = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.3, 17), steel);
+    run.position.set(-7.6, PLATFORM_TOP + 3.5, z);
+    run.rotation.x = -0.42;
+    group.add(run);
+    // The steps of it, so it reads as an escalator rather than a ramp.
+    for (let i = 0; i < 9; i++) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.18, 0.5), soffit);
+      step.position.set(-7.6, PLATFORM_TOP + 0.6 + i * 0.72, z - 7.4 + i * 1.75);
+      group.add(step);
+    }
+  }
+  for (const z of [-52, 52]) {
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(2.8, 7.2, 3.2), m.glass);
+    shaft.position.set(-8.3, PLATFORM_TOP + 3.6, z);
+    group.add(shaft);
+  }
+
+  // The portals at either end: the wall each end of the box, with the bore the
+  // line comes in through under it, so the station is entered underground.
+  for (const side of [-1, 1]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(9.6, 11, 0.6), concrete);
+    wall.position.set(-5.6, 2.0, side * half);
+    group.add(wall);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(12.4, 2.5, 0.6), concrete);
+    lintel.position.set(4.6, 6.4, side * half);
+    group.add(lintel);
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(12.4, 5.1, 0.2), dark);
+    mouth.position.set(4.6, 2.55, side * (half + 0.4));
+    group.add(mouth);
+  }
+
+  // A departure board on the platform wall, and the way up beside it.
+  const boardOnWall = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.2, 1.6),
+    new THREE.MeshBasicMaterial({
+      map: signTexture(['VLUCHTEN', 'FLIGHTS'], { background: '#0b2f6b' }),
+      side: THREE.DoubleSide
+    })
+  );
+  boardOnWall.position.set(-10.2, 3.4, -12);
+  boardOnWall.rotation.y = Math.PI / 2;
+  group.add(boardOnWall);
+  const arrow = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.6, 1.0),
+    new THREE.MeshBasicMaterial({
+      map: signTexture(['UITGANG \u2191', 'EXIT'], { background: '#b3261e' }),
+      side: THREE.DoubleSide
+    })
+  );
+  arrow.position.set(-10.2, 2.2, 26);
+  arrow.rotation.y = Math.PI / 2;
+  group.add(arrow);
+
+  // The platform is inside the box, so its edge is marked by the light strips
+  // and nothing else: a pale line along the coping keeps it read.
+  const edge = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.03, length - 4),
+    glow
+  );
+  edge.position.set(platformX + 2.4, PLATFORM_TOP + 0.02, 0);
+  group.add(edge);
+
+  // --- the airport over the station ---------------------------------------
+  // The station is under the terminal, so the airport stands over the box: the
+  // hall, its glazed front and its name, the roof over it, the apron on the
+  // platform side with the stands painted on it, and the control tower.
+  const ground = -routeAt(station.at).y;
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: 0xe6e8ea,
+    roughness: 0.7,
+    metalness: 0.2
+  });
+  const apronMat = new THREE.MeshStandardMaterial({ color: 0x8f9295, roughness: 0.95 });
+  const paint = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.9 });
+
+  // The hall's glazed front along the length of the station, and the name on it
+  // where it is read from the line.
+  const front = new THREE.Mesh(new THREE.BoxGeometry(0.5, 5.2, half * 2 + 14), m.glass);
+  front.position.set(-17.4, 10.6, 0);
+  group.add(front);
+
+  const name = new THREE.Mesh(
+    new THREE.PlaneGeometry(26, 3.2),
+    new THREE.MeshBasicMaterial({
+      map: signTexture(['SCHIPHOL'], { background: '#0b2f6b' }),
+      side: THREE.DoubleSide
+    })
+  );
+  name.position.set(-17.75, 12.5, 0);
+  name.rotation.y = Math.PI / 2;
+  group.add(name);
+
+  // The roof over the hall, folded once along its length, its eaves standing
+  // out over the platforms.
+  for (const [x, tilt] of [[-9, -0.05], [8, 0.05]]) {
+    const panel = new THREE.Mesh(
+      new THREE.BoxGeometry(19, 0.6, half * 2 + 22),
+      roofMat
+    );
+    panel.position.set(x, 14.9, 0);
+    panel.rotation.z = tilt;
+    group.add(panel);
+  }
+
+  // The apron on the platform side, with the aircraft stands painted on it.
+  const apron = new THREE.Mesh(new THREE.BoxGeometry(54, 0.12, half * 2 + 20), apronMat);
+  apron.position.set(-44, ground + 0.06, 0);
+  group.add(apron);
+  for (let i = -2; i <= 2; i++) {
+    const stand = new THREE.Mesh(new THREE.BoxGeometry(28, 0.04, 0.5), paint);
+    stand.position.set(-37, ground + 0.14, i * 30);
+    group.add(stand);
+  }
+
+  // The control tower, standing off the corner of the apron.
+  const tower = new THREE.Group();
+  tower.position.set(-64, ground, half - 26);
+  group.add(tower);
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(4.6, 34, 4.6), concrete);
+  shaft.position.y = 17;
+  tower.add(shaft);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(9.2, 5.2, 9.2), m.glass);
+  cab.position.y = 36.6;
+  tower.add(cab);
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(10.4, 0.8, 10.4), roofMat);
+  cap.position.y = 39.6;
+  tower.add(cap);
+}
+
 function buildGrand(group, m) {
   place(group, 10.5, 6.4, 15.5, -11.7, 4.2, 30, m.structure).castShadow = true;
   for (const side of [-1, 1]) {
@@ -1948,14 +2404,41 @@ function buildUtrecht(parent, shared) {
   const depth = backZ - frontZ;
   const midZ = (frontZ + backZ) / 2;
 
-  // The trainshed: a shallow barrel roof over the whole station.
-  const roofGeometry = new THREE.CylinderGeometry(1, 1, depth, 28, 1, true, Math.PI, Math.PI);
-  roofGeometry.rotateX(Math.PI / 2);
-  const roof = new THREE.Mesh(roofGeometry, steel);
-  roof.position.set(2.0, 8.2, midZ);
-  roof.scale.set(12, 5.4, 1);
-  group.add(roof);
-  roof.castShadow = true;
+  // The trainshed: the roof over the whole station, laid in short panels
+  // arched over the platforms. Every panel is a solid piece, so the roof reads
+  // as a roof from the platform underneath it as well as from above.
+  const ROOF_SPAN = 27;
+  const ROOF_RISE = 4.4;
+  const ROOF_EAVE = 8.2;
+  const PANELS = 13;
+  for (let i = 0; i < PANELS; i++) {
+    const t0 = i / PANELS;
+    const t1 = (i + 1) / PANELS;
+    const x0 = (t0 - 0.5) * ROOF_SPAN;
+    const x1 = (t1 - 0.5) * ROOF_SPAN;
+    const y0 = ROOF_EAVE + Math.sin(t0 * Math.PI) * ROOF_RISE;
+    const y1 = ROOF_EAVE + Math.sin(t1 * Math.PI) * ROOF_RISE;
+    const panel = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.hypot(x1 - x0, y1 - y0) + 0.12, 0.26, depth),
+      steel
+    );
+    panel.position.set((x0 + x1) / 2 + 2.0, (y0 + y1) / 2, midZ);
+    panel.rotation.z = Math.atan2(y1 - y0, x1 - x0);
+    panel.castShadow = true;
+    group.add(panel);
+  }
+
+  // The ribs under the roof, one every few metres, so the shed is seen to be
+  // carried over the platforms rather than floating above them.
+  for (let z = frontZ + 18; z < backZ; z += 24) {
+    const arch = new THREE.Mesh(
+      new THREE.TorusGeometry(ROOF_SPAN / 2, 0.16, 6, 18, Math.PI),
+      steel
+    );
+    arch.position.set(2.0, ROOF_EAVE, z);
+    arch.scale.set(1, ROOF_RISE / (ROOF_SPAN / 2), 1);
+    group.add(arch);
+  }
 
   // Glazed sides.
   for (const x of [-9.4, 13.4]) {
@@ -2720,7 +3203,7 @@ export let LANDMARKS = {
 };
 
 // ---------------------------------------------------------------------------
-// the second line: Schiphol – Utrecht
+// the second line: Utrecht – Schiphol
 // ---------------------------------------------------------------------------
 
 // The Soest line as it stands: its own stations, its own working and its own
@@ -2733,59 +3216,27 @@ const SOEST_LINE = {
   landmarks: LANDMARKS
 };
 
-/// The Schiphol – Utrecht line, laid on its own alignment: six stations of its own, its
-/// own working times and its own signals, boards and landmarks.
+/// The Utrecht – Schiphol line, laid on its own alignment: six stations of its
+/// own, worked from Utrecht like the Soest line, with its own working times and
+/// its own signals, boards and landmarks.
 const VELUWE_LINE = {
   stations: [
     {
-      name: 'Schiphol Airport',
-      platform: 4,
-      at: 520,
-      due: 60,
-      waiting: 16,
-      colour: '#3a2f4a',
-      style: 'grand',
-      length: 195,
-      palette: { paving: 0xa8a49c, stripe: 0xf2f4f5, structure: 0x8a5a46, roof: 0x394048, trim: 0xd9c9a3 }
-    },
-    {
-      name: 'Amsterdam Zuid',
-      platform: 1,
-      at: 980,
-      due: 112,
-      waiting: 6,
-      colour: '#2f4a3a',
-      style: 'halt',
-      length: 125,
-      palette: { paving: 0xa8a59d, stripe: 0xf2f4f5, structure: 0x8f979c, roof: 0x5b646b, trim: 0x1f3f7a }
-    },
-    {
-      name: 'Amsterdam Bijlmer ArenA',
-      platform: 1,
-      at: 1420,
-      due: 158,
-      waiting: 8,
-      colour: '#4a3a2a',
-      style: 'brickhalt',
-      length: 118,
-      palette: { paving: 0x9d9b94, stripe: 0xf2f4f5, structure: 0xb9b4a8, roof: 0x6d7175, trim: 0x1f3f7a }
-    },
-    {
-      name: 'Breukelen',
+      name: 'Utrecht Centraal',
       platform: 2,
-      at: 1760,
-      due: 196,
+      at: 280,
+      due: 60,
       waiting: 12,
-      colour: '#2b3a4a',
-      style: 'island',
-      length: 168,
-      palette: { paving: 0x8e4a3a, stripe: 0xf2f4f5, structure: 0x8b5a44, roof: 0x3f3a36, trim: 0x1f3f7a }
+      colour: '#2a3444',
+      style: 'cafe',
+      length: 165,
+      palette: { paving: 0xa9a59c, stripe: 0xf2f4f5, structure: 0xd3cab8, roof: 0x2f3a49, trim: 0x1f3f7a }
     },
     {
       name: 'Maarssen',
       platform: 1,
-      at: 2260,
-      due: 250,
+      at: 740,
+      due: 112,
       waiting: 7,
       colour: '#3a2f2a',
       style: 'brickhalt',
@@ -2793,15 +3244,49 @@ const VELUWE_LINE = {
       palette: { paving: 0xa39b8c, stripe: 0xf2f4f5, structure: 0x7b4638, roof: 0x3b4046, trim: 0xd8c9a8 }
     },
     {
-      name: 'Utrecht Centraal',
+      name: 'Breukelen',
       platform: 2,
-      at: 2720,
-      due: 300,
+      at: 1240,
+      due: 158,
       waiting: 12,
-      colour: '#2a3444',
-      style: 'cafe',
-      length: 165,
-      palette: { paving: 0xa9a59c, stripe: 0xf2f4f5, structure: 0xd3cab8, roof: 0x2f3a49, trim: 0x1f3f7a }
+      colour: '#2b3a4a',
+      style: 'island',
+      length: 168,
+      palette: { paving: 0x8e4a3a, stripe: 0xf2f4f5, structure: 0x8b5a44, roof: 0x3f3a36, trim: 0x1f3f7a }
+    },
+    {
+      name: 'Amsterdam Bijlmer ArenA',
+      platform: 1,
+      at: 1580,
+      due: 196,
+      waiting: 8,
+      colour: '#4a3a2a',
+      style: 'brickhalt',
+      length: 118,
+      palette: { paving: 0x9d9b94, stripe: 0xf2f4f5, structure: 0xb9b4a8, roof: 0x6d7175, trim: 0x1f3f7a }
+    },
+    {
+      name: 'Amsterdam Zuid',
+      platform: 1,
+      at: 2020,
+      due: 250,
+      waiting: 6,
+      colour: '#2f4a3a',
+      style: 'halt',
+      length: 125,
+      palette: { paving: 0xa8a59d, stripe: 0xf2f4f5, structure: 0x8f979c, roof: 0x5b646b, trim: 0x1f3f7a }
+    },
+    {
+      name: 'Schiphol Airport',
+      platform: 4,
+      at: 2480,
+      due: 300,
+      waiting: 16,
+      colour: '#3a2f4a',
+      // It is the station under the terminal, not a platform in the open.
+      style: 'terminal',
+      length: 195,
+      palette: { paving: 0xa8a49c, stripe: 0xf2f4f5, structure: 0x8a5a46, roof: 0x394048, trim: 0xd9c9a3 }
     }
   ],
   departures: [
@@ -2818,23 +3303,23 @@ const VELUWE_LINE = {
       festival: true,
       event: 'festival',
       number: '7225',
-      destination: 'Utrecht',
+      destination: 'Schiphol',
       calls: [0, 2, 5]
     }
   ],
-  signals: [860, 1520, 2140, 2445, 2640],
+  signals: [430, 900, 1400, 1750, 2250],
   restrictions: [
-    { from: 620, to: 760, limit: 40 },
-    { from: 1180, to: 1320, limit: 20 },
-    { from: 1780, to: 1920, limit: 40 },
-    { from: 2500, to: 2620, limit: 20 }
+    { from: 380, to: 500, limit: 20 },
+    { from: 980, to: 1100, limit: 40 },
+    { from: 1680, to: 1820, limit: 20 },
+    { from: 2240, to: 2380, limit: 40 }
   ],
   landmarks: {
-    tunnel: { from: 1880, to: 2030 },
-    viaduct: { from: 2320, to: 2440 },
+    tunnel: { from: 970, to: 1120 },
+    viaduct: { from: 560, to: 680 },
     // The river the new line crosses on its girder bridge, on the level.
-    bridge: { from: 2470, to: 2580 },
-    crossing: { at: 260 }
+    bridge: { from: 420, to: 530 },
+    crossing: { at: 2740 }
   }
 };
 
@@ -2875,28 +3360,28 @@ export const CARGO = {
   ],
   veluwe: [
     {
-      name: 'Breukelen yard',
-      platform: 1,
-      at: 1600,
-      due: 180,
-      waiting: 0,
-      colour: '#3a2f2a',
-      style: 'brickhalt',
-      length: 120,
-      cargo: 'coal',
-      palette: { paving: 0x8a8578, stripe: 0xf2f4f5, structure: 0x6a4a34, roof: 0x3b4046, trim: 0x1f3f7a }
-    },
-    {
       name: 'Utrecht yard',
       platform: 1,
-      at: 2780,
-      due: 300,
+      at: 400,
+      due: 80,
       waiting: 0,
       colour: '#2a3444',
       style: 'halt',
       length: 120,
       cargo: 'coal',
       palette: { paving: 0x9a958a, stripe: 0xf2f4f5, structure: 0x7d5a42, roof: 0x4a525c, trim: 0x1f3f7a }
+    },
+    {
+      name: 'Breukelen yard',
+      platform: 1,
+      at: 1300,
+      due: 220,
+      waiting: 0,
+      colour: '#3a2f2a',
+      style: 'brickhalt',
+      length: 120,
+      cargo: 'coal',
+      palette: { paving: 0x8a8578, stripe: 0xf2f4f5, structure: 0x6a4a34, roof: 0x3b4046, trim: 0x1f3f7a }
     }
   ]
 };
@@ -3300,33 +3785,15 @@ function buildGirderBridge(parent, from, to) {
   place(road, 340, 0.08, 0.3, 0, 0.06, 30.4, marking);
   place(road, 340, 0.08, 0.3, 0, 0.06, 37.6, marking);
 
-  const headlamp = new THREE.MeshStandardMaterial({
-    color: 0xfff3d6,
-    emissive: 0xfff0c8,
-    emissiveIntensity: 1.3,
-    roughness: 0.4
-  });
   const paint = [0xb3402f, 0x2f5f8a, 0xdfe3e6];
+  // The cars working the far bank road, their headlamps lit against the dark.
   const cars = [];
   for (let i = 0; i < 3; i++) {
-    const car = new THREE.Group();
-    car.rotation.y = Math.PI / 2;
-    car.position.set(-120 + i * 90, 0, 34);
-    road.add(car);
-    place(car, 1.8, 0.9, 4.2, 0, 0.6, 0, new THREE.MeshStandardMaterial({
-      color: paint[i],
-      roughness: 0.45,
-      metalness: 0.25
-    })).castShadow = true;
-    place(car, 1.6, 0.7, 2.0, 0, 1.25, -0.2, new THREE.MeshStandardMaterial({
-      color: 0x1b2530,
-      roughness: 0.3,
-      metalness: 0.4
-    }));
-    for (const side of [-1, 1]) {
-      place(car, 0.32, 0.16, 0.06, side * 0.62, 0.72, -2.1, headlamp);
-    }
-    cars.push({ model: car, across: -120 + i * 90, speed: 7 + i * 1.8 });
+    const model = buildCar({ colour: paint[i], headlamps: true });
+    model.group.rotation.y = Math.PI / 2;
+    model.group.position.set(-120 + i * 90, 0, 34);
+    road.add(model.group);
+    cars.push({ model: model.group, across: -120 + i * 90, speed: 7 + i * 1.8 });
   }
 
   return {
@@ -3416,32 +3883,15 @@ function buildCrossing(parent, at) {
   // the line: each stands along the road, its length across the rails rather
   // than on them, waiting behind its own barrier with its brake lights on.
   const carColours = [0x8a2c2c, 0x2f4a6b, 0x6b6b6b, 0x2f5d3f];
-  const glass = new THREE.MeshStandardMaterial({
-    color: 0x1b2530,
-    roughness: 0.3,
-    metalness: 0.35
-  });
-  const tyre = new THREE.MeshStandardMaterial({ color: 0x16191d, roughness: 0.95 });
 
-  // One car, standing along the road at `x` and `z`, the way it faces.
+  // One car, standing along the road at `x` and `z`, the way it faces, held
+  // there with its brake lights on.
   const car = (x, z, facing, colour) => {
-    const node = new THREE.Group();
-    node.position.set(x, 0, z);
-    node.rotation.y = facing;
-    group.add(node);
-
-    const paint = new THREE.MeshStandardMaterial({
-      color: colour,
-      roughness: 0.5,
-      metalness: 0.2
-    });
-    place(node, 1.9, 0.86, 4.3, 0, 0.72, 0, paint).castShadow = true;
-    place(node, 1.72, 0.66, 2.2, 0, 1.44, -0.25, glass);
-    for (const along of [-1.4, 1.4]) {
-      for (const across of [-0.9, 0.9]) {
-        place(node, 0.24, 0.6, 0.62, across, 0.3, along, tyre);
-      }
-    }
+    const model = buildCar({ colour });
+    model.group.position.set(x, 0, z);
+    model.group.rotation.y = facing;
+    group.add(model.group);
+    model.brake.emissiveIntensity = 1.1;
   };
 
   // The lane away from the platform carries the traffic coming from the right,
@@ -4611,7 +5061,9 @@ function layYardRoad(parent, road, materials) {
     for (let j = 0; j < 3; j++) {
       const along = distance + (j - 1) * (step / 3);
       const sleeperLateral =
-        road.fromLateral + (road.to - road.fromLateral) * ((along - road.from) / (road.to - road.from));
+        road.fromLateral +
+        (road.toLateral - road.fromLateral) *
+          ((along - road.from) / (road.to - road.from));
       const bed = routePoint(along, sleeperLateral);
       dummy.position.set(bed.x, bed.y + 0.09, bed.z);
       dummy.rotation.set(0, -bed.theta, 0);
@@ -4632,6 +5084,87 @@ function layYardRoad(parent, road, materials) {
     mesh.instanceMatrix.needsUpdate = true;
     parent.add(mesh);
   }
+}
+
+// ---------------------------------------------------------------------------
+// the wissels: the pointwork that ties the roads of the line together
+// ---------------------------------------------------------------------------
+
+/// The station throat, where the line is connected up: crossovers between the
+/// three roads, each with its blades against the stock rail, its machine beside
+/// the toe and its own indicator, so the unit can be worked from one road to
+/// another and the other line's traffic comes in over the same points.
+///
+/// It stands in the open before the first platform, where every run passes it.
+function buildWissels(parent, at, shared) {
+  const steel = new THREE.MeshStandardMaterial({
+    color: 0x9aa3ad,
+    roughness: 0.35,
+    metalness: 0.8
+  });
+  const materials = {
+    rail: steel,
+    ballast: new THREE.MeshStandardMaterial({ color: 0x6d6a62, roughness: 1 }),
+    sleeper: new THREE.MeshStandardMaterial({ color: 0x4a4038, roughness: 1 })
+  };
+  const bladeMat = new THREE.MeshStandardMaterial({
+    color: 0xa8b2bb,
+    roughness: 0.3,
+    metalness: 0.85
+  });
+  const machineMat = new THREE.MeshStandardMaterial({
+    color: 0x2f3a44,
+    roughness: 0.7,
+    metalness: 0.35
+  });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.8 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1b2029, roughness: 0.8 });
+
+  // Two crossovers each way, so all three roads are tied together rather than
+  // lying side by side as three lines that never meet.
+  const roads = [
+    { from: at, to: at + 58, fromLateral: 0, toLateral: 4.2 },
+    { from: at + 74, to: at + 132, fromLateral: 4.2, toLateral: 8.4 },
+    { from: at + 156, to: at + 214, fromLateral: 8.4, toLateral: 4.2 },
+    { from: at + 232, to: at + 290, fromLateral: 4.2, toLateral: 0 }
+  ];
+  for (const road of roads) layYardRoad(parent, road, materials);
+
+  // The toe of every crossover: the blades, the machine that works them with
+  // its rod, and the indicator that shows how the points lie.
+  for (const road of roads) {
+    const toe = routePoint(road.from, road.fromLateral);
+    const group = new THREE.Group();
+    group.position.set(toe.x, toe.y, toe.z);
+    group.rotation.y = -toe.theta;
+    parent.add(group);
+
+    const swing = Math.sign(road.toLateral - road.fromLateral);
+    for (const side of [-1, 1]) {
+      const blade = place(
+        group, 0.07, 0.16, 3.4, side * GAUGE_HALF, 0.28, 1.5, bladeMat
+      );
+      blade.rotation.y = 0.03 * swing * side;
+    }
+    place(group, 1.5, 0.07, 0.1, 0, 0.30, 1.5, steel);
+    place(group, 0.9, 0.6, 0.7, -2.0, 0.30, 1.2, machineMat).castShadow = true;
+    place(group, 0.07, 0.07, 1.6, -1.1, 0.34, 1.4, steel);
+
+    place(group, 0.09, 1.1, 0.09, -2.3, 0.55, 2.6, shared.postMat);
+    place(group, 0.34, 0.34, 0.05, -2.3, 1.15, 2.6, whiteMat);
+    place(group, 0.36, 0.09, 0.07, -2.3, 1.18, 2.62, darkMat);
+  }
+
+  // The number board of the points, on a post at the throat, so the driver and
+  // the signaller name them alike.
+  const boardPoint = routePoint(at - 14, -3.0);
+  const boardGroup = new THREE.Group();
+  boardGroup.position.set(boardPoint.x, boardPoint.y, boardPoint.z);
+  boardGroup.rotation.y = -boardPoint.theta + Math.PI / 2;
+  parent.add(boardGroup);
+  place(boardGroup, 0.1, 1.6, 0.1, 0, 0.8, 0, shared.postMat);
+  place(boardGroup, 0.9, 0.6, 0.06, 0, 1.5, 0, whiteMat);
+  place(boardGroup, 0.6, 0.3, 0.08, 0, 1.5, 0.02, darkMat);
 }
 
 // ---------------------------------------------------------------------------
@@ -5072,7 +5605,6 @@ function buildDistrict(parent, state) {
   const storeMat = new THREE.MeshStandardMaterial({ color: 0x2f5a8a, roughness: 0.85 });
   const coneMat = new THREE.MeshStandardMaterial({ color: 0xd2401f, roughness: 0.8 });
   const whiteMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.8 });
-  const tyreMat = new THREE.MeshStandardMaterial({ color: 0x16191d, roughness: 0.95 });
   const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x365a30, roughness: 1 });
   const scaffoldMat = new THREE.MeshStandardMaterial({
     color: 0x9aa0a6,
@@ -5083,20 +5615,9 @@ function buildDistrict(parent, state) {
 
   // A car standing on the road, its length along the line and its nose at -z.
   const standingCar = (z, colour) => {
-    const car = new THREE.Group();
-    car.position.set(-4.9, 0, z);
-    group.add(car);
-    place(car, 1.9, 0.86, 4.3, 0, 0.72, 0, new THREE.MeshStandardMaterial({
-      color: colour,
-      roughness: 0.5,
-      metalness: 0.2
-    })).castShadow = true;
-    place(car, 1.72, 0.66, 2.2, 0, 1.44, 0.3, glassMat);
-    for (const along of [-1.4, 1.4]) {
-      for (const across of [-0.9, 0.9]) {
-        place(car, 0.24, 0.6, 0.62, across, 0.28, along, tyreMat);
-      }
-    }
+    const model = buildCar({ colour });
+    model.group.position.set(-4.9, 0, z);
+    group.add(model.group);
   };
 
   // --- the gable roof, two slopes meeting over the middle of the house -----
@@ -5288,27 +5809,12 @@ function buildDistrict(parent, state) {
   // --- the site's lorries, coming and going along the road -----------------
   const lorries = [];
   const lorry = (z, colour) => {
-    const node = new THREE.Group();
-    node.position.set(-1.9, 0, z);
+    const model = buildLorry({ colour });
+    model.group.position.set(-1.9, 0, z);
     // The near lane runs one way, so every lorry faces up the road.
-    node.rotation.y = Math.PI;
-    group.add(node);
-
-    place(node, 2.4, 0.4, 7.4, 0, 0.63, -0.6, steelMat);
-    place(node, 2.3, 1.9, 2.3, 0, 1.8, -3.4, new THREE.MeshStandardMaterial({
-      color: colour,
-      roughness: 0.5,
-      metalness: 0.2
-    }));
-    place(node, 2.1, 0.9, 0.1, 0, 2.1, -4.53, glassMat);
-    place(node, 2.4, 1.5, 4.4, 0, 1.6, 1.4, steelMat);
-    place(node, 2.2, 0.3, 4.2, 0, 2.4, 1.4, soilMat);
-    for (const along of [-3.2, 1, 2.6]) {
-      for (const across of [-1.1, 1.1]) {
-        place(node, 0.5, 1, 1, across, 0.5, along, tyreMat);
-      }
-    }
-    lorries.push({ node, z, speed: 7 });
+    model.group.rotation.y = Math.PI;
+    group.add(model.group);
+    lorries.push({ node: model.group, z, speed: 7 });
   };
   lorry(-60, paint[2]);
   lorry(90, paint[3]);
@@ -5471,9 +5977,13 @@ export function buildWorld(root, time, weather) {
     buildStation(world, station, shared);
   }
 
+  // The throat where the roads of the line are joined by their points, so the
+  // line is one connected railway rather than three roads running side by side.
+  buildWissels(world, 96, shared);
+
   // The Schiphol line has its own junction north of Breukelen, where a single
   // lead diverges off the running line.
-  if (lineId() === 'veluwe') buildJunction(world, 1580, shared);
+  if (lineId() === 'veluwe') buildJunction(world, 1060, shared);
 
   // A freight working calls at the goods yards: a dock to pull alongside,
   // a crane over the wagon and a stack of the cargo waiting beside it.
@@ -5490,11 +6000,21 @@ export function buildWorld(root, time, weather) {
   const district = buildDistrict(world, districtState());
 
   // The country the line runs through, and the terminus it starts from: the
-  // Utrecht trainshed stands over the head of the Soest line, where that
-  // service is taken over. The Schiphol line starts out of the tunnel at
-  // Schiphol, so it opens in the country rather than in a station.
+  // Utrecht trainshed stands over the head of every line, because every service
+  // is taken over at Utrecht.
   buildLineside(world);
-  if (lineId() === 'soest') buildUtrecht(world, shared);
+  buildUtrecht(world, shared);
+  // The throat out of Utrecht: the pointwork where the two roads part. It is
+  // set for the road the run is booked on — the one picked on the opening
+  // card — and the other road leaves the station here on its own viaduct.
+  const schiphol = lineId() === 'veluwe';
+  const junctions = [
+    buildUtrechtJunction(world, 400, shared, {
+      own: schiphol ? 'SCHIPHOL' : 'BAARN',
+      branch: schiphol ? 'BAARN' : 'SCHIPHOL'
+    })
+  ];
+  for (const junction of junctions) junction.setRoad(0);
 
   // The small things that make a line read as a railway.
   buildLinesideFurniture(world);
@@ -5550,10 +6070,9 @@ export function buildWorld(root, time, weather) {
     }
   }
 
-  // Bilthoven is reached from the car park by a footbridge over the line; Den
-  // Dolder and Soest have their platforms at grade. The Schiphol line's own
-  // bridge stands at Amsterdam Zuid, glazed against the weather.
-  if (lineId() === 'veluwe') buildFootbridge(world, 980, true);
+  // Amsterdam Zuid is reached from the forecourt by a glazed footbridge over
+  // the line; Bilthoven by its own timber one.
+  if (lineId() === 'veluwe') buildFootbridge(world, 2020, true);
   else buildFootbridge(world, 520);
 
   // --- signals ------------------------------------------------------------
@@ -5597,6 +6116,7 @@ export function buildWorld(root, time, weather) {
     crossing,
     bridge,
     district,
+    junctions,
     yards
   };
 }

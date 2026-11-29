@@ -155,6 +155,10 @@ export function buildHUD(stations, lines) {
     'map',
     'camera',
     'sliders',
+    'eye',
+    'maximize',
+    'lock',
+    'speaker',
     'chevron-left',
     'chevron-right',
     'chevron-up',
@@ -186,6 +190,14 @@ export function buildHUD(stations, lines) {
   homeButton.title = 'Home';
   make('span', 'sr-view-label', homeButton, 'Home');
 
+  // The camera, within reach of the driver rather than only from the pause
+  // card: the picture is composed straight from the cab.
+  const cameraButton = make('button', 'sr-view-button sr-camera-button', next, '');
+  cameraButton.type = 'button';
+  cameraButton.setAttribute('aria-label', 'Frame a picture');
+  cameraButton.title = 'Camera';
+  make('span', 'sr-view-label', cameraButton, 'Camera');
+
   // The map of the line, unfolded over the picture: the line, every stop on
   // it, the train being driven and every other unit working it. It sits under
   // the speed readouts, where it stays on screen in every kind of run.
@@ -207,6 +219,13 @@ export function buildHUD(stations, lines) {
   driverButton.title = "The day's card";
   make('span', 'sr-view-label', driverButton, "Day's card");
   driverButton.style.display = 'none';
+
+  // The guard's panel, which is the conductor's own desk in the saloon.
+  const guardButton = make('button', 'sr-view-button sr-guard-button', next, '');
+  guardButton.type = 'button';
+  guardButton.setAttribute('aria-label', "The guard's panel");
+  guardButton.title = "The guard's panel";
+  make('span', 'sr-view-label', guardButton, 'Guard');
 
   // The waiting crowd, and how many of them are aboard.
   const nextPassengers = make('div', 'sr-next-passengers', next, '');
@@ -288,18 +307,18 @@ export function buildHUD(stations, lines) {
   // of. One of the departures is chosen and one button takes the train.
   // The line to work, a card of its own before the departures are picked.
   const lineCard = card('sr-card-line');
-  make('div', 'sr-picker-kicker', lineCard, 'Soest Openbaar Vervoer · the lines');
+  make('div', 'sr-picker-kicker', lineCard, 'Utrecht Centraal · the roads out');
   make('h1', 'sr-card-heading', lineCard, 'The line');
   const lineList = make('div', 'sr-lines', lineCard);
   const lineRows = [
     {
       ends: 'Utrecht Centraal – Baarn',
-      country: 'The Soest line through the polder',
+      country: 'The road to Baarn, by way of Soest',
       open: true
     },
     {
-      ends: 'Schiphol – Utrecht',
-      country: 'The Schiphol line across the polder',
+      ends: 'Utrecht – Schiphol',
+      country: 'The road to Schiphol, by way of Breukelen',
       open: true
     },
     {
@@ -349,7 +368,7 @@ export function buildHUD(stations, lines) {
     'p',
     'sr-card-hint',
     lineCard,
-    'Enter takes the service · the other lines are laid next'
+    'Both roads leave Utrecht over the same throat · the switch is set for the road you take · Enter takes the service'
   );
   lineCard.style.display = 'none';
 
@@ -486,6 +505,15 @@ export function buildHUD(stations, lines) {
     'Frame the picture'
   );
   photoButton.type = 'button';
+  // The free camera over the whole line is the admin's, and it asks for its
+  // code the first time it is wanted.
+  const adminButton = make(
+    'button',
+    'sr-button sr-button-quiet sr-admin-button',
+    pauseCard,
+    'Free camera'
+  );
+  adminButton.type = 'button';
   make('p', 'sr-card-hint', pauseCard, 'Press ESC to carry on.');
 
   const resultCard = card('sr-card-result');
@@ -551,6 +579,18 @@ export function buildHUD(stations, lines) {
   const recordBackButton = make('button', 'sr-button', recordCard, 'Back to the result');
   recordBackButton.type = 'button';
 
+  // The guard's compartment: a panel small enough to leave the line in sight,
+  // floating over the cab while the train is still being worked from the desk.
+  const guardCard = make('div', 'sr-guard-pop');
+  const guardHead = make('div', 'sr-guard-head', guardCard);
+  make('span', 'sr-panel-kicker', guardHead, 'Guard');
+  const guardLead = make('span', 'sr-guard-lead', guardHead, '');
+  const guardRows = make('div', 'sr-guard-rows', guardCard);
+  const guardNote = make('p', 'sr-guard-note', guardCard, '');
+  const guardBackButton = make('button', 'sr-guard-close', guardCard, 'Close');
+  guardBackButton.type = 'button';
+  guardBackButton.setAttribute('aria-label', 'Close the guard panel');
+
   // The day's card, opened from the next-stop card and closing back onto the
   // desk: the historical workings of the day, a photograph of a vintage
   // working at the platform, and the saloon of the old stock walked through.
@@ -598,6 +638,72 @@ export function buildHUD(stations, lines) {
   const photoShutter = photoButtonOf('sr-photo-shutter', 'aperture', 'Take the picture');
   const photoClose = photoButtonOf('sr-photo-close', 'arrow-left', 'Leave the camera');
   make('span', 'sr-photo-label', photoClose, 'Back to the desk');
+
+  // The admin's camera: the whole map seen from above, flown free and fast,
+  // with the two views that frame the line at once and the way back to the
+  // desk. It is behind a code, which is given on the pad below.
+  const adminHud = make('div', 'sr-admin-mode', root);
+  const adminTop = make('div', 'sr-photo-top', adminHud);
+  make('span', 'sr-photo-kicker', adminTop, 'Admin');
+  const adminInfo = make('span', 'sr-photo-info', adminTop, '');
+  const adminControls = make('div', 'sr-photo-controls', adminHud);
+  const adminPad = make('div', 'sr-photo-pad', adminControls);
+  const adminForward = photoButtonOf(
+    'sr-photo-forward', 'chevron-up', 'Fly forward', adminPad
+  );
+  const adminLeft = photoButtonOf('sr-photo-left', 'chevron-left', 'Fly left', adminPad);
+  const adminBack = photoButtonOf('sr-photo-back', 'chevron-down', 'Fly back', adminPad);
+  const adminRight = photoButtonOf(
+    'sr-photo-right', 'chevron-right', 'Fly right', adminPad
+  );
+  const adminRise = make('div', 'sr-photo-rise', adminControls);
+  const adminUp = photoButtonOf('sr-photo-up', 'arrow-up', 'Rise', adminRise);
+  const adminDown = photoButtonOf('sr-photo-down', 'arrow-down', 'Lower', adminRise);
+  const adminOverhead = photoButtonOf(
+    'sr-admin-overhead', 'eye', 'Look down on the train', adminControls
+  );
+  make('span', 'sr-photo-label', adminOverhead, 'Overhead');
+  const adminWhole = photoButtonOf(
+    'sr-admin-whole', 'maximize', 'See the whole line', adminControls
+  );
+  make('span', 'sr-photo-label', adminWhole, 'Whole line');
+  const adminLock = photoButtonOf(
+    'sr-admin-lock', 'lock', 'Lock the camera again', adminControls
+  );
+  make('span', 'sr-photo-label', adminLock, 'Lock');
+  const adminClose = photoButtonOf(
+    'sr-photo-close', 'arrow-left', 'Back to the desk', adminControls
+  );
+  make('span', 'sr-photo-label', adminClose, 'Back to the desk');
+
+  // The code pad: the digits of the code, tapped on the keys or typed on the
+  // keyboard, with the dots that count what has been given.
+  const passPad = make('div', 'sr-pass', root);
+  make('div', 'sr-pass-kicker', passPad, 'Admin');
+  make('div', 'sr-pass-title', passPad, 'Enter the code');
+  const passDots = make('div', 'sr-pass-dots', passPad);
+  const passDotList = [];
+  for (let i = 0; i < 5; i++) passDotList.push(make('span', 'sr-pass-dot', passDots));
+  const passKeypad = make('div', 'sr-pass-keys', passPad);
+  const passKeyButtons = [];
+  const passKeyOf = (value, label) => {
+    const button = make('button', 'sr-pass-key', passKeypad, label);
+    button.type = 'button';
+    button.dataset.value = value;
+    passKeyButtons.push(button);
+    return button;
+  };
+  for (const digit of ['1', '2', '3', '4', '5', '6', '7', '8', '9']) {
+    passKeyOf(digit, digit);
+  }
+  make('span', 'sr-pass-blank', passKeypad, '');
+  passKeyOf('0', '0');
+  passKeyOf('back', '\u232b');
+  const passHint = make('p', 'sr-pass-hint', passPad, '');
+  const passCancel = make(
+    'button', 'sr-button sr-button-quiet sr-pass-cancel', passPad, 'Cancel'
+  );
+  passCancel.type = 'button';
 
   // The day's panel: a panel of its own over the line, so the platforms
   // being dressed are seen behind it while the day is set up.
@@ -792,6 +898,25 @@ export function buildHUD(stations, lines) {
     photoDepth,
     photoShutter,
     photoClose,
+    cameraButton,
+    adminButton,
+    adminHud,
+    adminInfo,
+    adminForward,
+    adminBack,
+    adminLeft,
+    adminRight,
+    adminUp,
+    adminDown,
+    adminOverhead,
+    adminWhole,
+    adminLock,
+    adminClose,
+    passPad,
+    passDots: passDotList,
+    passHint,
+    passCancel,
+    passKeyButtons,
     dayPanel,
     dayPanelState,
     dayPanelNote,
@@ -826,6 +951,12 @@ export function buildHUD(stations, lines) {
     logCard,
     logRows,
     logBackButton,
+    guardCard,
+    guardLead,
+    guardRows,
+    guardNote,
+    guardBackButton,
+    guardButton,
     boardCard,
     boardRows,
     boardNote,

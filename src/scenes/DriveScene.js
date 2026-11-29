@@ -45,6 +45,8 @@ import { buildTraffic } from '../traffic.js';
 import { buildFreight } from '../freight.js';
 import { buildLife } from '../life.js';
 import { recordVisit } from '../district.js';
+import { adminUnlocked, unlockAdmin, lockAdmin } from '../admin.js';
+import { GUARD_CALLS, callWords } from '../guard.js';
 import {
   badgeRows,
   noteStop,
@@ -107,6 +109,8 @@ const PHOTO_DEPTHS = [
 
 /// How fast the camera is flown, in metres a second.
 const PHOTO_SPEED = 11;
+/// The admin's camera crosses the whole map, so it is flown far faster.
+const ADMIN_SPEED = 48;
 const SIGNAL_CLEAR_SPEED = 20;
 // A signal comes off as the train comes down to it, which is at the distant
 // board: that is what makes the board worth reading.
@@ -514,6 +518,27 @@ export class DriveScene extends Scene {
     this.photoHold = { forward: 0, back: 0, left: 0, right: 0, up: 0, down: 0 };
     this.photoDrag = null;
     this.photoFocusPoint = new THREE.Vector3();
+    // The admin's camera, flown over the whole map, and the code pad that
+    // opens it the first time it is wanted on this device.
+    this.admin = {
+      open: false,
+      unlocked: adminUnlocked(),
+      position: new THREE.Vector3(),
+      yaw: 0,
+      pitch: -0.6,
+      fov: 62,
+      savedFov: 62,
+      savedNear: 0.1,
+      savedFar: 2000,
+      savedFog: null
+    };
+    this.adminHold = { forward: 0, back: 0, left: 0, right: 0, up: 0, down: 0 };
+    this.adminDrag = null;
+    this.adminClock = 0;
+    this.pass = { open: false, entry: '', pausedByPad: false };
+    // The guard's panel: the announcements the conductor gives from his desk.
+    this.guardOpen = false;
+    this.guardSaid = null;
     this.announceOn = true;
     this.eventEnd = this.event ? this.serviceStart + this.panel.hours * 3600 : 0;
     // The year is turned over the line before it is laid, so the country is
@@ -524,6 +549,9 @@ export class DriveScene extends Scene {
     // The river bridge on the line ahead, and the cars working its far bank.
     this.bridgeInfo = LANDMARKS.bridge || null;
     this.bridge = world.bridge || null;
+    // The pointwork at the throat: the run takes the road it was booked on,
+    // which the switch is set for before the train is taken.
+    this.junctions = world.junctions || [];
     // The new district going up past the town, a stage further on with
     // every service that is worked.
     this.district = world.district || null;
@@ -751,6 +779,59 @@ export class DriveScene extends Scene {
       button.addEventListener('pointercancel', release);
       button.addEventListener('pointerleave', release);
     }
+
+    // The camera within reach of the driver, and the admin's camera over the
+    // whole map behind its own code.
+    this.ui.cameraButton.addEventListener('click', () => this.openCamera());
+    this.ui.adminButton.addEventListener('click', () => this.toggleAdminEntry());
+    this.ui.passCancel.addEventListener('click', () => this.closePassPad());
+    for (const key of this.ui.passKeyButtons) {
+      key.addEventListener('click', () => {
+        if (key.dataset.value === 'back') this.backspaceAdminCode();
+        else this.typeAdminCode(key.dataset.value);
+      });
+    }
+    this.ui.adminClose.addEventListener('click', () => this.closeAdminCamera());
+    this.ui.adminOverhead.addEventListener('click', () => this.adminOverheadView());
+    this.ui.adminWhole.addEventListener('click', () => this.adminWholeLineView());
+    this.ui.adminLock.addEventListener('click', () => this.lockAdminCamera());
+    for (const [button, key] of [
+      [this.ui.adminForward, 'forward'],
+      [this.ui.adminBack, 'back'],
+      [this.ui.adminLeft, 'left'],
+      [this.ui.adminRight, 'right'],
+      [this.ui.adminUp, 'up'],
+      [this.ui.adminDown, 'down']
+    ]) {
+      const press = (event) => {
+        event.preventDefault();
+        this.adminHold[key] = 1;
+        button.classList.add('sr-photo-held');
+      };
+      const release = () => {
+        this.adminHold[key] = 0;
+        button.classList.remove('sr-photo-held');
+      };
+      button.addEventListener('pointerdown', press);
+      button.addEventListener('pointerup', release);
+      button.addEventListener('pointercancel', release);
+      button.addEventListener('pointerleave', release);
+    }
+
+    // The guard's panel: one button to open it from the cab, and one row for
+    // each announcement he can give from it.
+    this.ui.guardButton.addEventListener('click', () => this.openGuardPanel());
+    this.ui.guardBackButton.addEventListener('click', () => this.closeGuardPanel());
+    this.ui.guardButtons = GUARD_CALLS.map((call, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'sr-job sr-guard-call';
+      button.textContent = call.title;
+      button.addEventListener('click', () => this.sayGuardCall(index));
+      this.ui.guardRows.append(button);
+      return button;
+    });
+    this.ui.guardNote.textContent = '1 to 6 give them too \u00b7 Escape closes it';
     this.ui.dayPanelBack.addEventListener('click', () => this.closeEventPanel(true));
     this.ui.restartButton.addEventListener('click', () => this.restart());
 
@@ -865,6 +946,13 @@ export class DriveScene extends Scene {
 
     this.onPointerDown = (event) => {
       unlockAudio();
+      // The camera over the map is turned by dragging, as the photographer's
+      // is: the picture comes round with the pointer.
+      if (this.admin.open) {
+        event.preventDefault();
+        this.adminDrag = { x: event.clientX, y: event.clientY };
+        return;
+      }
       // The camera is turned by dragging anywhere off its own controls.
       if (this.photo.open) {
         event.preventDefault();
@@ -918,6 +1006,21 @@ export class DriveScene extends Scene {
     };
 
     this.onPointerMove = (event) => {
+      // The admin's camera: the same drag as the photographer's, with the
+      // whole of the map under it.
+      if (this.admin.open) {
+        if (!this.adminDrag) return;
+        event.preventDefault();
+        this.admin.yaw -= (event.clientX - this.adminDrag.x) * 0.004;
+        this.admin.pitch = clamp(
+          this.admin.pitch - (event.clientY - this.adminDrag.y) * 0.003,
+          -1.5,
+          1.5
+        );
+        this.adminDrag = { x: event.clientX, y: event.clientY };
+        return;
+      }
+
       // The photographer's camera is turned by the drag: the picture comes
       // round with the pointer rather than the camera being thrown about.
       if (this.photo.open) {
@@ -989,12 +1092,18 @@ export class DriveScene extends Scene {
       }
       this.dragState = null;
       this.photoDrag = null;
+      this.adminDrag = null;
       this.hideTooltip();
       if (this.hornOn) this.stopHorn();
     };
 
     // A mouse wheel pulls the chase camera in and pushes it out.
     this.onWheel = (event) => {
+      if (this.admin.open) {
+        event.preventDefault();
+        this.setAdminZoom(event.deltaY * 0.03);
+        return;
+      }
       if (this.photo.open) {
         event.preventDefault();
         this.setPhotoZoom(event.deltaY * 0.03);
@@ -1087,6 +1196,62 @@ export class DriveScene extends Scene {
         if (code === 'Enter' || code === 'Space' || code === 'KeyR') this.restart();
         return;
       }
+      // The code pad and the guard's panel sit over everything, so they are
+      // read first: the digits go to whichever of them is up.
+      if (this.pass.open) {
+        if (code === 'Escape') {
+          this.closePassPad();
+          return;
+        }
+        if (code === 'Backspace') {
+          this.backspaceAdminCode();
+          return;
+        }
+        if (code === 'Enter' || code === 'NumpadEnter') {
+          this.submitAdminCode();
+          return;
+        }
+        if (code.startsWith('Digit')) this.typeAdminCode(code.slice(5));
+        else if (code.startsWith('Numpad')) this.typeAdminCode(code.slice(6));
+        return;
+      }
+      if (this.guardOpen) {
+        if (code === 'Escape' || code === 'KeyY') {
+          this.closeGuardPanel();
+          return;
+        }
+        // The digits give the guard's announcements; every other key is still
+        // the desk's, so the train keeps being worked with the panel up.
+        if (code.startsWith('Digit')) {
+          const index = Number(code.slice(5)) - 1;
+          if (index >= 0 && index < GUARD_CALLS.length) {
+            this.sayGuardCall(index);
+            return;
+          }
+        }
+      }
+      if (this.admin.open) {
+        // The camera over the map is flown with the same keys as the
+        // photographer's, fast on Shift, and the two views on 1 and 2.
+        if (code === 'Escape' || code === 'KeyT') {
+          this.closeAdminCamera();
+          return;
+        }
+        if (!event.repeat) {
+          if (code === 'Digit1' || code === 'Numpad1') this.adminOverheadView();
+          else if (code === 'Digit2' || code === 'Numpad2') this.adminWholeLineView();
+          else if (code === 'KeyZ') this.setAdminZoom(5);
+          else if (code === 'KeyX') this.setAdminZoom(-5);
+        }
+        this.keys.add(code);
+        return;
+      }
+      // The backquote opens the admin's camera, or asks for its code.
+      if (code === 'Backquote' || code === 'IntlBackslash') {
+        this.toggleAdminEntry();
+        return;
+      }
+
       if (this.photo.open) {
         // The camera is flown with W A S D and Q E, turned with the arrows,
         // and the glass is set with Z X, C and V. Space works the shutter.
@@ -1160,6 +1325,8 @@ export class DriveScene extends Scene {
         case 'KeyZ': this.toggleMute(); break;
         // The day's card, which the event days keep.
         case 'KeyI': this.openDriverCard(); break;
+        // The guard's panel, where the conductor gives his announcements.
+        case 'KeyY': this.openGuardPanel(); break;
         case 'Space': this.startHorn(); break;
         case 'Escape':
         case 'KeyP':
@@ -1363,8 +1530,17 @@ export class DriveScene extends Scene {
 
   /// The camera, opened from the pause card: the run stays where the driver
   /// left it, and the picture is composed round it from a camera flown free.
+  /// The camera within reach of the driver: the run is held, the picture is
+  /// composed round the train, and closing it puts the driver back at the desk.
+  openCamera() {
+    if (this.photo.open || this.admin.open) return;
+    if (this.state === 'running') this.pause();
+    if (this.state !== 'paused') return;
+    this.openPhotoMode();
+  }
+
   openPhotoMode() {
-    if (this.state !== 'paused' || this.photo.open) return;
+    if (this.state !== 'paused' || this.photo.open || this.admin.open) return;
     if (this.panelOpen) this.closeEventPanel(false);
 
     const camera = this.game.camera;
@@ -1489,7 +1665,9 @@ export class DriveScene extends Scene {
     const lookZ = -Math.cos(this.photo.yaw) * cos;
     const rightX = Math.cos(this.photo.yaw);
     const rightZ = -Math.sin(this.photo.yaw);
-    const step = PHOTO_SPEED * dt;
+    // Shift throws the camera across the line rather than easing it along.
+    const boost = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 4 : 1;
+    const step = PHOTO_SPEED * boost * dt;
 
     this.photo.position.x += (lookX * forward + rightX * sideways) * step;
     this.photo.position.z += (lookZ * forward + rightZ * sideways) * step;
@@ -1589,6 +1767,315 @@ export class DriveScene extends Scene {
 
     ui.photoPrints.replaceChildren();
     for (const shot of this.photo.frames) ui.photoPrints.append(shot);
+  }
+
+  // -------------------------------------------------------------------------
+  // the admin's camera, and the code that opens it
+  // -------------------------------------------------------------------------
+
+  /// The camera over the whole map: the code is asked for the first time it is
+  /// wanted, and after that it opens at once.
+  toggleAdminEntry() {
+    if (this.admin.open) {
+      this.closeAdminCamera();
+      return;
+    }
+    if (this.guardOpen) this.closeGuardPanel();
+    if (this.admin.unlocked) {
+      this.openAdminCamera();
+      return;
+    }
+    this.openPassPad();
+  }
+
+  openPassPad() {
+    if (this.pass.open || this.admin.open || this.photo.open) return;
+    if (this.state !== 'running' && this.state !== 'paused') return;
+    // The run is held while the code is given, and let go again if it is not.
+    this.pass.pausedByPad = this.state === 'running';
+    if (this.state === 'running') this.pause();
+    this.pass.open = true;
+    this.pass.entry = '';
+    this.ui.passPad.classList.add('sr-pass-open');
+    this.renderPassPad();
+    click();
+  }
+
+  closePassPad() {
+    if (!this.pass.open) return;
+    this.pass.open = false;
+    this.pass.entry = '';
+    this.ui.passPad.classList.remove('sr-pass-open');
+    this.renderPassPad();
+    click();
+    if (this.pass.pausedByPad) {
+      this.pass.pausedByPad = false;
+      this.resume();
+    }
+  }
+
+  renderPassPad() {
+    const given = this.pass.entry.length;
+    this.ui.passDots.forEach((dot, index) => {
+      dot.classList.toggle('sr-pass-dot-full', index < given);
+    });
+    this.ui.passHint.textContent =
+      given === 0
+        ? 'Five digits \u00b7 Enter tries the code, Escape leaves the pad'
+        : `${given} of 5 given \u00b7 Enter to try the code`;
+  }
+
+  typeAdminCode(value) {
+    if (!this.pass.open) return;
+    if (this.pass.entry.length >= 5) return;
+    this.pass.entry += String(value);
+    click();
+    this.renderPassPad();
+    if (this.pass.entry.length === 5) this.submitAdminCode();
+  }
+
+  backspaceAdminCode() {
+    if (!this.pass.open) return;
+    this.pass.entry = this.pass.entry.slice(0, -1);
+    this.renderPassPad();
+  }
+
+  submitAdminCode() {
+    if (!this.pass.open) return;
+    if (this.pass.entry.length < 5) {
+      this.ui.passHint.textContent = 'The code is five digits.';
+      return;
+    }
+    if (!unlockAdmin(this.pass.entry)) {
+      this.pass.entry = '';
+      this.renderPassPad();
+      this.ui.passHint.textContent = 'That is not the code.';
+      failTone();
+      haptic('spad');
+      return;
+    }
+    this.pass.open = false;
+    this.pass.entry = '';
+    this.pass.pausedByPad = false;
+    this.ui.passPad.classList.remove('sr-pass-open');
+    this.admin.unlocked = true;
+    successTone();
+    this.openAdminCamera();
+  }
+
+  /// Opens the free camera high over the train, with the fog lifted so the far
+  /// end of the map is in the picture.
+  openAdminCamera() {
+    if (this.admin.open || this.photo.open) return;
+    if (this.state !== 'running' && this.state !== 'paused') return;
+    if (this.state === 'running') this.pause();
+    if (this.panelOpen) this.closeEventPanel(false);
+    if (this.driverOpen) this.closeDriverCard();
+    if (this.guardOpen) this.closeGuardPanel();
+
+    const camera = this.game.camera;
+    const target = routePoint(this.distance);
+    this.admin.open = true;
+    // It opens high behind the train and looks down on it, so the whole of its
+    // working is in the picture from the first frame.
+    this.admin.position.set(target.x, target.y + 150, target.z + 95);
+    const dx = target.x - this.admin.position.x;
+    const dy = target.y + 2 - this.admin.position.y;
+    const dz = target.z - this.admin.position.z;
+    this.admin.yaw = Math.atan2(-dx, -dz);
+    this.admin.pitch = clamp(Math.atan2(dy, Math.hypot(dx, dz)), -1.5, 1.5);
+    this.admin.fov = 62;
+    this.admin.savedFov = camera.fov;
+    this.admin.savedNear = camera.near;
+    this.admin.savedFar = camera.far;
+    this.admin.savedFog = this.root.fog;
+    this.adminDrag = null;
+    this.adminClock = 0;
+    this.keys.clear();
+    for (const key of Object.keys(this.adminHold)) this.adminHold[key] = 0;
+
+    this.root.fog = null;
+    camera.near = 0.5;
+    camera.far = 12000;
+    camera.fov = this.admin.fov;
+    camera.updateProjectionMatrix();
+
+    this.ui.pauseCard.style.display = 'none';
+    this.ui.root.classList.add('sr-admin-view');
+    this.ui.adminHud.classList.add('sr-photo-open');
+    this.renderAdminHud();
+    click();
+    haptic('switchClick');
+    this.flash(
+      'Admin \u2014 W A S D and Q E fly, Shift is fast, 1 above the train, 2 the whole line, T back to the desk',
+      'info'
+    );
+  }
+
+  closeAdminCamera() {
+    if (!this.admin.open) return;
+    this.admin.open = false;
+    this.adminDrag = null;
+    this.keys.clear();
+    for (const key of Object.keys(this.adminHold)) this.adminHold[key] = 0;
+
+    const camera = this.game.camera;
+    this.root.fog = this.admin.savedFog;
+    camera.fov = this.admin.savedFov;
+    camera.near = this.admin.savedNear;
+    camera.far = this.admin.savedFar;
+    camera.updateProjectionMatrix();
+
+    this.ui.root.classList.remove('sr-admin-view');
+    this.ui.adminHud.classList.remove('sr-photo-open');
+    if (this.state === 'paused') this.ui.pauseCard.style.display = 'flex';
+    click();
+    haptic('switchClick');
+  }
+
+  /// Locks the camera again, so the code has to be given afresh.
+  lockAdminCamera() {
+    lockAdmin();
+    this.admin.unlocked = false;
+    this.closeAdminCamera();
+    this.flash('Admin locked \u2014 the code is needed again', 'info');
+  }
+
+  /// Straight down on the train, so its own working is the whole picture.
+  adminOverheadView() {
+    if (!this.admin.open) return;
+    const at = routePoint(this.distance);
+    this.admin.position.set(at.x, at.y + 240, at.z + 0.5);
+    this.admin.pitch = -1.42;
+    this.admin.yaw = 0;
+    this.admin.fov = 62;
+    this.renderAdminHud();
+    click();
+  }
+
+  /// The whole map at once: the line from above with both its ends in frame.
+  adminWholeLineView() {
+    if (!this.admin.open) return;
+    const at = routePoint(ROUTE_LENGTH / 2);
+    this.admin.position.set(at.x, at.y + 1900, at.z);
+    this.admin.pitch = -1.5;
+    this.admin.yaw = 0;
+    this.admin.fov = 62;
+    this.renderAdminHud();
+    click();
+  }
+
+  setAdminZoom(delta) {
+    this.admin.fov = clamp(this.admin.fov + delta, 20, 100);
+    this.renderAdminHud();
+  }
+
+  placeAdminCamera() {
+    const camera = this.game.camera;
+    camera.position.copy(this.admin.position);
+    camera.rotation.set(this.admin.pitch, this.admin.yaw, 0);
+    if (camera.fov !== this.admin.fov) {
+      camera.fov = this.admin.fov;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  /// Flies the camera over the map: W A S D along and across it, Q E down and
+  /// up, Shift for the whole line at a rush, and the arrows to turn it.
+  flyAdminCamera(dt) {
+    const keys = this.keys;
+    const hold = this.adminHold;
+    const grip = (code, key) => (keys.has(code) || hold[key] ? 1 : 0);
+
+    const forward = grip('KeyW', 'forward') - grip('KeyS', 'back');
+    const sideways = grip('KeyD', 'right') - grip('KeyA', 'left');
+    const rise = grip('KeyE', 'up') - grip('KeyQ', 'down');
+    const turn = (keys.has('ArrowLeft') ? 1 : 0) - (keys.has('ArrowRight') ? 1 : 0);
+    const tilt = (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0);
+
+    this.admin.yaw += turn * dt * 1.1;
+    this.admin.pitch = clamp(this.admin.pitch + tilt * dt * 0.8, -1.5, 1.5);
+
+    if (!forward && !sideways && !rise) return;
+
+    const cos = Math.cos(this.admin.pitch);
+    const lookX = -Math.sin(this.admin.yaw) * cos;
+    const lookY = Math.sin(this.admin.pitch);
+    const lookZ = -Math.cos(this.admin.yaw) * cos;
+    const rightX = Math.cos(this.admin.yaw);
+    const rightZ = -Math.sin(this.admin.yaw);
+    const boost = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 5 : 1;
+    const step = ADMIN_SPEED * boost * dt;
+
+    this.admin.position.x += (lookX * forward + rightX * sideways) * step;
+    this.admin.position.z += (lookZ * forward + rightZ * sideways) * step;
+    this.admin.position.y = clamp(
+      this.admin.position.y + (lookY * forward + rise) * step,
+      3,
+      2600
+    );
+  }
+
+  renderAdminHud() {
+    this.ui.adminInfo.textContent =
+      `${Math.round(this.admin.position.y)} m up \u00b7 FOV ` +
+      `${Math.round(this.admin.fov)}\u00b0 \u00b7 train at ${Math.round(this.distance)} m`;
+  }
+
+  // -------------------------------------------------------------------------
+  // the guard's compartment
+  // -------------------------------------------------------------------------
+
+  /// The small panel in the guard's compartment: the announcements he gives
+  /// while the train is worked From the desk. It is a popup over the cab, so the
+  /// line stays in sight and the run is never held up by it.
+  openGuardPanel() {
+    if (this.guardOpen) {
+      this.closeGuardPanel();
+      return;
+    }
+    if (this.photo.open || this.admin.open) return;
+    if (this.state !== 'running' && this.state !== 'paused') return;
+    if (this.driverOpen) this.closeDriverCard();
+    this.guardOpen = true;
+    this.renderGuardPanel();
+    this.ui.guardCard.classList.add('sr-guard-open');
+    click();
+    haptic('switchClick');
+  }
+
+  closeGuardPanel() {
+    if (!this.guardOpen) return;
+    this.guardOpen = false;
+    this.ui.guardCard.classList.remove('sr-guard-open');
+    click();
+  }
+
+  /// The guard says the announcement he has chosen, naming the station the
+  /// train is actually coming to.
+  sayGuardCall(index) {
+    const call = GUARD_CALLS[index];
+    if (!call) return;
+    const station = (this.ui.nextName && this.ui.nextName.textContent) || 'het volgende station';
+    const words = callWords(call, { station });
+    announce(words.nl, words.en);
+    this.ui.announce.style.display = 'block';
+    this.ui.announceNl.textContent = words.nl;
+    this.ui.announceEn.textContent = words.en;
+    this.guardSaid = call.title;
+    this.renderGuardPanel();
+    click();
+    haptic('switchClick');
+  }
+
+  renderGuardPanel() {
+    this.ui.guardLead.textContent = this.guardSaid ? `\u00b7 ${this.guardSaid}` : '';
+    this.ui.guardButtons.forEach((button, index) => {
+      button.classList.toggle(
+        'sr-job-chosen',
+        Boolean(this.guardSaid) && GUARD_CALLS[index].title === this.guardSaid
+      );
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -2739,6 +3226,9 @@ export class DriveScene extends Scene {
   resume() {
     if (this.state !== 'paused') return;
     if (this.photo.open) this.closePhotoMode();
+    if (this.admin.open) this.closeAdminCamera();
+    if (this.pass.open) this.closePassPad();
+    if (this.guardOpen) this.closeGuardPanel();
     if (this.panelOpen) this.closeEventPanel(false);
     this.state = 'running';
     this.ui.pauseCard.style.display = 'none';
@@ -2772,6 +3262,9 @@ export class DriveScene extends Scene {
     this.panelOpen = false;
     this.ui.dayPanel.classList.remove('sr-panel-open');
     if (this.photo.open) this.closePhotoMode();
+    if (this.admin.open) this.closeAdminCamera();
+    if (this.pass.open) this.closePassPad();
+    if (this.guardOpen) this.closeGuardPanel();
     this.setMapOpen(false);
     this.stopHorn();
     this.radio = null;
@@ -3434,6 +3927,8 @@ export class DriveScene extends Scene {
       }
       this.readHeldKeys(dt);
       this.stepTrain(dt);
+      // The pointwork at the throat, kept where the switch is set for the run.
+      for (const junction of this.junctions) junction.update(dt);
       this.updateSparks(dt);
       if (this.traffic) this.updateTraffic(dt);
       if (this.freight) this.updateFreight(dt);
@@ -4315,6 +4810,26 @@ export class DriveScene extends Scene {
 
   positionCamera(dt) {
     const camera = this.game.camera;
+
+    // The admin's camera is flown over the whole map: the train is left
+    // standing where the run was held, and nothing of the cab is in the way.
+    if (this.admin.open) {
+      this.train.group.visible = true;
+      this.cab.group.visible = false;
+      for (const model of this.trailerModels) {
+        if (model) model.group.visible = this.multiple;
+      }
+      this.flyAdminCamera(dt);
+      this.placeAdminCamera();
+      this.updateRain(dt, 1.2);
+      this.sky.position.copy(camera.position);
+      this.adminClock += dt;
+      if (this.adminClock > 0.25) {
+        this.adminClock = 0;
+        this.renderAdminHud();
+      }
+      return;
+    }
 
     // The photographer's camera is flown free: the train stands where the run
     // left it, with nothing of the cab in the way of the picture.

@@ -541,6 +541,9 @@ export class DriveScene extends Scene {
     // The guard's panel: the announcements the conductor gives from his desk.
     this.guardOpen = false;
     this.guardSaid = null;
+    // The language the conductor gives his announcements in: Dutch, unless he
+    // is asked for English from his panel.
+    this.guardLanguage = 'nl';
     this.announceOn = true;
     this.eventEnd = this.event ? this.serviceStart + this.panel.hours * 3600 : 0;
     // The year is turned over the line before it is laid, so the country is
@@ -840,6 +843,9 @@ export class DriveScene extends Scene {
       return button;
     });
     this.ui.guardNote.textContent = '1 to 6 give them too \u00b7 Escape closes it';
+    for (const entry of this.ui.guardLanguageRows) {
+      entry.row.addEventListener('click', () => this.setGuardLanguage(entry.id));
+    }
     this.ui.dayPanelBack.addEventListener('click', () => this.closeEventPanel(true));
     this.ui.restartButton.addEventListener('click', () => this.restart());
 
@@ -2062,17 +2068,39 @@ export class DriveScene extends Scene {
     click();
   }
 
+  /// The language the conductor speaks in: his announcements are given in the
+  /// one chosen here, rather than in Dutch with the English under them.
+  setGuardLanguage(id) {
+    const language = id === 'eng' ? 'eng' : 'nl';
+    if (language === this.guardLanguage) return;
+    this.guardLanguage = language;
+    this.renderGuardPanel();
+    this.flash(
+      language === 'eng'
+        ? 'The conductor speaks English'
+        : 'De conducteur spreekt Nederlands',
+      'info'
+    );
+    click();
+    haptic('switchClick');
+  }
+
   /// The guard says the announcement he has chosen, naming the station the
-  /// train is actually coming to.
+  /// train is actually coming to, in the language he has been given.
   sayGuardCall(index) {
     const call = GUARD_CALLS[index];
     if (!call) return;
     const station = (this.ui.nextName && this.ui.nextName.textContent) || 'het volgende station';
     const words = callWords(call, { station });
-    announce(words.nl, words.en);
+    const english = this.guardLanguage === 'eng';
+    // The card carries the words as they are said, so what is read is what is
+    // heard: the one language, not both.
+    announce(english ? null : words.nl, english ? words.en : null);
     this.ui.announce.style.display = 'block';
-    this.ui.announceNl.textContent = words.nl;
-    this.ui.announceEn.textContent = words.en;
+    this.ui.announceNl.textContent = english ? words.en : words.nl;
+    this.ui.announceNl.classList.toggle('sr-announce-single', english);
+    this.ui.announceEn.textContent = english ? '' : words.en;
+    this.ui.announceEn.style.display = english ? 'none' : 'block';
     this.guardSaid = call.title;
     this.renderGuardPanel();
     click();
@@ -2080,6 +2108,13 @@ export class DriveScene extends Scene {
   }
 
   renderGuardPanel() {
+    if (this.ui.guardLanguageRows) {
+      for (const entry of this.ui.guardLanguageRows) {
+        const chosen = entry.id === this.guardLanguage;
+        entry.row.classList.toggle('sr-guard-language-on', chosen);
+        entry.row.setAttribute('aria-pressed', chosen ? 'true' : 'false');
+      }
+    }
     this.ui.guardLead.textContent = this.guardSaid ? `\u00b7 ${this.guardSaid}` : '';
     this.ui.guardButtons.forEach((button, index) => {
       button.classList.toggle(

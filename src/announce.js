@@ -33,6 +33,10 @@ function dutchVoice() {
 
 /// Says one announcement: the Dutch line out loud where a Dutch voice stands,
 /// and the English one where it does not. The card carries both.
+///
+/// One of the two may be left out altogether — the conductor's own panel says
+/// the language he has been given rather than both — and then that one is what
+/// is spoken, whatever voice the browser has.
 export function announce(nl, en) {
   if (!canSpeak() || isMuted()) return;
 
@@ -45,9 +49,12 @@ export function announce(nl, en) {
   // station does rather than talking over itself.
   window.speechSynthesis.cancel();
 
-  const speech = new SpeechSynthesisUtterance(voice ? nl : en);
-  speech.lang = voice ? 'nl-NL' : 'en-GB';
-  if (voice) speech.voice = voice;
+  const englishOnly = nl === null || nl === undefined;
+  const dutchOnly = en === null || en === undefined;
+  const dutchSpoken = englishOnly ? false : dutchOnly ? true : Boolean(voice);
+  const speech = new SpeechSynthesisUtterance(dutchSpoken ? nl : en);
+  speech.lang = dutchSpoken ? 'nl-NL' : 'en-GB';
+  if (dutchSpoken && voice) speech.voice = voice;
   speech.rate = 0.95;
   speech.pitch = 1;
   speech.volume = 1;

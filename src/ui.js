@@ -606,6 +606,15 @@ export function buildHUD(stations, lines) {
   const guardHead = make('div', 'sr-guard-head', guardCard);
   make('span', 'sr-panel-kicker', guardHead, 'Guard');
   const guardLead = make('span', 'sr-guard-lead', guardHead, '');
+  // The language the conductor gives his announcements in: one of the two,
+  // chosen here and kept for the rest of the run.
+  const guardLanguages = make('div', 'sr-guard-languages', guardCard);
+  const guardLanguageRows = ['nl', 'eng'].map((id) => {
+    const row = make('button', 'sr-guard-language', guardLanguages, id === 'nl' ? 'Nederlands' : 'English');
+    row.type = 'button';
+    row.setAttribute('aria-label', id === 'nl' ? 'Dutch' : 'English');
+    return { id, row };
+  });
   const guardRows = make('div', 'sr-guard-rows', guardCard);
   const guardNote = make('p', 'sr-guard-note', guardCard, '');
   const guardBackButton = make('button', 'sr-guard-close', guardCard, 'Close');
@@ -976,6 +985,7 @@ export function buildHUD(stations, lines) {
     guardCard,
     guardLead,
     guardRows,
+    guardLanguageRows,
     guardNote,
     guardBackButton,
     guardButton,

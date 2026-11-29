@@ -279,6 +279,7 @@ export class DriveScene extends Scene {
     this.cabLight = false;
     this.doorsOpen = false;
     this.doorWarning = false;
+    this.powerHintClock = 0;
     this.dwell = 0;
     this.stationIndex = 0;
     this.stopPhase = 'approach';
@@ -719,6 +720,9 @@ export class DriveScene extends Scene {
       this.unitIndex = this.line === 'veluwe' && protos >= 0 ? protos : 0;
     }
     this.ui.lineBackButton.addEventListener('click', () => this.backToLine());
+    // The clean screen: everything about the desk goes, and the line is left
+    // to be looked at. The button stays, so it is one press back.
+    this.ui.cleanButton.addEventListener('click', () => this.toggleCleanHud());
     this.ui.startButton.addEventListener('click', () => this.begin());
     this.ui.tutorialButton.addEventListener('click', () => this.startMode('tutorial'));
     this.ui.freeButton.addEventListener('click', () => this.startMode('drive'));
@@ -1328,6 +1332,8 @@ export class DriveScene extends Scene {
         case 'KeyZ': this.toggleMute(); break;
         // The day's card, which the event days keep.
         case 'KeyI': this.openDriverCard(); break;
+        // The clean screen, which leaves the line and nothing else.
+        case 'Slash': this.toggleCleanHud(); break;
         // The guard's panel, where the conductor gives his announcements.
         case 'KeyY':
         case 'KeyG': this.openGuardPanel(); break;
@@ -3103,6 +3109,24 @@ export class DriveScene extends Scene {
     this.flash('Power on with W, or drag the controller in front of you', 'info');
   }
 
+  /// Hides every readout and button but the one that brings them back, so
+  /// the line is watched rather than the desk.
+  toggleCleanHud() {
+    if (!this.ui || !this.ui.root) return;
+    const hidden = this.ui.root.classList.toggle('sr-clean');
+    this.ui.cleanButton.classList.toggle('sr-clean-on', hidden);
+    this.ui.cleanButton.setAttribute(
+      'aria-label',
+      hidden ? 'Show the buttons' : 'Hide the buttons'
+    );
+    // Nothing on the desk is left hanging open behind the clean screen.
+    if (hidden) {
+      this.setMapOpen(false);
+      this.closeGuardPanel(true);
+    }
+    click();
+  }
+
   /// Puts one screen up and takes the others down. The line card and the
   /// departures are never on screen together, so the picker always reads as
   /// one card rather than two cards laid over each other.
@@ -3934,36 +3958,49 @@ export class DriveScene extends Scene {
       // The pointwork at the throat, kept where the switch is set for the run.
       for (const junction of this.junctions) junction.update(dt);
       this.updateSparks(dt);
-      if (this.traffic) this.updateTraffic(dt);
-      if (this.freight) this.updateFreight(dt);
-      // The cars on the far bank of the river work along under the bridge.
-      if (this.bridge) this.bridge.update(dt);
-      // The site's lorries come and go along the road past the new district,
-      // and its crane slews over the houses it is raising.
-      if (this.district) this.district.update(dt);
-      this.life.update(dt, this.distance);
-      // The bell rings at the crossing only as the train comes up to it,
-      // and stops the moment the barriers are up.
-      if (this.life.ringing && Math.abs(this.distance - 250) < 230) {
-        this.bellTimer -= dt;
-        if (this.bellTimer <= 0) {
-          crossingDing();
-          this.bellTimer = 1.25;
-        }
-      } else {
-        this.bellTimer = 0;
-      }
-      this.updateRoute(dt);
-      this.updateRadio(dt);
-      this.crowd.update(dt);
-      this.updateCargo(dt);
+      this.updateWorld(dt);
       this.updateTutorial();
+    } else if (this.photo.open || this.admin.open) {
+      // The camera is off the train: the unit stands where it was left, and
+      // the line about it carries on rather than freezing for the picture.
+      // The other units run, the cars drive, the crowd walks and the signals
+      // change while the camera is being flown.
+      this.updateWorld(dt);
     }
 
     this.positionCamera(dt);
     this.cab.sync(dt, this.cabState());
     this.refreshHUD();
     this.updateMessage(dt);
+  }
+
+  /// The line about the train, which keeps working whatever the camera is
+  /// doing: the other units on the road, the cars about the stations and the
+  /// crossing, the crowd, the signals and the boat on the river.
+  updateWorld(dt) {
+    if (this.traffic) this.updateTraffic(dt);
+    if (this.freight) this.updateFreight(dt);
+    // The cars on the far bank of the river work along under the bridge.
+    if (this.bridge) this.bridge.update(dt);
+    // The site's lorries come and go along the road past the new district,
+    // and its crane slews over the houses it is raising.
+    if (this.district) this.district.update(dt);
+    this.life.update(dt, this.distance);
+    // The bell rings at the crossing only as the train comes up to it, and
+    // stops the moment the barriers are up.
+    if (this.life.ringing && Math.abs(this.distance - 250) < 230) {
+      this.bellTimer -= dt;
+      if (this.bellTimer <= 0) {
+        crossingDing();
+        this.bellTimer = 1.25;
+      }
+    } else {
+      this.bellTimer = 0;
+    }
+    this.updateRoute(dt);
+    this.updateRadio(dt);
+    this.crowd.update(dt);
+    this.updateCargo(dt);
   }
 
   readHeldKeys(dt) {
@@ -4059,6 +4096,27 @@ export class DriveScene extends Scene {
       this.unit.brake *
       (this.emergency ? 1.35 : 1) *
       fade;
+
+    // Power opened with nothing happening is never silent: the driver is told
+    // which of the interlocks is holding the unit, so a train that will not
+    // move is a train with a reason rather than a bug.
+    if (this.powerHintClock > 0) this.powerHintClock -= dt;
+    if (
+      power > 0.08 &&
+      Math.abs(this.speed) < 0.25 &&
+      this.powerHintClock <= 0
+    ) {
+      this.powerHintClock = 5;
+      if (this.emergency) {
+        this.flash('The emergency brake is on — press EMERG to release it', 'bad');
+      } else if (direction === 0) {
+        this.flash('The reverser is in Off — set it to Forward', 'bad');
+      } else if (this.powerCut) {
+        this.flash('The power is cut — bring the handle back to nothing', 'bad');
+      } else if (interlocked) {
+        this.flash('Doors open — shut them to take power', 'bad');
+      }
+    }
 
     // The train rolls either way: the reverser says which way power takes it,
     // and the brake and the rolling resistance always work against whichever

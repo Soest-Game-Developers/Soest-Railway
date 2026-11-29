@@ -51,6 +51,13 @@ export function buildHUD(stations, lines) {
   };
 
   // --- top left: who we are -----------------------------------------------
+  // The button that puts the desk away and leaves the line on its own: a
+  // second press brings the readouts and the buttons back.
+  const cleanButton = make('button', 'sr-clean-button');
+  cleanButton.type = 'button';
+  cleanButton.setAttribute('aria-label', 'Hide the buttons');
+  cleanButton.title = 'Hide the buttons';
+
   const brand = make('div', 'sr-brand');
   make('div', 'sr-brand-title', brand, 'SOEST RAILWAY');
   make('div', 'sr-brand-sub', brand, 'Sprinter · Utrecht – Baarn');
@@ -174,7 +181,9 @@ export function buildHUD(stations, lines) {
     'zoom-out',
     'arrow-up',
     'arrow-down',
-    'pause'
+    'pause',
+    'eye-off',
+    'eye'
   ]);
   // The way out of the run on a screen with no keyboard: the pause card is
   // one press away from the desk.
@@ -970,6 +979,7 @@ export function buildHUD(stations, lines) {
     guardNote,
     guardBackButton,
     guardButton,
+    cleanButton,
     boardCard,
     boardRows,
     boardNote,

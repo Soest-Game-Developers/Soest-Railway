@@ -2674,6 +2674,45 @@ html, body {
   background-image: var(--icon-speaker);
 }
 
+/* The clean screen: the line, and one button to bring the desk back. */
+.sr-hud.sr-clean > * {
+  display: none !important;
+}
+
+.sr-hud.sr-clean > .sr-card {
+  display: flex !important;
+}
+
+.sr-hud.sr-clean > .sr-clean-button {
+  display: block !important;
+}
+
+.sr-clean-button {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid rgba(120, 172, 226, 0.3);
+  border-radius: 13px;
+  background-color: rgba(9, 17, 29, 0.72);
+  background-image: var(--icon-eye-off);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 22px 22px;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+  cursor: pointer;
+  z-index: 40;
+}
+
+.sr-clean-button.sr-clean-on {
+  background-image: var(--icon-eye);
+  background-color: rgba(29, 63, 140, 0.8);
+}
+
 .sr-pause-button {
   margin-top: 6px;
   background-image: var(--icon-pause);

@@ -101,12 +101,16 @@ export function buildBus(livery) {
   });
   const band = new THREE.MeshStandardMaterial({ color: livery.band, roughness: 0.45 });
   const trim = new THREE.MeshStandardMaterial({ color: livery.trim, roughness: 0.6 });
+  // Clear glass: the windscreen and the saloon windows are looked through
+  // rather than looked at, so the road is as bright from the seat as it is
+  // from outside — only a hint of tint and the sheen on the surface.
   const glass = new THREE.MeshStandardMaterial({
-    color: 0x2a3742,
-    roughness: 0.12,
-    metalness: 0.55,
+    color: 0xd6ebf7,
+    roughness: 0.05,
+    metalness: 0.1,
     transparent: true,
-    opacity: 0.86
+    opacity: 0.12,
+    depthWrite: false
   });
   const lit = new THREE.MeshStandardMaterial({
     color: 0xfff3d6,
@@ -247,14 +251,20 @@ export function setDestination(bus, text) {
 export function buildBusInterior(livery) {
   const group = new THREE.Group();
 
-  const trim = new THREE.MeshStandardMaterial({ color: 0x2b3340, roughness: 0.85 });
-  const panel = new THREE.MeshStandardMaterial({ color: 0x1a212a, roughness: 0.9 });
-  const floor = new THREE.MeshStandardMaterial({ color: 0x363c44, roughness: 0.95 });
-  const face = new THREE.MeshStandardMaterial({
-    color: 0x12181f,
-    roughness: 0.35,
-    metalness: 0.3
-  });
+  // The cab is in the shadow of its own roof, so every panel carries a little
+  // light of its own rather than reading black from the driving seat.
+  const cab = (colour, roughness, metalness = 0.1) =>
+    new THREE.MeshStandardMaterial({
+      color: colour,
+      emissive: colour,
+      emissiveIntensity: 0.22,
+      roughness,
+      metalness
+    });
+  const trim = cab(0x55606d, 0.85);
+  const panel = cab(0x3a434f, 0.9);
+  const floor = cab(0x4a525c, 0.95);
+  const face = cab(0x2a323c, 0.4, 0.3);
   const seat = new THREE.MeshStandardMaterial({
     color: livery && livery.band ? livery.band : 0x2f4a6a,
     roughness: 0.95
@@ -274,20 +284,25 @@ export function buildBusInterior(livery) {
     return mesh;
   };
 
-  // The floor of the cab and the side panel beside the driver.
-  box(2.4, 0.12, 5.4, 0, 0.74, -2.6, floor);
-  box(0.1, 1.5, 4.6, -1.18, 1.45, -3.1, trim);
+  // The floor of the cab, and the trim up the side of it beside the driver.
+  box(2.3, 0.12, 5.2, 0, 0.74, -2.6, floor);
+  box(0.1, 1.3, 4.6, -1.18, 1.4, -3.1, trim);
+  // The A-pillar at the near top corner of the glass.
+  box(0.09, 1.3, 0.1, -1.12, 2.2, -5.7, trim);
 
-  // The dashboard across the front, its top and the binnacle over the wheel.
-  box(2.3, 0.62, 0.8, 0, 2.04, -5.05, panel);
-  box(2.32, 0.1, 0.9, 0, 2.38, -5.05, face);
-  box(0.6, 0.34, 0.3, -0.55, 2.3, -4.72, panel);
-  for (const x of [-0.7, -0.4]) {
-    const gauge = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.03, 16), dial);
+  // The dashboard across the front, kept low so the road is seen over it, with
+  // the binnacle over the wheel and its two dials facing the driver.
+  box(2.28, 0.62, 0.95, 0, 1.31, -5.15, panel);
+  box(2.3, 0.06, 0.98, 0, 1.63, -5.15, face);
+  box(0.78, 0.28, 0.3, -0.55, 1.5, -4.92, panel);
+  for (const x of [-0.72, -0.38]) {
+    const gauge = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.03, 16), dial);
     gauge.rotation.x = Math.PI / 2;
-    gauge.position.set(x, 2.31, -4.7);
+    gauge.position.set(x, 1.51, -4.75);
     group.add(gauge);
   }
+  // The tachograph screen in the middle of the dash, lit.
+  box(0.34, 0.2, 0.03, 0.18, 1.47, -4.76, lit);
 
   // The three buttons on the dash: the doors, the hazard lights and the horn.
   const button = (x, colour) => {
@@ -297,54 +312,141 @@ export function buildBusInterior(livery) {
       emissiveIntensity: 0.15,
       roughness: 0.6
     });
-    box(0.13, 0.05, 0.13, x, 2.42, -4.78, material);
+    box(0.11, 0.05, 0.11, x, 1.66, -4.86, material);
     return material;
   };
-  const doorsButton = button(-0.05, 0x4fd0a0);
-  const hazardButton = button(0.16, 0xffb347);
-  const hornButton = button(0.37, 0xff5a4a);
+  const doorsButton = button(0.34, 0x4fd0a0);
+  const hazardButton = button(0.52, 0xffb347);
+  const hornButton = button(0.7, 0xff5a4a);
 
-  // The wheel on its column, tilted back towards the driver, held in a group
-  // of its own so it can be turned and seen to come back to the middle.
+  // The wheel on its column, tilted back towards the driver, in a group of its
+  // own so it can be turned and seen to come back to the middle.
   const column = new THREE.Group();
-  column.position.set(-0.55, 2.03, -3.95);
+  column.position.set(-0.55, 1.42, -4.5);
   column.rotation.x = 1.15;
   group.add(column);
 
   const rim = new THREE.Group();
   column.add(rim);
-  rim.add(new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.045, 10, 24), face));
+  rim.add(new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.035, 10, 24), face));
   for (const turn of [0, Math.PI / 2]) {
-    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.03, 0.03), face);
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.03, 0.03), face);
     spoke.rotation.z = turn;
     rim.add(spoke);
   }
-  box(0.14, 0.14, 0.5, -0.55, 1.85, -4.35, panel);
+  box(0.14, 0.14, 0.52, -0.55, 1.28, -4.86, panel);
 
-  // The ticket machine behind the driver's left hand, and its lit screen.
-  box(0.5, 0.95, 0.4, 0.92, 1.6, -3.4, panel);
-  box(0.34, 0.24, 0.04, 0.92, 1.9, -3.19, lit);
-  box(0.34, 0.14, 0.04, 0.92, 1.55, -3.19, lit);
+  // The indicator and wiper stalks either side of the wheel.
+  for (const x of [-0.95, -0.15]) {
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.34, 6), face);
+    stalk.rotation.z = Math.PI / 2;
+    stalk.position.set(x, 1.45, -4.66);
+    group.add(stalk);
+  }
 
-  // The grab rail beside the door, and the ceiling light down the saloon.
+  // The ticket machine at the driver's left hand, as a Dutch city bus has
+  // one: its body beside the seat, the head over it with the lit screen that
+  // names the fare stage, and the slot a ticket is printed out of.
+  const machineX = -1.1;
+  box(0.44, 0.72, 0.36, machineX, 1.26, -4.28, panel);
+  box(0.48, 0.3, 0.32, machineX, 1.72, -4.24, face);
+
+  const screenCanvas = document.createElement('canvas');
+  screenCanvas.width = 256;
+  screenCanvas.height = 144;
+  const screenContext = screenCanvas.getContext('2d');
+  const screenTexture = new THREE.CanvasTexture(screenCanvas);
+  screenTexture.colorSpace = THREE.SRGBColorSpace;
+  const screen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.36, 0.2),
+    new THREE.MeshBasicMaterial({ map: screenTexture })
+  );
+  screen.position.set(machineX, 1.74, -4.06);
+  group.add(screen);
+
+  let stageName = 'FASE 1';
+  let sectionName = 'Utrecht Centraal';
+  let faresTaken = 0;
+  let ticketTimer = 0;
+
+  // The screen is painted rather than written: the fare stage is on it in the
+  // operator's yellow, the section the bus is running between under it, and
+  // the fares taken in the corner.
+  const paintScreen = () => {
+    const width = screenCanvas.width;
+    screenContext.fillStyle = '#0c1f2c';
+    screenContext.fillRect(0, 0, width, screenCanvas.height);
+    screenContext.fillStyle = '#1f8a6a';
+    screenContext.fillRect(0, 0, width, 30);
+    screenContext.fillStyle = '#bff3e0';
+    screenContext.font = 'bold 18px -apple-system, system-ui, sans-serif';
+    screenContext.textAlign = 'left';
+    screenContext.fillText('KAARTJES', 10, 22);
+    screenContext.fillStyle = '#ffd45c';
+    screenContext.font = 'bold 42px -apple-system, system-ui, sans-serif';
+    screenContext.fillText(stageName, 12, 78);
+    screenContext.fillStyle = '#dbe8f5';
+    screenContext.font = '600 19px -apple-system, system-ui, sans-serif';
+    screenContext.fillText(sectionName, 12, 110);
+    screenContext.textAlign = 'right';
+    screenContext.fillStyle = '#8ef0c0';
+    screenContext.font = 'bold 22px -apple-system, system-ui, sans-serif';
+    screenContext.fillText(String(faresTaken), width - 12, 110);
+    screenTexture.needsUpdate = true;
+  };
+  paintScreen();
+
+  // The ticket a fare prints: it comes out of the slot and slides back in.
+  const paper = new THREE.MeshStandardMaterial({ color: 0xf6f4ec, roughness: 0.9 });
+  const ticket = box(0.18, 0.02, 0.12, machineX, 1.03, -4.13, paper);
+  ticket.visible = false;
+
+  // The driver's seat, behind the wheel.
+  box(0.62, 0.12, 0.6, -0.55, 1.02, -3.2, seat);
+  box(0.62, 0.72, 0.14, -0.55, 1.42, -2.92, seat);
+
+  // The grab rail beside the door, and the light down the saloon behind it.
   const rail = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.035, 0.035, 1.6, 8),
+    new THREE.CylinderGeometry(0.03, 0.03, 1.6, 8),
     face
   );
-  rail.position.set(1.12, 2.1, -2.4);
+  rail.position.set(1.12, 2.05, -2.4);
   group.add(rail);
-  box(1.7, 0.05, 3.6, 0, 3.0, -2, lit);
+  box(1.24, 0.05, 4.4, 0, 2.72, 0.6, lit);
 
   // Two rows of seats behind the driver, so looking round finds a saloon.
-  for (const z of [-0.6, 1.5]) {
+  for (const z of [-0.4, 1.7]) {
     for (const x of [-0.62, 0.62]) {
-      box(0.92, 0.12, 0.9, x, 1.18, z, seat);
-      box(0.92, 0.6, 0.12, x, 1.46, z + 0.42, seat);
+      box(0.88, 0.12, 0.86, x, 1.16, z, seat);
+      box(0.88, 0.6, 0.12, x, 1.44, z + 0.4, seat);
     }
   }
 
   return {
     group,
+    /// The fare stage the bus is in, and the section it runs between: the
+    /// machine's own screen says which fare is being sold.
+    setStage(stage, section) {
+      stageName = `FASE ${stage}`;
+      sectionName = section || '';
+      paintScreen();
+    },
+    /// One fare: a ticket is printed out of the slot and the count climbs.
+    print() {
+      faresTaken += 1;
+      ticketTimer = 1;
+      ticket.visible = true;
+      paintScreen();
+    },
+    /// The ticket slides back into the machine once the driver has handed it
+    /// over, and the slot is empty again.
+    tick(dt) {
+      if (ticketTimer <= 0) return;
+      ticketTimer = Math.max(0, ticketTimer - dt);
+      const slide = Math.min(1, (1 - ticketTimer) * 2.4);
+      ticket.position.z = -4.13 + slide * 0.16;
+      ticket.visible = ticketTimer > 0;
+    },
     /// The wheel goes round under the driver's hands, and comes back to the
     /// middle with them.
     setSteer(value) {
@@ -706,7 +808,13 @@ export function paintStopDisplay(display, state) {
   rows.slice(0, 3).forEach((row, index) => {
     const y = 56 + index * 29;
     context.textAlign = 'left';
-    context.fillStyle = lit ? '#ffd45c' : '#1d3f8c';
+    context.fillStyle = row.cancelled
+      ? lit
+        ? '#8fa0b4'
+        : '#8a94a2'
+      : lit
+        ? '#ffd45c'
+        : '#1d3f8c';
     context.font = 'bold 20px system-ui, sans-serif';
     context.fillText(row.time, 16, y);
 
@@ -714,9 +822,17 @@ export function paintStopDisplay(display, state) {
     context.font = '600 15px system-ui, sans-serif';
     context.fillText(row.connection, 94, y);
 
-    // The delay the working has run up, read off the clock: it is only said
-    // of a bus that is late, so an on-time one is left plain.
-    if (row.delay) {
+    // A working taken off the road is named as it is, and the delay is not
+    // said of it: a cancelled bus has no lateness to read.
+    if (row.cancelled) {
+      context.textAlign = 'right';
+      context.fillStyle = lit ? '#ff9c8a' : '#a33a26';
+      context.font = 'bold 15px system-ui, sans-serif';
+      context.fillText('vervallen', width - 16, y);
+      context.textAlign = 'left';
+    } else if (row.delay) {
+      // The delay the working has run up, read off the clock: it is only said
+      // of a bus that is late, so an on-time one is left plain.
       context.textAlign = 'right';
       context.fillStyle =
         row.delay === 'op tijd'
@@ -732,6 +848,16 @@ export function paintStopDisplay(display, state) {
       context.fillRect(14, y + 10, width - 28, 1);
     }
   });
+
+  // What the stop itself is saying while the bus is at it, along the foot of
+  // the screen: the stop has a voice of its own beside the bus's.
+  if (state && state.note) {
+    context.textAlign = 'center';
+    context.fillStyle = lit ? '#8ef0c0' : '#1f7a4a';
+    context.font = 'bold 12px system-ui, sans-serif';
+    context.fillText(state.note, width / 2, height - 11);
+    context.textAlign = 'left';
+  }
 
   display.texture.needsUpdate = true;
 

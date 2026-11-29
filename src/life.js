@@ -5,57 +5,14 @@
 
 import * as THREE from 'three';
 import { routePoint } from './route.js';
-import { buildPerson } from './person.js';
+import { buildPerson, outfitColours, outfitFor } from './person.js';
+import { buildCar } from './car.js';
 
 const PAINT = [0xb3402f, 0x2f5f8a, 0xdfe3e6, 0x3b3f44, 0x8a8f95, 0x6a7f4a];
 const COATS = [0x22304a, 0x3b4450, 0x4a4034, 0x53303a, 0x2c3a3a];
 
-// The wheels are the same on every car that passes, so they are made once.
-const TYRE = new THREE.MeshStandardMaterial({ color: 0x16191d, roughness: 0.95 });
-const TYRE_GEO = new THREE.BoxGeometry(0.22, 0.52, 0.62);
-
-function car(colour) {
-  const group = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(1.8, 0.9, 4.0),
-    new THREE.MeshStandardMaterial({ color: colour, roughness: 0.45, metalness: 0.25 })
-  );
-  body.position.y = 0.6;
-  group.add(body);
-  group.add(
-    new THREE.Mesh(
-      new THREE.BoxGeometry(1.6, 0.7, 1.9),
-      new THREE.MeshStandardMaterial({ color: 0x1b2530, roughness: 0.3, metalness: 0.4 })
-    )
-  ).children.at(-1).position.set(0, 1.25, -0.2);
-  // The car stands on four wheels rather than lying on the road as a box.
-  for (const along of [-1.25, 1.25]) {
-    for (const across of [-0.82, 0.82]) {
-      const wheel = new THREE.Mesh(TYRE_GEO, TYRE);
-      wheel.position.set(across, 0.28, along);
-      group.add(wheel);
-    }
-  }
-  const brake = new THREE.MeshStandardMaterial({
-    color: 0x3a0d0a,
-    emissive: 0xff2a1a,
-    emissiveIntensity: 1.3
-  });
-  for (const side of [-1, 1]) {
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.05), brake);
-    lamp.position.set(side * 0.65, 0.7, 2.02);
-    group.add(lamp);
-  }
-  return { group, brake };
-}
-
-function figure(coat) {
-  return buildPerson({
-    coat,
-    trousers: 0x2b3340,
-    skin: 0xe8c3a0,
-    hair: 0x2a1d16
-  });
+function figure(index) {
+  return buildPerson(outfitColours(outfitFor(index)));
 }
 
 
@@ -67,7 +24,7 @@ export function buildLife(stations, crossing) {
   const walkers = [];
   stations.forEach((station, stationIndex) => {
     for (let i = 0; i < 2; i++) {
-      const model = car(PAINT[(stationIndex + i) % PAINT.length]);
+      const model = buildCar({ colour: PAINT[(stationIndex + i) % PAINT.length] });
       group.add(model.group);
       drivers.push({
         model,
@@ -113,7 +70,7 @@ export function buildLife(stations, crossing) {
   const queue = [];
   if (crossing) {
     for (let i = 0; i < 4; i++) {
-      const model = car(PAINT[i % PAINT.length]);
+      const model = buildCar({ colour: PAINT[i % PAINT.length] });
       const x = 12.5 + i * 5.8;
       model.group.position.set(x, 0, -2.7);
       // They stand along the road, facing the crossing they are held at.

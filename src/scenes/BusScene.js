@@ -132,6 +132,9 @@ export class BusScene extends Scene {
     this.onTime = 0;
     this.missedStops = 0;
     this.carried = 0;
+    // The fares sold on board: one for every passenger who comes through the
+    // door, printed out of the machine beside the driver.
+    this.fares = 0;
     // Where the bus is and which way it is pointed. The road holds the rear
     // axle, and the body hangs ahead of it, so what is driven is the axle and
     // what is seen is the body swinging after it.
@@ -1002,6 +1005,10 @@ export class BusScene extends Scene {
         this.boardClock -= 0.5;
         this.boardedNow += 1;
         this.aboard += 1;
+        // Every one of them is a fare, and the machine prints a ticket for it.
+        this.fares += 1;
+        if (this.interior) this.interior.print();
+        haptic('tick');
       }
     }
 
@@ -1028,6 +1035,8 @@ export class BusScene extends Scene {
     this.late = Math.max(0, Math.min(900, deviation));
     // The bus calls the stop it has drawn up at, and everything waiting there.
     this.speak(arriving(stop.name, this.connectionWords(stop), Math.round(this.late / 60)));
+    // The machine names the fare stage the bus is standing in.
+    if (this.interior) this.interior.setStage(this.stopIndex + 1, stop.name);
     const state = punctuality(deviation);
     const accuracy = Math.max(0, 1 - Math.abs(remaining) / 8);
 
@@ -1091,6 +1100,14 @@ export class BusScene extends Scene {
     this.stopIndex += 1;
     this.waitingNow = 0;
     this.boardedNow = 0;
+    // The machine moves on to the fare stage of the section ahead.
+    if (this.interior) {
+      const ahead = this.stops[this.stopIndex];
+      this.interior.setStage(
+        this.stopIndex + 1,
+        ahead ? `${stop.name} – ${ahead.name}` : stop.name
+      );
+    }
     // Somebody aboard rings for the stop the bus is now running at.
     this.ringForNext();
     click();
@@ -1200,6 +1217,7 @@ export class BusScene extends Scene {
 
     if (this.interior) {
       this.interior.setDoors(this.doors > 0.5);
+      this.interior.tick(1 / 60);
       this.interior.setHorn(this.hornOn);
       this.interior.setSteer(this.steer);
     }
@@ -1302,7 +1320,8 @@ export class BusScene extends Scene {
     this.ui.results.textContent =
       `The service is done\n\n` +
       `${this.score} points · ${this.onTime} of ${stops} stops on time\n` +
-      `${this.carried} set down · ${this.missedStops} stop${
+      `${this.carried} set down · ${this.fares} fares taken · ` +
+      `${this.missedStops} stop${
         this.missedStops === 1 ? '' : 's'
       } run past\n\n` +
       `${rows}\n\nR drives it again · H goes home`;
@@ -1351,7 +1370,7 @@ export class BusScene extends Scene {
       this.doorsTarget > 0 ? 'open' : this.doors > 0.02 ? 'shutting' : 'shut';
     ui.people.textContent =
       `${Math.max(0, this.waitingNow - this.boardedNow)} waiting · ` +
-      `${this.aboard} aboard\nDoors ${doors}` +
+      `${this.aboard} aboard · ${this.fares} fares\nDoors ${doors}` +
       (this.state === 'paused' ? ' · paused' : after ? ` · then ${after.name}` : '');
 
     // What the wheel and the front tyres are doing, so the driver can feel

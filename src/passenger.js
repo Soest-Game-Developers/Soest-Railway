@@ -18,7 +18,7 @@
 import * as THREE from 'three';
 import { PLATFORM_TOP } from './world.js';
 import { routePoint } from './route.js';
-import { blockSpecs, faceSpec, faceTexture } from './person.js';
+import { blockSpecs, faceSpec, faceTexture, randomOutfit } from './person.js';
 
 /// How many of the crowd are drawn on the busiest platform. The count in the
 /// HUD is the real one; this only limits what geometry is on the platform.
@@ -35,13 +35,6 @@ const PACE = 0.55;
 const DOOR_LATERAL = -1.35;
 const DOOR_ALONG = 1.7;
 
-const COATS = [
-  0x22304a, 0x3b4450, 0x4a4034, 0x53303a, 0x2c3a3a, 0x1d2230, 0x6b5a3f, 0x3f5f4a
-];
-const TROUSERS = [0x1e242e, 0x33383f, 0x2b3340, 0x1a1d24, 0x4a4a4a];
-const SKIN = [0xe8c3a0, 0xc99b74, 0x8d5f42, 0xf0d3b6, 0x6d4630];
-const HAIR = [0x2a1d16, 0x5b3a22, 0xa8792f, 0x6b6b6b, 0xd8d4cc];
-const SCARVES = [0xb23a2f, 0xd8a02a, 0x2f7a8a, 0x7a3f7a, 0x3f6b3f, 0x8a8f95];
 const BAGS = [0x8a5a2c, 0x33404d, 0x6b3f4a, 0x2f5f6a, 0x4a4034];
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -69,6 +62,11 @@ export function buildPassengers(stations, options = {}) {
         : -2.35 - Math.random() * 2.3;
       const point = routePoint(station.at - back, lateral);
 
+      // Whoever it is comes out of the wardrobe: their own coat, trousers,
+      // head and hair, so the platform is a crowd in a whole catalogue of
+      // clothes rather than one figure repeated.
+      const outfit = randomOutfit();
+
       const person = {
         station: stationIndex,
         order: i,
@@ -92,11 +90,11 @@ export function buildPassengers(stations, options = {}) {
         camera: spotter && Math.random() < 0.75,
         strollFrom: null,
         strollTo: null,
-        coat: pick(COATS),
-        trousers: pick(TROUSERS),
-        skin: pick(SKIN),
-        hair: pick(HAIR),
-        scarf: pick(SCARVES)
+        outfit: outfit.id,
+        coat: outfit.coat,
+        trousers: outfit.trousers,
+        skin: outfit.skin === undefined ? 0xf0e4d6 : outfit.skin,
+        hair: outfit.hair === undefined ? 0x2a1d16 : outfit.hair
       };
 
       // A stroll runs between two ends of the platform, the second of them

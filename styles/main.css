@@ -2714,6 +2714,48 @@ html, body {
   margin-bottom: 0;
 }
 
+/* The wash: a strip over the picture with how much of the unit is clean. */
+.sr-wash {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 1px solid rgba(120, 172, 226, 0.28);
+  border-radius: 13px;
+  background: rgba(9, 17, 29, 0.82);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+  z-index: 30;
+}
+
+.sr-wash.sr-wash-open {
+  display: flex;
+}
+
+.sr-wash-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #7f97b4;
+}
+
+.sr-wash-note {
+  font-size: 12px;
+  font-weight: 700;
+  color: #dbe8f5;
+}
+
+.sr-wash .sr-button {
+  padding: 7px 14px;
+  font-size: 12px;
+}
+
 .sr-clean-button {
   position: absolute;
   right: 16px;

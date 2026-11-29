@@ -35,7 +35,8 @@ file it needs, including the Three.js build, is in this folder.
 | Space | horn · Enter: service and right-away |
 | E | emergency brake |
 | F | doors |
-| L | headlamps · W wipers · K reset AWS |
+| L | headlamps · W wipers |
+| Q | answer the AWS alarm (the reverser when it is quiet) |
 | H / B | high and low horn |
 | G | guard's whistle · Y guard's panel · R radio |
 | T | cab and outside view · C camera |

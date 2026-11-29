@@ -541,6 +541,11 @@ export class DriveScene extends Scene {
     // The guard's panel: the announcements the conductor gives from his desk.
     this.guardOpen = false;
     this.guardSaid = null;
+    // The wash the unit is given once the service is over: the side of the
+    // train is scrubbed clean with the pointer.
+    this.washOpen = false;
+    this.wash = null;
+    this.washDrag = false;
     // The language the conductor gives his announcements in: Dutch, unless he
     // is asked for English from his panel.
     this.guardLanguage = 'nl';
@@ -859,6 +864,10 @@ export class DriveScene extends Scene {
       this.ui.tutorial.classList.add('sr-shown');
       this.renderTutorial();
     }
+    // The wash, from the result: the unit is cleaned down before it is put
+    // away, and the side of it is scrubbed with the pointer.
+    this.ui.resultCleanButton.addEventListener('click', () => this.openWash());
+    this.ui.washDone.addEventListener('click', () => this.closeWash());
     this.ui.resultBoardButton.addEventListener('click', () => this.openBoard());
     this.ui.resultLogButton.addEventListener('click', () => this.openLog());
     this.ui.logBackButton.addEventListener('click', () => this.closeLog());
@@ -973,6 +982,14 @@ export class DriveScene extends Scene {
         this.photoDrag = { x: event.clientX, y: event.clientY };
         return;
       }
+      // The wash is scrubbed with the pointer: the side of the unit is
+      // taken clean where the finger is drawn over it.
+      if (this.washOpen) {
+        event.preventDefault();
+        this.washDrag = true;
+        this.eraseWash(event);
+        return;
+      }
       if (this.state === 'title' && !this.walkOpen) {
         this.begin();
         return;
@@ -1020,6 +1037,13 @@ export class DriveScene extends Scene {
     };
 
     this.onPointerMove = (event) => {
+      // The wash: the grime comes off wherever the finger is drawn.
+      if (this.washOpen) {
+        if (!this.washDrag) return;
+        event.preventDefault();
+        this.eraseWash(event);
+        return;
+      }
       // The admin's camera: the same drag as the photographer's, with the
       // whole of the map under it.
       if (this.admin.open) {
@@ -1105,6 +1129,7 @@ export class DriveScene extends Scene {
         this.chasePinch = 0;
       }
       this.dragState = null;
+      this.washDrag = false;
       this.photoDrag = null;
       this.adminDrag = null;
       this.hideTooltip();
@@ -1301,6 +1326,12 @@ export class DriveScene extends Scene {
         return;
       }
 
+      // The wash is left with the Escape, as a card is.
+      if (this.washOpen) {
+        if (code === 'Escape') this.closeWash();
+        return;
+      }
+
       if (this.state === 'paused') {
         if (code === 'Escape' || code === 'KeyP' || code === 'Enter' || code === 'Space') {
           this.resume();
@@ -1320,7 +1351,13 @@ export class DriveScene extends Scene {
         case 'KeyL': this.toggleHeadlights(); break;
         case 'KeyV': this.toggleWipers(); break;
         case 'KeyC': this.toggleCabLight(); break;
-        case 'KeyQ': this.cycleReverser(); break;
+        // The AWS is answered on the Q: while its horn is sounding the key
+        // acknowledges it, and the reverser is turned with it the rest of the
+        // time — which is what the desk's own button does as well.
+        case 'KeyQ':
+          if (this.awsPending) this.resetAWS();
+          else this.cycleReverser();
+          break;
         // The two horns of the unit: the high one on H and the low one on
         // the B beside it, each held as long as the key is.
         case 'KeyH': this.startHorn('high'); break;
@@ -2960,7 +2997,7 @@ export class DriveScene extends Scene {
     this.awsTimer = 0;
     click();
     haptic('switchClick');
-    this.flash('AWS reset', 'good');
+    this.flash('AWS answered', 'good');
   }
 
   /// The emergency brake: full braking at once and harder than the service
@@ -3151,6 +3188,155 @@ export class DriveScene extends Scene {
     if (!this.ui || !this.ui.root) return;
     this.ui.root.classList.toggle('sr-clean', !shown);
     this.ui.cleanButton.classList.toggle('sr-clean-on', shown ? false : true);
+  }
+
+  // -------------------------------------------------------------------------
+  // the wash: the unit cleaned down at the end of the service
+  // -------------------------------------------------------------------------
+
+  /// The unit came in dirty: a picture of its side is put up in front of the
+  /// camera, grimy from the line, and the pointer scrubs it clean.
+  openWash() {
+    if (!this.washOpen) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 256;
+      const context = canvas.getContext('2d');
+
+      // The grime: a dusty film over the whole side, with the clumps of the
+      // line thrown up along it.
+      context.fillStyle = 'rgba(88, 80, 68, 0.62)';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      for (let i = 0; i < 240; i++) {
+        const shade = 62 + Math.floor(Math.random() * 54);
+        context.fillStyle = `rgba(${shade}, ${Math.round(shade * 0.86)}, ${Math.round(
+          shade * 0.7
+        )}, 0.8)`;
+        context.beginPath();
+        context.arc(
+          Math.random() * canvas.width,
+          20 + Math.random() * (canvas.height - 40),
+          6 + Math.random() * 24,
+          0,
+          Math.PI * 2
+        );
+        context.fill();
+      }
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      const plane = new THREE.Mesh(
+        new THREE.PlaneGeometry(11.6, 3.2),
+        new THREE.MeshBasicMaterial({
+          map: texture,
+          transparent: true,
+          depthWrite: false
+        })
+      );
+
+      // The side of the unit that stands beside the platform, a little ahead
+      // of the nose so the whole coach is in the picture.
+      const point = routePoint(this.distance + 9, -1.7);
+      plane.position.set(point.x, point.y + 2.1, point.z);
+      plane.rotation.y = -point.theta - Math.PI / 2;
+      plane.name = 'wash';
+      this.root.add(plane);
+
+      this.wash = {
+        canvas,
+        context,
+        texture,
+        plane,
+        theta: point.theta,
+        clean: 0,
+        spot: new THREE.Vector3(point.x, point.y + 2.1, point.z)
+      };
+      this.washOpen = true;
+      this.ui.resultCard.style.display = 'none';
+    }
+
+    this.ui.washPanel.classList.add('sr-wash-open');
+    this.ui.washNote.textContent = '0% clean — drag over the side of the train';
+    click();
+    haptic('tick');
+  }
+
+  /// The pointer scrubs the side of the unit: the grime is taken off where it
+  /// passes, and the readout says how much of the side is clean.
+  eraseWash(event) {
+    if (!this.wash || !this.canvas) return;
+
+    const rect = this.canvas.getBoundingClientRect();
+    this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointer, this.game.camera);
+    const hit = this.raycaster.intersectObject(this.wash.plane, false)[0];
+    if (!hit || !hit.uv) return;
+
+    const context = this.wash.context;
+    const x = hit.uv.x * this.wash.canvas.width;
+    const y = (1 - hit.uv.y) * this.wash.canvas.height;
+
+    context.save();
+    context.globalCompositeOperation = 'destination-out';
+    context.beginPath();
+    context.arc(x, y, 40, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+    this.wash.texture.needsUpdate = true;
+    this.measureWash();
+  }
+
+  /// How much of the side has been scrubbed clean, which is what the readout
+  /// over the picture says.
+  measureWash() {
+    if (!this.wash) return;
+    const data = this.wash.context.getImageData(
+      0,
+      0,
+      this.wash.canvas.width,
+      this.wash.canvas.height
+    ).data;
+    let clean = 0;
+    let total = 0;
+    for (let i = 3; i < data.length; i += 4 * 8) {
+      total += 1;
+      if (data[i] < 24) clean += 1;
+    }
+    const share = total > 0 ? clean / total : 0;
+    this.wash.clean = share;
+    const percent = Math.round(share * 100);
+    this.ui.washNote.textContent =
+      percent < 100
+        ? `${percent}% clean — drag over the side of the train`
+        : 'Clean · +120';
+
+    if (share >= 0.85 && !this.wash.paid) {
+      this.wash.paid = true;
+      this.score += 120;
+      this.log.push({ label: 'Washed the unit', points: 120 });
+      this.ui.washNote.textContent = 'Clean · +120';
+      this.flash('The unit is washed down · +120', 'good');
+      successTone();
+      haptic('tick');
+    }
+  }
+
+  /// The wash is done: the picture comes down and the result is read again.
+  closeWash() {
+    if (!this.washOpen) return;
+    this.washOpen = false;
+    this.washDrag = false;
+    if (this.wash) {
+      this.wash.plane.removeFromParent();
+      this.wash.texture.dispose();
+      this.wash.plane.geometry.dispose();
+      this.wash.plane.material.dispose();
+      this.wash = null;
+    }
+    this.ui.washPanel.classList.remove('sr-wash-open');
+    this.ui.resultCard.style.display = 'flex';
+    click();
   }
 
   /// Hides every readout and button but the one that brings them back, so
@@ -3732,7 +3918,7 @@ export class DriveScene extends Scene {
     this.awsTimer = 4.5;
     awsAlert();
     haptic('awsAlert');
-    this.flash('AWS horn — press F or the AWS button', 'warn');
+    this.flash('AWS horn — press Q', 'warn');
   }
 
   arriveAtStation(station, remaining) {
@@ -4756,7 +4942,7 @@ export class DriveScene extends Scene {
         this.emergency = true;
         this.controller = -1;
         haptic('spad');
-        this.flash('AWS — emergency brake applied · X to release', 'bad');
+        this.flash('AWS not answered — emergency brake applied · EMERG releases it', 'bad');
       }
     }
 
@@ -4980,6 +5166,24 @@ export class DriveScene extends Scene {
       this.placePhotoCamera();
       this.focusOnTrain();
       this.updateRain(dt, 1.2);
+      this.sky.position.copy(camera.position);
+      return;
+    }
+
+    // The wash: the camera stands off the side of the unit, square on to
+    // the picture of it, while the side is scrubbed clean.
+    if (this.washOpen && this.wash) {
+      const camera = this.game.camera;
+      this.train.group.visible = true;
+      this.cab.group.visible = false;
+      const normal = new THREE.Vector3(
+        -Math.cos(this.wash.theta),
+        0,
+        -Math.sin(this.wash.theta)
+      );
+      camera.position.copy(this.wash.spot).addScaledVector(normal, 9);
+      camera.position.y += 0.6;
+      camera.lookAt(this.wash.spot);
       this.sky.position.copy(camera.position);
       return;
     }
@@ -5301,7 +5505,7 @@ export class DriveScene extends Scene {
       entry.text.textContent = text;
     };
     chip(ui.lamps.doors, this.doorsOpen, this.doorsOpen ? 'OPEN' : 'CLOSED');
-    chip(ui.lamps.aws, this.awsPending, this.awsPending ? 'RESET' : 'CLEAR');
+    chip(ui.lamps.aws, this.awsPending, this.awsPending ? 'PRESS Q' : 'CLEAR');
     chip(ui.lamps.lights, this.headlights, this.headlights ? 'ON' : 'OFF');
     chip(ui.lamps.wipers, this.wipers, this.wipers ? 'ON' : 'OFF');
     chip(ui.lamps.emergency, this.emergency, this.emergency ? 'ON' : 'OFF');

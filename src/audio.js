@@ -652,9 +652,20 @@ export function click() {
 
 export function awsAlert() {
   if (!ctx) return;
-  blip(880, 0.14, { type: 'sine', gain: 0.2 });
-  window.setTimeout(() => blip(660, 0.14, { type: 'sine', gain: 0.2 }), 165);
-  window.setTimeout(() => blip(880, 0.14, { type: 'sine', gain: 0.2 }), 330);
+  // The AWS horn: loud and plain, a high tone over a low one, three of them,
+  // so it is not mistaken for anything else on the desk.
+  const horn = (at, low) => {
+    window.setTimeout(() => {
+      blip(low ? 392 : 1174, low ? 0.2 : 0.17, {
+        type: low ? 'triangle' : 'square',
+        gain: low ? 0.3 : 0.26
+      });
+    }, at);
+  };
+  for (const at of [0, 260, 520]) {
+    horn(at, false);
+    horn(at, true);
+  }
 }
 
 export function chime() {

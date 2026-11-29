@@ -500,7 +500,7 @@ export function buildHUD(stations, lines) {
     'p',
     'sr-card-hint',
     titleCard,
-    'W / S power and brake · A / D look · E emergency brake · F doors · L headlamps · H high horn · B low horn · K reset AWS · G guard’s whistle · R radio · T view · U home · M map · Z sound'
+    'W / S power and brake · A / D look · E emergency brake · F doors · L headlamps · H high horn · B low horn · Q answer the AWS · G guard’s whistle · R radio · T view · U home · M map · Z sound'
   );
   // The opening screen is the one card that is up before anything happens.
   titleCard.style.display = 'flex';
@@ -567,7 +567,24 @@ export function buildHUD(stations, lines) {
     'My record'
   );
   resultRecordButton.type = 'button';
+  // The train came in dirty: the unit is washed down before it is put away,
+  // from a picture of its side that the pointer scrubs clean.
+  const resultCleanButton = make(
+    'button',
+    'sr-button',
+    resultCard,
+    'Clean the train'
+  );
+  resultCleanButton.type = 'button';
   make('p', 'sr-card-hint', resultCard, 'Enter drives again · B best runs · O log · J your record');
+
+  // The washing itself: the side of the unit, a readout of how much of it is
+  // clean, and one button to leave the wash.
+  const washPanel = make('div', 'sr-wash');
+  make('span', 'sr-wash-kicker', washPanel, 'Washing the unit');
+  const washNote = make('span', 'sr-wash-note', washPanel, '0% clean — drag over the side of the train');
+  const washDone = make('button', 'sr-button', washPanel, 'Done');
+  washDone.type = 'button';
 
   // The best runs kept on the device, a card of its own from the result.
   const boardCard = card('sr-card-board');
@@ -959,6 +976,10 @@ export function buildHUD(stations, lines) {
     resultBadges,
     resultRows,
     restartButton,
+    resultCleanButton,
+    washPanel,
+    washNote,
+    washDone,
     resultBoardButton,
     resultLogButton,
     resultRecordButton,

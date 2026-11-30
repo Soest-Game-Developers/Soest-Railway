@@ -162,9 +162,13 @@ export function buildFreight() {
     passing,
     loop,
 
-    /// One frame of the goods workings. Returns the gap to the rake standing
-    /// on the driver's own road, in metres, and how loud the goods trains are.
-    update(dt, playerDistance) {
+    /// One frame of the goods workings. The road the box has given the coal
+    /// rake is `road`: 'loop' puts it into the loop, 'running' sends it on
+    /// down the running line, and nothing at all leaves it standing at the
+    /// loop points waiting to be given one. Returns the gap to the rake while
+    /// it is on the driver's own road, in metres, and how loud the goods
+    /// trains are.
+    update(dt, playerDistance, road) {
       // The container set runs the other way and is drawn round again once
       // it has gone off the far end of the line.
       passing.distance -= passing.speed * dt;
@@ -173,16 +177,27 @@ export function buildFreight() {
         passing.horns.clear();
       }
 
-      // The rake works slowly ahead of the driver, then draws into the loop
-      // and stands there for the rest of the day.
+      // The rake works slowly ahead of the driver and comes to a stand at the
+      // loop points, where it waits for the box to set its road: drawn into
+      // the loop it stands there for the rest of the day, and sent on down the
+      // running line it keeps going past the points.
       if (loop.phase === 'run') {
         loop.distance += loop.speed * dt;
-        if (loop.distance >= LOOP.from + loop.set.length) {
+        if (loop.distance >= LOOP.from + loop.set.length) loop.phase = 'hold';
+      } else if (loop.phase === 'hold' && road) {
+        loop.phase = road === 'loop' ? 'take' : 'line';
+      } else if (loop.phase === 'take') {
+        // Through the points and into the loop, the road laid in under it.
+        loop.distance += loop.speed * dt;
+        loop.lateral += (LOOP.lateral - loop.lateral) * Math.min(1, dt * 1.4);
+        if (loop.distance >= LOOP.from + loop.set.length + 90) {
           loop.phase = 'loop';
           loop.lateral = LOOP.lateral;
         }
+      } else if (loop.phase === 'line') {
+        loop.distance += loop.speed * dt;
       }
-      loop.standing = loop.phase === 'loop';
+      loop.standing = loop.phase === 'loop' || loop.phase === 'hold';
 
       // The cars of each set stand along the line, each in its own place.
       const place = (entry) => {
@@ -215,9 +230,10 @@ export function buildFreight() {
       loop.sound = near(loop);
 
       // The gap to the tail of the rake on the driver's own road, which is
-      // what catching it up means: positive while it is still ahead.
+      // what catching it up means: positive while it is still ahead. It is
+      // off the driver's road only once it has been drawn into the loop.
       const tail = loop.distance - loop.set.length;
-      const gap = loop.phase === 'run' ? tail - playerDistance : Infinity;
+      const gap = loop.phase === 'loop' ? Infinity : tail - playerDistance;
 
       return { sound, gap, loop, passing };
     }

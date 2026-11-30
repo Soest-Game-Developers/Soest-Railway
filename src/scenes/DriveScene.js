@@ -755,6 +755,11 @@ export class DriveScene extends Scene {
     this.radioMade = false;
     this.radioPlatform = null;
 
+    // The road the box has given the goods working: nothing until the loop
+    // points are pulled over for it, and the loop from then until they are
+    // put back the other way.
+    this.goodsRoad = null;
+
     // The other trains on the line: two passing the other way down the far
     // road, and one standing beyond the next signal on our own road.
     // The other trains and the day's disruption belong to a service: a free
@@ -3601,7 +3606,29 @@ export class DriveScene extends Scene {
       });
     }
 
-    // The levers: the points first, then a lever for every signal on the line.
+    // The goods working on the frame, read by the road it has been given: in
+    // steel once it is off the running line, in red while it is still on it.
+    if (this.freight) {
+      const rake = this.freight.loop;
+      const x = 2 + Math.max(0, Math.min(1, rake.distance / lastAt)) * 96;
+      const clear = rake.phase === 'loop' || rake.phase === 'take';
+      add('rect', {
+        x: x - 2.4,
+        y: 18.2,
+        width: 4.8,
+        height: 2.6,
+        rx: 0.8,
+        fill: clear ? '#8ba0b6' : '#d08a7a'
+      });
+      add(
+        'text',
+        { x, y: 25, fill: clear ? '#93a9c0' : '#d08a7a', 'font-size': 3.2, 'text-anchor': 'middle' },
+        'rake'
+      );
+    }
+
+    // The levers: the points first, then the loop points worked for the goods
+    // working, then a lever for every signal on the line.
     ui.boxLevers.replaceChildren();
     const lever = (number, label, on, action) => {
       const button = document.createElement('button');
@@ -3618,24 +3645,35 @@ export class DriveScene extends Scene {
       ui.boxLevers.append(button);
     };
 
+    let number = 1;
     lever(
-      1,
+      number++,
       this.boxRoad === 0 ? 'Points · the road worked' : 'Points · the other road',
       this.boxRoad === 0,
       () => this.pullPointsLever()
     );
+    if (this.freight) {
+      const goods =
+        this.goodsRoad === 'loop'
+          ? 'Goods road · the loop'
+          : this.goodsRoad === 'running'
+            ? 'Goods road · the running line'
+            : 'Goods road · not set';
+      lever(number++, goods, this.goodsRoad === 'loop', () => this.pullGoodsLever());
+    }
     this.signals.forEach((signal, index) => {
       const clear = this.boxHolds.get(index) === 'clear';
       lever(
-        index + 2,
+        number++,
         `Signal ${index + 1} · ${clear ? 'off' : 'at danger'}`,
         clear,
         () => this.pullSignalLever(index)
       );
     });
 
-    ui.boxNote.textContent =
-      'The points are set for the road you are working · the levers under them are the signals';
+    ui.boxNote.textContent = this.freight
+      ? 'The points are set for the road you are working · the goods road is the loop points, pulled for the freight · the levers under them are the signals'
+      : 'The points are set for the road you are working · the levers under them are the signals';
   }
 
   /// The points lever: it sets the road, and setting it against the working
@@ -3651,6 +3689,33 @@ export class DriveScene extends Scene {
     if (next !== 0 && !this.boxPunished.has('points')) {
       this.boxPunished.add('points');
       this.addPenalty(30, 'Set the points against the working', true);
+    }
+    this.renderSignalBox();
+  }
+
+  /// The loop points, pulled for the goods working: over, the freight is
+  /// worked into the loop; back the other way it is sent on down the running
+  /// line, which the train being worked is using, and that costs the run.
+  pullGoodsLever() {
+    const next = this.goodsRoad === 'loop' ? 'running' : 'loop';
+    this.goodsRoad = next;
+    switchClunk();
+    haptic('switchClick');
+
+    // The running line is the road the train being worked is on, so giving the
+    // freight that road costs the run — unless the working has already been
+    // put into the loop and the points are only standing normal for the next.
+    const alreadyIn = Boolean(this.freight) && this.freight.loop.phase === 'loop';
+    if (next === 'running' && !alreadyIn) {
+      this.flash('The loop points are back · the freight takes the running line', 'bad');
+      if (!this.boxPunished.has('goods')) {
+        this.boxPunished.add('goods');
+        this.addPenalty(45, 'Set the goods working onto the running line', true);
+      }
+    } else if (next === 'running') {
+      this.flash('The loop points stand normal · the rake is already in the loop', 'info');
+    } else {
+      this.flash('The loop points are pulled for the goods working', 'good');
     }
     this.renderSignalBox();
   }
@@ -4355,14 +4420,27 @@ export class DriveScene extends Scene {
       return `${label} gone by`;
     };
 
-    const rake =
-      loop.phase === 'loop'
-        ? this.distance < loop.distance - loop.set.length
+    let rake;
+    if (loop.phase === 'hold') rake = 'rake held at the loop points';
+    else if (loop.phase === 'take') rake = 'rake taking the loop';
+    else if (loop.phase === 'loop') {
+      rake =
+        this.distance < loop.distance - loop.set.length
           ? 'rake at the loop'
-          : 'rake in the loop, gone by'
-        : where(loop, 'rake');
+          : 'rake in the loop, gone by';
+    } else if (loop.phase === 'line') rake = where(loop, 'rake on the running line');
+    else rake = where(loop, 'rake');
 
     return `${where(passing, 'container set')} · ${rake}`;
+  }
+
+  /// The road the box has given the goods working, named on the card so the
+  /// driver reads which road the freight is being worked over before the
+  /// points come up.
+  goodsRoadNote() {
+    if (this.goodsRoad === 'loop') return 'Goods road · the loop';
+    if (this.goodsRoad === 'running') return 'Goods road · the running line';
+    return 'Goods road · not set · the rake waits at the loop points';
   }
 
   /// The platform the train is standing beside, if it is standing beside one:
@@ -5455,7 +5533,7 @@ export class DriveScene extends Scene {
   /// which is why the signals and the next stop are read for it.
   updateFreight(dt) {
     const freight = this.freight;
-    const result = freight.update(dt, this.distance);
+    const result = freight.update(dt, this.distance, this.goodsRoad);
     setFreightNoise(result.sound);
 
     if (Number.isFinite(result.gap) && result.gap < 16) {
@@ -6305,6 +6383,13 @@ export class DriveScene extends Scene {
     const units = this.multiple ? `2 × ${this.unit.name}` : this.unit.name;
     ui.nextFreight.textContent = freightNote;
     ui.nextFreight.classList.toggle('sr-shown', freightNote !== '');
+
+    // The road the box has given the goods working, named while a run is on.
+    const goodsRoad =
+      this.state === 'running' && this.freight ? this.goodsRoadNote() : '';
+    ui.nextGoodsRoad.textContent = goodsRoad;
+    ui.nextGoodsRoad.classList.toggle('sr-shown', goodsRoad !== '');
+    ui.nextGoodsRoad.classList.toggle('sr-goods-wrong', this.goodsRoad === 'running');
 
     // The season is named beside the weather it brings, so the year in front
     // of the driver is read on the card as well as seen.

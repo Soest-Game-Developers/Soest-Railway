@@ -2465,6 +2465,22 @@ html, body {
 .sr-next-freight.sr-shown { display: block; }
 
 
+/* The road the box has given the goods working. */
+.sr-next-goods {
+  display: none;
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #9fb4c9;
+}
+
+.sr-next-goods.sr-shown { display: block; }
+
+/* A goods working sent down the running line the train is using. */
+.sr-next-goods.sr-goods-wrong { color: #f0a08a; }
+
+
 /* --- the line to work: the card that comes before the departures --------- */
 
 .sr-lines {

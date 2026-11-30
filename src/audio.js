@@ -753,10 +753,65 @@ const HORNS = {
     level: 0.26,
     cut: 2200,
     tones: [311.1, 392, 466.2, 622.3]
+  },
+  // The steam whistle: airy, three tones sounding together, with the deeper
+  // one on the key beside it.
+  steam: {
+    level: 0.2,
+    cut: 4200,
+    tones: [523.3, 659.3, 784]
+  },
+  steamLow: {
+    level: 0.24,
+    cut: 3000,
+    tones: [392, 466.2, 587.3]
   }
 };
 
-let hornVoices = { high: null, low: null };
+let hornVoices = { high: null, low: null, steam: null, steamLow: null };
+
+/// One beat of a steam engine's exhaust: a short breath of noise with the
+/// weight of the beat under it, let go as often as the engine is chuffing.
+export function chuff(level = 0.12) {
+  if (!ctx || !master || !channels.engine) return;
+  const now = ctx.currentTime;
+
+  const length = Math.floor(ctx.sampleRate * 0.16);
+  const noise = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = noise.getChannelData(0);
+  for (let i = 0; i < length; i++) {
+    data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 1.8);
+  }
+  const source = ctx.createBufferSource();
+  source.buffer = noise;
+
+  const band = ctx.createBiquadFilter();
+  band.type = 'bandpass';
+  band.frequency.value = 620 + Math.random() * 300;
+  band.Q.value = 0.8;
+
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(level, now);
+  amp.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+
+  source.connect(band);
+  band.connect(amp);
+  amp.connect(master);
+  source.start(now);
+
+  // The beat itself, low under the breath.
+  const body = ctx.createOscillator();
+  body.type = 'sine';
+  body.frequency.setValueAtTime(84, now);
+  body.frequency.exponentialRampToValueAtTime(54, now + 0.12);
+  const bodyAmp = ctx.createGain();
+  bodyAmp.gain.setValueAtTime(level * 0.8, now);
+  bodyAmp.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+  body.connect(bodyAmp);
+  bodyAmp.connect(master);
+  body.start(now);
+  body.stop(now + 0.2);
+}
 
 /// Sounds one of the two horns, held until it is stopped. Sounding the same
 /// horn twice does nothing, so a key held down does not stack them.

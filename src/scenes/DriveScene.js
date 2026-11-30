@@ -75,6 +75,7 @@ import {
   sparkCrackle,
   crossingDing,
   speedWarning,
+  chuff,
   guardWhistle as guardWhistleSound,
   successTone,
   failTone,
@@ -343,6 +344,12 @@ export class DriveScene extends Scene {
     this.sparkLevel = 0;
     this.sparkClock = 0;
     this.neutralFlash = 0;
+    // The steam engine's own working: the beat of its exhaust, the steam off
+    // the chimney and the fire in the box.
+    this.steamLevel = 0;
+    this.chuffPhase = 0;
+    this.chuffClock = 0;
+    this.fireGlow = 0.5;
     this.sparkCrackleTimer = 0;
     this.neutralSections = [1120, 1820, 2460].map((at) => ({ at, done: false }));
     // The bell at the level crossing, which only rings as the train comes up
@@ -596,6 +603,10 @@ export class DriveScene extends Scene {
     this.ploughWork = world.plough || null;
     // The tractors working the fields beside the line.
     this.tractors = world.tractors || null;
+    // The racing circuit in the dunes at Zandvoort, and the aircraft working
+    // the airport beside Schiphol.
+    this.circuit = world.circuit || null;
+    this.aircraft = world.aircraft || null;
     // The pointwork at the throat: the run takes the road it was booked on,
     // which the switch is set for before the train is taken. On a day of snow
     // the pointwork is frozen and the ice has to be worked off it.
@@ -2824,10 +2835,19 @@ export class DriveScene extends Scene {
   startMode(mode) {
     unlockAudio();
     if (this.state === 'running') return;
+    // A cargo working is booked to the freight set: the unit chosen for a
+    // passenger service cannot pull a rake of containers, so the booked one
+    // is taken instead.
+    let unit = this.chosenUnit;
+    const departure = DEPARTURES[this.chosen] || {};
+    if (departure.cargo) {
+      const own = UNITS.findIndex((entry) => entry.id === departure.unit);
+      if (own >= 0) unit = own;
+    }
     this.game.start(
       DriveScene,
       this.chosen,
-      this.chosenUnit,
+      unit,
       true,
       mode,
       this.multiple,
@@ -3123,27 +3143,28 @@ export class DriveScene extends Scene {
     if (which === 'low') {
       if (this.hornLowOn) return;
       this.hornLowOn = true;
-      hornStart('low');
+      hornStart(this.unit && this.unit.steam ? 'steamLow' : 'low');
       haptic('hornBlast');
-      this.flash('Low horn', 'info');
+      this.flash(this.unit && this.unit.steam ? 'The whistle' : 'Low horn', 'info');
       return;
     }
     if (this.hornOn) return;
     this.hornOn = true;
-    hornStart('high');
+    hornStart(this.unit && this.unit.steam ? 'steam' : 'high');
     haptic('hornBlast');
   }
 
   /// Silences a horn. Called with no argument it silences both, which is what
   /// a pause, a page going away or the end of the run needs.
   stopHorn(which) {
+    const steam = Boolean(this.unit && this.unit.steam);
     if (which !== 'low' && this.hornOn) {
       this.hornOn = false;
-      hornStop('high');
+      hornStop(steam ? 'steam' : 'high');
     }
     if (which !== 'high' && this.hornLowOn) {
       this.hornLowOn = false;
-      hornStop('low');
+      hornStop(steam ? 'steamLow' : 'low');
     }
   }
 
@@ -4879,6 +4900,7 @@ export class DriveScene extends Scene {
         }
       }
       this.updateSparks(dt);
+      this.updateSteam(dt);
       this.updateWorld(dt);
       this.updateTutorial();
     } else if (this.photo.open || this.admin.open) {
@@ -4928,6 +4950,10 @@ export class DriveScene extends Scene {
     this.updateTelephone(dt);
     // The day's work in the fields, which goes on whatever the train is doing.
     if (this.tractors) this.tractors.update(dt);
+    // The cars going round the circuit at the coast, and the aircraft leaving
+    // the airport, both working whatever the railway is doing.
+    if (this.circuit) this.circuit.update(dt);
+    if (this.aircraft) this.aircraft.update(dt);
     this.updateRoute(dt);
     this.updateRadio(dt);
     this.crowd.update(dt);
@@ -5553,6 +5579,35 @@ export class DriveScene extends Scene {
     }
   }
 
+  /// The steam engine's own working: four beats of exhaust to a turn of the
+  /// driving wheels, heard in the cab and seen as a puff at the chimney, and
+  /// the fire in the box, which is worked up as the regulator is opened.
+  updateSteam(dt) {
+    if (!this.unit || !this.unit.steam) {
+      this.steamLevel = 0;
+      this.fireGlow = 0;
+      return;
+    }
+
+    const speed = Math.abs(this.speed);
+    const regulator = Math.max(0, this.controller);
+    this.steamLevel = regulator * (0.45 + Math.min(0.55, speed / 16));
+    this.fireGlow = 0.45 + regulator * 0.55;
+
+    if (this.state !== 'running') return;
+
+    this.chuffClock += dt;
+    const beats = (speed / (2 * Math.PI * 0.82)) * 4;
+    const before = Math.floor(this.chuffPhase);
+    this.chuffPhase += beats * dt;
+    // The beat is heard as often as it happens, but never faster than the ear
+    // can take it apart.
+    if (Math.floor(this.chuffPhase) !== before && this.chuffClock > 0.09) {
+      this.chuffClock = 0;
+      chuff(0.05 + regulator * 0.07);
+    }
+  }
+
   /// The spark at the pantograph: it shows when the power is opened hard,
   /// brighter under rain, snow and leaf fall, flickers rather than burning
   /// steadily, and flashes at each neutral section where the wire meets the
@@ -6025,11 +6080,12 @@ export class DriveScene extends Scene {
       doorsOpen: this.doorsOpen,
       aboard: this.load,
       spark: this.view === 'outside' ? this.sparkLevel : 0,
-      // A steam engine works its chimney with the power it is pulling, so
-      // the steam comes up as the handle is opened.
-      steam: this.unit.steam
-        ? Math.max(0, this.controller) * (0.45 + Math.min(0.55, Math.abs(this.speed) / 16))
-        : 0,
+      // A steam engine works its chimney with the power it is pulling: the
+      // puffs are let go at each beat of the exhaust, and the fire shows in
+      // the box under the cab.
+      steam: this.unit.steam ? this.steamLevel : 0,
+      beat: this.unit.steam ? this.chuffPhase : 0,
+      fire: this.fireGlow,
       // The plough on the nose, on a day the line is under snow.
       plough: this.weather.id === 'snow'
     });

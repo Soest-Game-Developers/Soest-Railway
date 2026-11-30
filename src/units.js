@@ -20,6 +20,7 @@ export const UNITS = [
     rail: 0.95,
     length: 50,
     decks: 1,
+    shape: 'aero',
     livery: {
       body: '#f0c00d',
       band: '#1f3576',
@@ -54,6 +55,7 @@ export const UNITS = [
     rail: 0.92,
     length: 62,
     decks: 2,
+    shape: 'aero',
     livery: {
       body: '#f0c00d',
       band: '#1f3576',
@@ -88,6 +90,7 @@ export const UNITS = [
     rail: 0.88,
     length: 47,
     decks: 1,
+    shape: 'aero',
     livery: {
       body: '#e9edf0',
       band: '#1f4f8a',
@@ -122,6 +125,7 @@ export const UNITS = [
     rail: 0.9,
     length: 41,
     decks: 1,
+    shape: 'aero',
     livery: {
       body: '#e9edf0',
       band: '#2f7a8a',
@@ -148,7 +152,7 @@ export const UNITS = [
   {
     id: 'freight',
     name: 'Freight set',
-    note: 'the goods working',
+    note: 'the goods working, on an orange diesel',
     topSpeed: 62,
     seats: 0,
     power: 0.62,
@@ -156,12 +160,21 @@ export const UNITS = [
     rail: 1.15,
     length: 118,
     decks: 1,
+    // A diesel locomotive with its container flats behind it: no pantograph on
+    // the wire, no coaches, just the boxes riding the bogies.
+    electric: false,
+    loco: true,
+    locoLength: 20,
+    flats: 4,
+    shape: 'aero',
+    chevron: true,
     livery: {
-      body: '#6a6f75',
-      band: '#3a4048',
-      skirt: '#2a3038',
-      doors: '#4a5058',
-      roof: 0x6b7079
+      body: '#e2662c',
+      band: '#f2f1ec',
+      skirt: '#f2f1ec',
+      doors: '#c9521f',
+      roof: 0x4a4f56,
+      face: '#e2662c'
     },
     desk: {
       wall: 0x2b3038,
@@ -170,7 +183,7 @@ export const UNITS = [
       desk: 0x39404a,
       deskTop: 0x282e36,
       panel: 0x11161c,
-      trim: 0x8a8f95,
+      trim: 0xd97a2a,
       dialX: 0
     },
     saloon: {
@@ -498,7 +511,7 @@ export const UNITS = [
     rail: 1.0,
     length: 62,
     decks: 1,
-    shape: 'rounded',
+    shape: 'aero',
     livery: {
       body: '#f2f4f6',
       band: '#b3121f',

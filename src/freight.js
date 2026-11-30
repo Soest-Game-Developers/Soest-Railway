@@ -49,25 +49,27 @@ function bogies(group, length) {
   }
 }
 
-/// The electric locomotive at the head of the container set: a boxy body in
-/// dark red with its cab at the front and its pantograph on the wire.
+/// The diesel locomotive at the head of the container set: a tall orange body
+/// with its white band, its cab at the front and its exhaust on the roof.
 function buildLoco() {
   const group = new THREE.Group();
-  box(group, 2.9, 3.0, 16, 0, 2.7, 0, new THREE.MeshStandardMaterial({ color: 0x8c3b2e, roughness: 0.65 }));
+  const orange = new THREE.MeshStandardMaterial({ color: 0xe2662c, roughness: 0.6 });
+  const cream = new THREE.MeshStandardMaterial({ color: 0xf2f1ec, roughness: 0.6 });
+  const glassDark = new THREE.MeshStandardMaterial({ color: 0x121a24, roughness: 0.3 });
+
+  box(group, 2.9, 3.0, 16, 0, 2.7, 0, orange);
+  // The white band along both flanks, as the operator paints its diesels.
+  for (const side of [-1, 1]) {
+    box(group, 0.06, 0.7, 15.4, side * 1.47, 1.55, 0, cream);
+  }
   box(group, 2.7, 0.5, 15.6, 0, 4.35, 0, roof);
   box(group, 2.6, 1.5, 2.6, 0, 1.7, -7.2, under);
   for (const side of [-1, 1]) {
-    box(group, 0.1, 0.9, 1.6, side * 1.45, 3.4, -4.6, new THREE.MeshStandardMaterial({ color: 0x121a24, roughness: 0.3 }));
+    box(group, 0.1, 0.9, 1.6, side * 1.45, 3.4, -4.6, glassDark);
   }
-  // Its own pantograph, up to the contact wire.
-  box(group, 1.4, 0.1, 0.4, 0, 4.66, 3, roof);
-  for (const x of [-0.45, 0.45]) {
-    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.2), brass);
-    strut.position.set(x, 4.9, 2.4);
-    strut.rotation.x = -0.3;
-    group.add(strut);
-  }
-  box(group, 1.9, 0.05, 0.12, 0, 5.02, 2.0, brass);
+  // A diesel: its exhaust on the roof rather than a pantograph on the wire.
+  box(group, 1.7, 0.12, 3.4, 0, 4.57, 2.0, roof);
+  box(group, 0.5, 0.4, 0.5, 0, 4.6, 4.6, under);
   bogies(group, 16);
   box(group, 2.6, 0.35, 15, 0, 1.2, 0, under);
   return { group };

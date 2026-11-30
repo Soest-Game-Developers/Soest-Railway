@@ -151,6 +151,15 @@ export function buildTrain(unit) {
   // A steam engine: a boiler on its frames at the front, its coaches behind,
   // and a column of steam off the chimney while it works.
   const steam = Boolean(unit && unit.steam);
+  // A goods working runs flat wagons with containers on them behind its
+  // engine rather than coaches; `flats` is how many of them there are.
+  const flats = (unit && unit.flats) || 0;
+  // A modern unit carries a smooth nose pulled over the front of the body, the
+  // shape the intercity and the sprinter sets really have, rather than a flat
+  // cab face.
+  const aero = Boolean(unit && unit.shape === 'aero');
+  // The goods locomotive wears a chevron across its cab front.
+  const chevron = Boolean(unit && unit.chevron);
   // A modern multiple unit drives from either end, so it carries a cab face at
   // the tail as well as at the nose. The historical stock and the rakes, which
   // run behind an engine or to a gangway, keep a plain end.
@@ -207,7 +216,7 @@ export function buildTrain(unit) {
   // --- the bodies the train is made of -----------------------------------
   const segments = [];
   if (loco) {
-    const coachCount = 2;
+    const coachCount = flats || 2;
     const gap = 1.1;
     const coachLength = Math.max(
       14,
@@ -218,7 +227,12 @@ export function buildTrain(unit) {
     z += locoLength;
     for (let i = 0; i < coachCount; i++) {
       z += gap;
-      segments.push({ from: z, length: coachLength, carry: true });
+      segments.push({
+        from: z,
+        length: coachLength,
+        carry: !flats,
+        flat: Boolean(flats)
+      });
       z += coachLength;
     }
   } else {
@@ -242,6 +256,10 @@ export function buildTrain(unit) {
     metalness: 0.7
   });
   let chimney = null;
+  // The coupling rods, which go round with the driving wheels, and the fire in
+  // the box, which shows under the cab once the light goes.
+  const rods = [];
+  let firebox = null;
 
   /// The locomotive at the front of a steam working: its frames and running
   /// plate, the boiler with the smokebox ahead of it, the chimney and the dome
@@ -303,6 +321,56 @@ export function buildTrain(unit) {
     whistle.position.set(-0.42, 3.92, to - 2.9);
     group.add(whistle);
 
+    // The boiler bands and the handrail down each side of it, which is what
+    // makes the engine read as a boiler rather than a barrel.
+    for (let i = 0; i < 3; i++) {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.98, 0.1, 20), brass);
+      band.rotation.x = Math.PI / 2;
+      band.position.set(0, 2.78, from + 2.2 + boilerLength * (0.26 + i * 0.24));
+      group.add(band);
+    }
+    for (const side of [-1, 1]) {
+      const rail = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.035, 0.035, boilerLength * 0.86, 6),
+        brass
+      );
+      rail.rotation.x = Math.PI / 2;
+      rail.position.set(side * 0.99, 3.44, from + 2.2 + boilerLength / 2);
+      group.add(rail);
+    }
+
+    // The cylinders low at the front beside the smokebox, with the slide bars
+    // run back from them under the boiler.
+    for (const side of [-1, 1]) {
+      group.add(
+        meshFrom(
+          new THREE.BoxGeometry(0.62, 0.72, 1.9),
+          steamBlack,
+          side * 1.3,
+          1.55,
+          from + 2.6
+        )
+      );
+      group.add(
+        meshFrom(
+          new THREE.BoxGeometry(0.12, 0.12, 1.9),
+          steamBlack,
+          side * 1.3,
+          1.98,
+          from + 3.6
+        )
+      );
+    }
+
+    // The fire in the box, which shows under the cab once the light goes.
+    const fire = new THREE.Mesh(
+      new THREE.SphereGeometry(0.34, 10, 8),
+      new THREE.MeshBasicMaterial({ color: 0xff8a3a, transparent: true, opacity: 0.5 })
+    );
+    fire.position.set(0, 1.34, to - 1.7);
+    group.add(fire);
+    firebox = { material: fire.material };
+
     // The cab at the back of the engine, with its roof and its windows.
     group.add(
       meshFrom(new THREE.BoxGeometry(2.6, 2.3, 3.6), steamPaint, 0, 3.15, to - 1.9)
@@ -353,9 +421,15 @@ export function buildTrain(unit) {
       }
     }
     for (const side of [-1, 1]) {
-      group.add(
-        meshFrom(new THREE.BoxGeometry(0.09, 0.09, 4.6), brass, side * 1.28, 0.82, from + 5.6)
+      const rod = meshFrom(
+        new THREE.BoxGeometry(0.09, 0.14, 4.6),
+        brass,
+        side * 1.28,
+        0.82,
+        from + 5.6
       );
+      group.add(rod);
+      rods.push({ mesh: rod, at: from + 5.6 });
     }
     for (const z of [from + 1.5, to - 1.3]) {
       for (const side of [-1, 1]) {
@@ -367,22 +441,107 @@ export function buildTrain(unit) {
     }
   };
 
-  // The steam off the chimney: a column of puffs that lifts, swells and
-  // fades, worked harder the harder the engine is pulled.
+  // The steam off the chimney: a puff let go at every beat of the exhaust,
+  // which lifts, swells and is left standing in the air behind the engine.
   const puffs = [];
+  const PUFF_COUNT = 16;
+  let nextPuff = 0;
+  let lastBeat = 0;
+  let wispClock = 0;
+  const puffGeometry = new THREE.SphereGeometry(0.5, 8, 6);
+
   const buildPuffs = () => {
     if (!chimney) return;
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < PUFF_COUNT; i++) {
       const material = new THREE.MeshBasicMaterial({
         color: 0xdfe3e6,
         transparent: true,
         opacity: 0,
         depthWrite: false
       });
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 6), material);
+      const puff = new THREE.Mesh(puffGeometry, material);
       puff.visible = false;
       group.add(puff);
-      puffs.push({ mesh: puff, material, life: i / 9 });
+      puffs.push({ mesh: puff, material, life: 1, strength: 0 });
+    }
+  };
+
+  /// One puff at the chimney, let go as the exhaust beats.
+  const letGoPuff = (level) => {
+    if (!chimney || !puffs.length) return;
+    const puff = puffs[nextPuff % puffs.length];
+    nextPuff += 1;
+    puff.life = 0;
+    puff.strength = level;
+    puff.mesh.visible = true;
+    puff.mesh.position.set(chimney.x, chimney.y, chimney.z);
+    puff.mesh.scale.setScalar(0.4);
+  };
+
+  // --- the flat wagons of a goods working --------------------------------
+  // A container rake: a low deck over the bogies with the boxes lashed down on
+  // it, and no roof and no windows, since it carries nothing but the freight.
+  const containerMaterials = [0xb3402f, 0x2f5f8a, 0x3f7a4f, 0xc99a3a, 0x6a6f75].map(
+    (colour) => new THREE.MeshStandardMaterial({ color: colour, roughness: 0.85 })
+  );
+
+  const buildFlatWagon = (segment, mid) => {
+    group.add(
+      meshFrom(
+        new THREE.BoxGeometry(2.9, 0.28, Math.max(1, segment.length - 1.2)),
+        underMaterial,
+        0,
+        1.56,
+        mid
+      )
+    );
+    for (const side of [-1, 1]) {
+      group.add(
+        meshFrom(
+          new THREE.BoxGeometry(0.1, 0.22, Math.max(1, segment.length - 1.4)),
+          underMaterial,
+          side * 1.45,
+          1.7,
+          mid
+        )
+      );
+    }
+
+    const count = Math.max(1, Math.round(segment.length / 15));
+    const seed = Math.abs(Math.round(segment.from));
+    for (let i = 0; i < count; i++) {
+      const at = segment.from + ((i + 0.5) * segment.length) / count;
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, 2.4, segment.length / count - 2.6),
+        containerMaterials[(i + seed) % containerMaterials.length]
+      );
+      box.position.set(0, 2.94, at);
+      group.add(box);
+      box.castShadow = true;
+      // The ribs down the side of the container.
+      for (const side of [-1, 1]) {
+        group.add(
+          meshFrom(
+            new THREE.BoxGeometry(0.08, 2.2, 0.14),
+            underMaterial,
+            side * 1.31,
+            2.94,
+            at
+          )
+        );
+      }
+    }
+
+    // The bogies under the deck, set in from each end.
+    for (const bogieZ of [segment.from + 2.7, segment.from + segment.length - 2.7]) {
+      group.add(meshFrom(new THREE.BoxGeometry(2.2, 0.62, 3.2), underMaterial, 0, 0.96, bogieZ));
+      for (const axle of [-1.05, 1.05]) {
+        for (const side of [-1, 1]) {
+          const wheel = meshFrom(wheelGeometry, wheelMaterial, side * 0.72, WHEEL_Y, bogieZ + axle);
+          group.add(wheel);
+          wheels.push(wheel);
+        }
+      }
     }
   };
 
@@ -596,6 +755,10 @@ export function buildTrain(unit) {
       buildSteamLoco(segment);
     } else if (segment.carry) {
       addCoach(segment, mid);
+    } else if (segment.flat) {
+      // A container flat: its own deck, boxes and bogies, with no roof.
+      buildFlatWagon(segment, mid);
+      continue;
     } else {
       const body = new THREE.Mesh(
         new THREE.BoxGeometry(BODY_HALF * 2, bodyHeight, segment.length - 0.1),
@@ -840,36 +1003,138 @@ export function buildTrain(unit) {
   seatTravellers(0);
 
   // --- the cab ends -------------------------------------------------------
-  // The painted front, the dark band over it, the windscreen and the marker
-  // lights. `out` is which way the end faces: -1 at the nose, 1 at the tail.
-  const addCabEnd = (at, out) => {
+  // The painted front, the opening for the screen, the windscreen and the
+  // marker lights. `out` is which way the end faces: -1 at the nose, 1 at the
+  // tail. The screen is glass with the cab built behind it, so the front of
+  // the unit reads as a cab with someone at the desk when it is looked at from
+  // outside rather than as a blank panel.
+  const screenMaterial = new THREE.MeshStandardMaterial({
+    color: 0x1b2a3a,
+    roughness: 0.1,
+    metalness: 0.3,
+    transparent: true,
+    opacity: 0.46
+  });
+  const cabShell = new THREE.MeshStandardMaterial({ color: 0x232b36, roughness: 0.85 });
+  const cabFloor = new THREE.MeshStandardMaterial({ color: 0x3b4149, roughness: 0.9 });
+  const cabGlow = new THREE.MeshBasicMaterial({ color: 0xffd9a4 });
+  const crewCoat = new THREE.MeshStandardMaterial({ color: 0x1f3550, roughness: 0.85 });
+  const crewSkin = new THREE.MeshStandardMaterial({ color: 0xd8b291, roughness: 0.9 });
+
+  /// The inside of the cab: the floor, the desk across the screen with its
+  /// instruments alight, the two seats and the driver at the left-hand one.
+  const addCabInside = (at, out) => {
+    const deep = (metres) => at - out * metres;
+    const floorY = BODY_BOTTOM + 0.16;
+
+    group.add(
+      meshFrom(new THREE.BoxGeometry(BODY_HALF * 2 - 0.5, 0.1, 2.9), cabFloor, 0, floorY, deep(1.4))
+    );
+    // The rear bulkhead of the cab, so the saloon behind it is not seen through
+    // the screen as a hole.
     group.add(
       meshFrom(
-        new THREE.BoxGeometry(BODY_HALF * 2 - 0.06, bodyHeight - 1.2, 0.12),
+        new THREE.BoxGeometry(BODY_HALF * 2 - 0.3, bodyTop - BODY_BOTTOM - 0.2, 0.1),
+        cabShell,
+        0,
+        BODY_BOTTOM + (bodyTop - BODY_BOTTOM) / 2,
+        deep(2.9)
+      )
+    );
+
+    // The desk under the screen, with the glow of its instruments on it.
+    group.add(
+      meshFrom(new THREE.BoxGeometry(BODY_HALF * 2 - 0.62, 0.62, 0.5), cabShell, 0, floorY + 0.55, deep(0.55))
+    );
+    group.add(
+      meshFrom(new THREE.BoxGeometry(1.5, 0.1, 0.06), cabGlow, -0.2, floorY + 0.92, deep(0.36))
+    );
+
+    // The seats, and the driver in the left-hand one looking down the line.
+    for (const side of [-1, 1]) {
+      group.add(
+        meshFrom(new THREE.BoxGeometry(0.5, 0.62, 0.5), cabShell, side * 0.62, floorY + 0.34, deep(1.5))
+      );
+      group.add(
+        meshFrom(new THREE.BoxGeometry(0.5, 0.7, 0.14), cabShell, side * 0.62, floorY + 0.95, deep(1.75))
+      );
+    }
+    group.add(
+      meshFrom(new THREE.BoxGeometry(0.44, 0.62, 0.36), crewCoat, -0.62, floorY + 1.05, deep(1.5))
+    );
+    group.add(
+      meshFrom(new THREE.SphereGeometry(0.15, 10, 8), crewSkin, -0.62, floorY + 1.47, deep(1.45))
+    );
+
+    // The cab's own light, which is what makes it read from outside.
+    group.add(
+      meshFrom(new THREE.BoxGeometry(1.3, 0.03, 0.9), cabGlow, 0, bodyTop - 0.22, deep(1.3))
+    );
+  };
+
+  const addCabEnd = (at, out) => {
+    const face = at + out * 0.04;
+    const screenBottom = bodyTop - 1.05;
+    const screenTop = bodyTop - 0.38;
+    const screenHalf = BODY_HALF - 0.44;
+    const screenMid = (screenBottom + screenTop) / 2;
+    const pillar = BODY_HALF - 0.03 - screenHalf;
+
+    // The front below the screen, the band over it, and the pillars either
+    // side of the opening.
+    group.add(
+      meshFrom(
+        new THREE.BoxGeometry(BODY_HALF * 2 - 0.06, screenBottom - BODY_BOTTOM, 0.12),
         frontMaterial,
         0,
-        BODY_BOTTOM + (bodyHeight - 1.2) / 2,
-        at + out * 0.04
+        (BODY_BOTTOM + screenBottom) / 2,
+        face
       )
     );
     group.add(
       meshFrom(
-        new THREE.BoxGeometry(BODY_HALF * 2 - 0.06, 0.92, 0.12),
+        new THREE.BoxGeometry(BODY_HALF * 2 - 0.06, bodyTop - screenTop, 0.12),
+        frontMaterial,
+        0,
+        (screenTop + bodyTop) / 2,
+        face
+      )
+    );
+    for (const side of [-1, 1]) {
+      group.add(
+        meshFrom(
+          new THREE.BoxGeometry(pillar, screenTop - screenBottom, 0.12),
+          frontMaterial,
+          side * (screenHalf + pillar / 2),
+          screenMid,
+          face
+        )
+      );
+    }
+
+    // The dark apron under the screen.
+    group.add(
+      meshFrom(
+        new THREE.BoxGeometry(BODY_HALF * 2 - 0.5, 0.24, 0.14),
         bandMaterial,
         0,
-        bodyTop - 0.85,
-        at + out * 0.04
+        screenBottom - 0.18,
+        face
       )
     );
+
+    // The screen, and the cab behind it.
     group.add(
       meshFrom(
-        new THREE.BoxGeometry(BODY_HALF * 2 - 0.62, 0.64, 0.08),
-        glassMaterial,
+        new THREE.BoxGeometry(screenHalf * 2, screenTop - screenBottom, 0.06),
+        screenMaterial,
         0,
-        bodyTop - 0.8,
-        at + out * 0.1
+        screenMid,
+        at + out * 0.12
       )
     );
+    if (!wagons) addCabInside(at, out);
+
     for (const side of [-1, 1]) {
       group.add(
         meshFrom(
@@ -881,25 +1146,58 @@ export function buildTrain(unit) {
         )
       );
     }
+
+    // On the modern units the roof is carried forward over the screen and
+    // raked down to it, which is the shape the front of the set really has.
+    if (aero) {
+      const brow = new THREE.Mesh(
+        new THREE.BoxGeometry(BODY_HALF * 2 - 0.14, 0.3, 1.5),
+        roofMaterial
+      );
+      brow.position.set(0, bodyTop - 0.06, at + out * 0.62);
+      brow.rotation.x = out * 0.32;
+      group.add(brow);
+      brow.castShadow = true;
+
+      // The lower panel of the nose, stepped in under the screen.
+      const apron = new THREE.Mesh(
+        new THREE.BoxGeometry(BODY_HALF * 2 - 0.34, 0.9, 0.5),
+        frontMaterial
+      );
+      apron.position.set(0, BODY_BOTTOM + 0.5, at + out * 0.22);
+      group.add(apron);
+    }
+
+    // A goods locomotive carries the operator's white chevron on the front of
+    // its cab, which is what reads at a distance on the diesel.
+    if (chevron) {
+      for (const side of [-1, 1]) {
+        const arm = new THREE.Mesh(
+          new THREE.BoxGeometry(0.34, 1.5, 0.06),
+          livery && livery.band ? new THREE.MeshStandardMaterial({
+            color: new THREE.Color(livery.band),
+            roughness: 0.6
+          }) : bandMaterial
+        );
+        arm.position.set(side * 0.3, BODY_BOTTOM + 1.05, at + out * 0.14);
+        arm.rotation.z = out * side * 0.5;
+        group.add(arm);
+      }
+    }
   };
 
   // The steam engine carries its own front, so the cab face is not built on
   // it — its buffer beam and its lamps are part of the engine.
   if (!steam) addCabEnd(NOSE_Z, -1);
 
-  // An older unit has a rounded nose rather than a flat one: a cap across the
-  // front of the body, and the windscreen carried round it.
+  // An older unit has a rounded nose below the screen: the cap is kept under
+  // the windscreen, so the cab behind the glass is still seen from outside.
   if (rounded && !steam) {
     const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), frontMaterial);
-    cap.position.set(0, BODY_BOTTOM + bodyHeight / 2, NOSE_Z + 0.55);
-    cap.scale.set(BODY_HALF, bodyHeight / 2, 0.95);
+    cap.position.set(0, BODY_BOTTOM + bodyHeight / 2 - 0.5, NOSE_Z + 0.6);
+    cap.scale.set(BODY_HALF, bodyHeight / 2 - 0.55, 0.95);
     group.add(cap);
     cap.castShadow = true;
-
-    const brow = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), glassMaterial);
-    brow.position.set(0, bodyTop - 0.8, NOSE_Z + 0.2);
-    brow.scale.set(BODY_HALF - 0.3, 0.42, 0.6);
-    group.add(brow);
   }
 
   // --- the trailing end ---------------------------------------------------
@@ -1029,6 +1327,7 @@ export function buildTrain(unit) {
   if (steam) buildPuffs();
 
   let doorSlide = 0;
+  let rodAngle = 0;
 
   // The snow plough: a blade across the nose and a wing either side of it,
   // carried only on a day the line is under snow.
@@ -1065,24 +1364,57 @@ export function buildTrain(unit) {
     sync(dt, state) {
       // The steam off the chimney: a column of puffs that lifts and swells
       // as the engine works, and dies away when it is stood still.
+      // The steam off the chimney: a puff at every beat of the exhaust, which
+      // is what makes a steam engine look as if it is working rather than
+      // smoking steadily like a chimney.
       if (puffs.length) {
         const rate = Math.max(0, Math.min(1, state.steam || 0));
+        const beat = state.beat || 0;
+        if (Math.floor(beat) !== Math.floor(lastBeat)) letGoPuff(rate);
+        lastBeat = beat;
+
+        // Standing still, the engine only breathes at the safety valve.
+        wispClock += dt;
+        if (Math.abs(state.speed) < 0.6 && rate > 0.04 && wispClock > 1.1) {
+          wispClock = 0;
+          letGoPuff(rate * 0.5);
+        }
+
         for (const puff of puffs) {
-          puff.life = (puff.life + dt * (0.3 + rate * 0.9)) % 1;
+          if (puff.life >= 1) {
+            puff.mesh.visible = false;
+            continue;
+          }
+          puff.life = Math.min(1, puff.life + dt * 0.55);
           const t = puff.life;
-          puff.mesh.position.set(
-            chimney.x + Math.sin(t * 5.5) * 0.25,
-            chimney.y + t * 4.6,
-            chimney.z + t * 1.2
-          );
-          puff.mesh.scale.setScalar(0.55 + t * 2.0);
-          puff.material.opacity = Math.max(0, (0.22 + rate * 0.55) * (1 - t));
-          puff.mesh.visible = rate > 0.02;
+          // Left standing in the air: the engine runs on from under it.
+          puff.mesh.position.z += Math.abs(state.speed) * dt;
+          puff.mesh.position.y += dt * 2.2 * (1 - t);
+          puff.mesh.position.x += Math.sin(t * 6) * dt * 0.5;
+          puff.mesh.scale.setScalar(0.4 + t * 2.4);
+          puff.material.opacity = Math.max(0, (0.2 + puff.strength * 0.5) * (1 - t));
+          puff.mesh.visible = true;
         }
       }
 
       const spin = (state.speed * dt) / WHEEL_RADIUS;
       for (let i = 0; i < wheels.length; i++) wheels[i].rotation.x -= spin;
+
+      // The coupling rods go round with the driving wheels on their crank
+      // pins, which is the motion that says 'steam engine' at a glance.
+      if (rods.length) {
+        rodAngle -= spin;
+        for (const rod of rods) {
+          rod.mesh.position.z = rod.at + Math.cos(rodAngle) * 0.32;
+          rod.mesh.position.y = 0.82 + Math.sin(rodAngle) * 0.32;
+        }
+      }
+
+      // The fire in the box, showing under the cab.
+      if (firebox) {
+        const fire = state.fire === undefined ? 0.5 : state.fire;
+        firebox.material.opacity = 0.2 + fire * 0.55;
+      }
 
       // The saloon fills with the crowd on the train, a passenger to a seat.
       seatTravellers(state.aboard || 0);

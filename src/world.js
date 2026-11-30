@@ -11,6 +11,8 @@ import { buildPerson } from './person.js';
 import { disposeSceneGraph } from './scene.js';
 import { districtState, STAGES, PLOTS } from './district.js';
 import { buildCar, buildLorry } from './car.js';
+import { buildCircuit } from './circuit.js';
+import { buildAircraft } from './aircraft.js';
 
 /// The service runs the Utrecht – Baarn line by way of Den Dolder, which is
 /// where Soest and its neighbours sit. Each station carries its own accent
@@ -6469,6 +6471,13 @@ export function buildWorld(root, time, weather) {
   if (lineId() === 'veluwe') buildFootbridge(world, 2020, true);
   else buildFootbridge(world, 520);
 
+  // The racing circuit in the dunes beside Zandvoort aan Zee, with its cars
+  // going round it, and the aircraft working the airport beside Schiphol.
+  const circuit = lineId() === 'zandvoort' ? buildCircuit(2560) : null;
+  if (circuit) world.add(circuit.group);
+  const aircraft = lineId() === 'veluwe' ? buildAircraft(2460) : null;
+  if (aircraft) world.add(aircraft.group);
+
   // --- signals ------------------------------------------------------------
   const signals = SIGNAL_AT.map((at) => buildSignal(world, at, shared));
 
@@ -6514,6 +6523,8 @@ export function buildWorld(root, time, weather) {
     plough,
     snow: snowCovers,
     tractors,
+    circuit,
+    aircraft,
     yards
   };
 }

@@ -44,11 +44,13 @@ import {
   routeCurvature,
   routeGrade,
   lineName,
+  lineId,
   ROUTE_LENGTH
 } from '../route.js';
 import { unitById, UNITS } from '../units.js';
 import { buildTraffic } from '../traffic.js';
 import { buildFreight } from '../freight.js';
+import { buildBanker, BANKER_LENGTH } from '../banker.js';
 import { buildLife } from '../life.js';
 import { buildPloughCrew } from '../ploughcrew.js';
 import { buildWorksites } from '../worksite.js';
@@ -95,6 +97,13 @@ import { haptic } from '../haptics.js';
 import { announce, quietStation } from '../announce.js';
 
 const MAX_POWER_ACCEL = 0.95;
+
+/// What a banker pushing on the back adds to the train's acceleration, in
+/// metres per second squared: a third of the power of a unit at full notch,
+/// which is what gets a heavy formation up the ridge.
+const BANKER_PUSH = 0.34;
+/// The middle road the banker waits in, measured from the running line.
+const BANKER_LATERAL = 4.2;
 const MAX_BRAKE_ACCEL = 2.1;
 // The ceiling of the line, in metres a second: the high-speed set runs to
 // 300 km/h, and the older units still cannot pass their own top speed.
@@ -796,6 +805,30 @@ export class DriveScene extends Scene {
     } else {
       this.traffic = null;
       this.freight = null;
+    }
+
+    // The banker at the foot of the bank, waiting in the middle road for a
+    // train heavy enough to need pushing. The ridge is on the Soest road, so
+    // that is the line it is out on.
+    this.bankerRun = null;
+    if (lineId() === 'soest') {
+      const bank = this.findBank();
+      if (bank) {
+        const model = buildBanker();
+        this.root.add(model.group);
+        this.bankerRun = {
+          model,
+          foot: bank.foot,
+          top: bank.top,
+          standAt: Math.max(160, bank.foot - 80),
+          lateral: BANKER_LATERAL,
+          state: 'waiting',
+          distance: Math.max(160, bank.foot - 80),
+          speed: 0,
+          gap: 34,
+          smoke: 0
+        };
+      }
     }
 
     // The crowd waiting on every platform.
@@ -2843,15 +2876,9 @@ export class DriveScene extends Scene {
   startMode(mode) {
     unlockAudio();
     if (this.state === 'running') return;
-    // A cargo working is booked to the freight set: the unit chosen for a
-    // passenger service cannot pull a rake of containers, so the booked one
-    // is taken instead.
-    let unit = this.chosenUnit;
-    const departure = DEPARTURES[this.chosen] || {};
-    if (departure.cargo) {
-      const own = UNITS.findIndex((entry) => entry.id === departure.unit);
-      if (own >= 0) unit = own;
-    }
+    // A cargo working is booked to the freight set, whatever unit was picked
+    // for a passenger service above it.
+    const unit = this.bookedUnit();
     this.game.start(
       DriveScene,
       this.chosen,
@@ -3063,6 +3090,17 @@ export class DriveScene extends Scene {
   }
 
   /// Chooses one of the three units to take charge of on the opening screen.
+  /// The unit a run is worked by: a goods working is booked to the freight
+  /// set, since a rake of containers is not pulled by a passenger unit.
+  bookedUnit() {
+    const departure = DEPARTURES[this.chosen] || {};
+    if (departure.cargo) {
+      const own = UNITS.findIndex((entry) => entry.id === departure.unit);
+      if (own >= 0) return own;
+    }
+    return this.chosenUnit;
+  }
+
   chooseUnit(index, silent = false) {
     const count = UNITS.length;
     if (!this.ui.unitRows.length) return;
@@ -3338,16 +3376,18 @@ export class DriveScene extends Scene {
     }
 
     // The departure and the unit are the run: a change of either means the
-    // line is built again, and starts as soon as it is up.
+    // line is built again, and starts as soon as it is up. A goods working is
+    // booked to the freight set, whatever is picked above it.
+    const booked = this.bookedUnit();
     if (
       this.departureIndex !== this.chosen ||
-      this.unitIndex !== this.chosenUnit ||
+      this.unitIndex !== booked ||
       this.mode !== this.chosenMode
     ) {
       this.game.start(
         DriveScene,
         this.chosen,
-        this.chosenUnit,
+        booked,
         true,
         this.chosenMode,
         this.multiple,
@@ -4083,6 +4123,10 @@ export class DriveScene extends Scene {
     // The working already chosen is kept while it is in the list.
     const chosenIsMine = first >= 0 && Boolean((DEPARTURES[this.chosen] || {}).cargo) === cargo;
     if (!chosenIsMine && first >= 0) this.chooseDeparture(first, true);
+
+    // A goods working is worked by the freight set, so that is the unit the
+    // card shows picked once the cargo is chosen.
+    this.chooseUnit(this.bookedUnit(), true);
   }
 
   /// Goes back to the line card, so another line can be taken.
@@ -4877,6 +4921,10 @@ export class DriveScene extends Scene {
 
   update(dt) {
     this.time += dt;
+    // The banker is part of the line rather than of any one camera: it stands
+    // in the middle road at the foot of the bank, and is passed on the way in
+    // to it from the cab as well as seen from outside.
+    this.placeBanker(dt);
 
     // The tunnel closes the light and the sound of the line in for the few
     // seconds the unit is inside the ridge.
@@ -4936,6 +4984,7 @@ export class DriveScene extends Scene {
   updateWorld(dt) {
     if (this.traffic) this.updateTraffic(dt);
     if (this.freight) this.updateFreight(dt);
+    this.updateBanker(dt);
     // The cars on the far bank of the river work along under the bridge.
     if (this.bridge) this.bridge.update(dt);
     // The site's lorries come and go along the road past the new district,
@@ -5136,6 +5185,11 @@ export class DriveScene extends Scene {
 
     // A brake on a train standing still holds it, on a hill as on the level.
     if (!moving && brake > 0.2) accel = 0;
+
+    // The banker on the back, its weight going into the train.
+    if (this.bankerRun && this.bankerRun.state === 'pushing' && direction > 0) {
+      accel += BANKER_PUSH;
+    }
 
     const next = this.speed + accel * dt;
     if (moving && brake > 0.05 && next * rolling <= 0) {
@@ -5899,6 +5953,139 @@ export class DriveScene extends Scene {
     }
     this.debris.length = 0;
     this.crash = null;
+  }
+
+  // -------------------------------------------------------------------------
+  // the banker: the engine that pushes a heavy train up the ridge
+  // -------------------------------------------------------------------------
+
+  /// The bank the banker works: the longest climb on the line, read from the
+  /// grade the railway is actually laid at, so the engine stands at the foot
+  /// of the real climb rather than at a figure picked by hand.
+  findBank() {
+    let best = null;
+    let start = -1;
+    for (let at = 260; at <= ROUTE_LENGTH - 200; at += 10) {
+      const climbing = routeGrade(at) > 0.006;
+      if (climbing && start < 0) start = at;
+      const last = at >= ROUTE_LENGTH - 210;
+      if ((!climbing || last) && start >= 0) {
+        const end = at;
+        if (end - start > 140 && (!best || end - start > best.top - best.foot)) {
+          best = { foot: start, top: end };
+        }
+        start = -1;
+      }
+    }
+    return best;
+  }
+
+  /// Whether the train needs banking: a formation of two units is twice the
+  /// weight, and a wet, greasy or iced rail will not hold the wheels of even
+  /// a single one.
+  needsBanker() {
+    return Boolean(this.bankerRun) && (this.multiple || (this.weather.slip || 0) > 0);
+  }
+
+  /// The banker: it waits at the foot of the bank, comes out behind the train
+  /// as it goes into the climb, pushes for the length of it and drops off at
+  /// the top with a whistle, setting back down the line as the train draws
+  /// away.
+  updateBanker(dt) {
+    const banker = this.bankerRun;
+    if (!banker) return;
+
+    // The tail of the formation, which is what the banker buffers up to. The
+    // unit's nose stands 2.8 m ahead of the driving position, so the tail is
+    // that much further back than the length alone.
+    const tail = this.distance + 2.8 - this.formationLength();
+
+    if (banker.state === 'waiting') {
+      banker.speed = 0;
+      // It comes out once the tail of the train has drawn past it and the
+      // train is going into the bank.
+      if (
+        this.state === 'running' &&
+        this.needsBanker() &&
+        this.distance > banker.foot - 220 &&
+        this.distance < banker.top - 40 &&
+        tail > banker.standAt + 8
+      ) {
+        banker.state = 'coming';
+        banker.gap = 30;
+        this.flash('The banker is coming up behind us', 'info');
+        click();
+      }
+    } else if (banker.state === 'coming') {
+      // It draws out of the siding and comes up to the tail of the train.
+      banker.lateral += (0 - banker.lateral) * Math.min(1, dt * 2.4);
+      banker.gap = Math.max(1.2, banker.gap - dt * 11);
+      banker.speed = Math.max(Math.abs(this.speed), 7);
+      if (banker.gap <= 1.2) {
+        banker.state = 'pushing';
+        banker.lateral = 0;
+        switchClunk();
+        haptic('impact');
+        this.flash('Banker on the back · pushing up the ridge', 'good');
+      }
+    } else if (banker.state === 'pushing') {
+      banker.gap = 1.2;
+      banker.lateral = 0;
+      banker.speed = this.speed;
+      // Its exhaust, heard in the cab behind the train.
+      banker.smoke += dt;
+      if (banker.smoke > 0.5 && this.state === 'running') {
+        banker.smoke = 0;
+        chuff(0.045);
+      }
+      if (this.distance > banker.top - 8) {
+        banker.state = 'released';
+        banker.speed = Math.abs(this.speed);
+        freightHorn();
+        haptic('hornBlast');
+        this.flash('Banker off at the top of the bank — thanks, driver', 'info');
+      }
+    } else if (banker.state === 'released') {
+      // Set back: it runs on a little, comes to a stand, and the train draws
+      // away up the line from it.
+      banker.speed = Math.max(0, banker.speed - dt * 2.6);
+      banker.distance += banker.speed * dt;
+      if (this.distance - banker.distance > 320) banker.state = 'gone';
+    }
+
+    // Where it stands on the line: in the middle road while it waits, and on
+    // the train's own tail once it is on the back.
+    if (banker.state === 'waiting') {
+      banker.distance = banker.standAt;
+      banker.lateral = BANKER_LATERAL;
+    } else if (banker.state === 'coming' || banker.state === 'pushing') {
+      banker.distance = tail - banker.gap - BANKER_LENGTH / 2;
+    }
+  }
+
+  /// The banker as it is drawn: standing in the middle road, coming up behind
+  /// the train or pushing on the back of it. It is always in the picture,
+  /// since the driver passes it on the way in to the bank.
+  placeBanker(dt) {
+    const banker = this.bankerRun;
+    if (!banker) return;
+
+    const point = routePoint(
+      Math.max(2, Math.min(ROUTE_LENGTH - 2, banker.distance)),
+      banker.lateral
+    );
+    banker.model.group.position.set(point.x, point.y, point.z);
+    banker.model.group.rotation.order = 'YXZ';
+    banker.model.group.rotation.set(
+      Math.atan(routeGrade(banker.distance)),
+      -point.theta,
+      0
+    );
+    banker.model.sync(dt, {
+      speed: banker.state === 'waiting' ? 0 : banker.speed,
+      pushing: banker.state === 'pushing'
+    });
+    banker.model.group.visible = banker.state !== 'gone';
   }
 
   /// The steam engine's own working: four beats of exhaust to a turn of the
@@ -6801,6 +6988,21 @@ export class DriveScene extends Scene {
     ui.nextGoodsRoad.textContent = goodsRoad;
     ui.nextGoodsRoad.classList.toggle('sr-shown', goodsRoad !== '');
     ui.nextGoodsRoad.classList.toggle('sr-goods-wrong', this.goodsRoad === 'running');
+
+    // The banker, named while it is at the bank: waiting, coming up behind,
+    // on the back and pushing, or off at the top.
+    let bankerNote = '';
+    const banker = this.bankerRun;
+    if (banker) {
+      if (banker.state === 'coming') bankerNote = 'Banker coming up behind';
+      else if (banker.state === 'pushing') bankerNote = 'Banker on the back · pushing up the ridge';
+      else if (banker.state === 'released') bankerNote = 'Banker off at the top of the bank';
+      else if (banker.state === 'waiting' && this.state === 'running' && this.needsBanker()) {
+        bankerNote = 'Banker at the foot of the bank';
+      }
+    }
+    ui.nextBanker.textContent = bankerNote;
+    ui.nextBanker.classList.toggle('sr-shown', bankerNote !== '');
 
     // The season is named beside the weather it brings, so the year in front
     // of the driver is read on the card as well as seen.

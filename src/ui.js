@@ -161,6 +161,9 @@ export function buildHUD(stations, lines) {
   const nextFreight = make('div', 'sr-next-freight', next, '');
   // The road the box has given the goods working.
   const nextGoodsRoad = make('div', 'sr-next-goods', next, '');
+  // The banker, named while it is waiting at the bank or on the back of the
+  // train pushing.
+  const nextBanker = make('div', 'sr-next-freight sr-next-banker', next, '');
   // The river the line crosses on its girder bridge, named as it comes up.
   const nextBridge = make('div', 'sr-next-disruption', next, '');
 
@@ -1007,6 +1010,7 @@ export function buildHUD(stations, lines) {
     nextWeather,
     nextFreight,
     nextGoodsRoad,
+    nextBanker,
     nextBridge,
     announce,
     announceNl,

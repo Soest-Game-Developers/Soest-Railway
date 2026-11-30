@@ -76,6 +76,7 @@ import {
   crossingDing,
   speedWarning,
   chuff,
+  crash,
   guardWhistle as guardWhistleSound,
   successTone,
   failTone,
@@ -438,6 +439,13 @@ export class DriveScene extends Scene {
     this.grade = 0;
     this.slipping = false;
     this.brakeHeat = 0;
+    // A collision or a derailment: the wreck, its animation and the debris it
+    // throws, which is what is drawn for the last few seconds of the run.
+    this.crash = null;
+    this.debris = [];
+    this.curveAlarm = 0;
+    this.curveClock = 0;
+    this.curveWarned = false;
     this.driveHold = 0;
     this.whistle = false;
     this.whistlePending = false;
@@ -4903,6 +4911,11 @@ export class DriveScene extends Scene {
       this.updateSteam(dt);
       this.updateWorld(dt);
       this.updateTutorial();
+    } else if (this.state === 'crash') {
+      // The last few seconds of the run: the wreck is carried on, comes to
+      // rest and the line about it keeps working.
+      this.updateCrash(dt);
+      this.updateWorld(dt);
     } else if (this.photo.open || this.admin.open) {
       // The camera is off the train: the unit stands where it was left, and
       // the line about it carries on rather than freezing for the picture.
@@ -5173,6 +5186,10 @@ export class DriveScene extends Scene {
       }
     }
 
+    // How the unit is taking the curve it is in: a long body laid round a
+    // bend is thrown outwards, and taken too fast it leaves the rails.
+    this.checkCurve(dt);
+
     setRailNoise(
       ((Math.abs(this.speed) / 50) * 0.22 + (Math.abs(this.speed) > 0.2 ? 0.02 : 0)) *
         this.unit.rail *
@@ -5369,9 +5386,10 @@ export class DriveScene extends Scene {
       ahead.guard.passed &&
       Math.abs(this.distance - ahead.distance) < 18
     ) {
-      this.addPenalty(250, 'Ran into the train ahead', true);
-      this.speed = 0;
-      this.finish();
+      this.beginCrash('train', {
+        reason: 'Ran into the train ahead',
+        point: ahead.distance - this.distance
+      });
       return;
     }
 
@@ -5563,9 +5581,12 @@ export class DriveScene extends Scene {
     setFreightNoise(result.sound);
 
     if (Number.isFinite(result.gap) && result.gap < 16) {
-      this.addPenalty(250, 'Caught up the coal rake', true);
-      this.speed = 0;
-      this.finish();
+      // The rake is struck from behind: it is shunted forward by the blow and
+      // the unit is brought to a stand against it.
+      this.beginCrash('rake', {
+        reason: 'Caught up the coal rake',
+        point: result.gap
+      });
       return;
     }
 
@@ -5577,6 +5598,307 @@ export class DriveScene extends Scene {
     } else if (this.freightHorned && gap > 60) {
       this.freightHorned = false;
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // crashes: the impact, the wreck on the ground and the debris it throws
+  // -------------------------------------------------------------------------
+
+  /// How fast the unit may be taken round the curve it is in. A train lays its
+  /// whole length round a bend, so the speed that can be held through it is
+  /// worked out from the radius: a sharp sweep is taken slowly, a long one
+  /// quickly. Carrying too much speed into it throws the unit out of the
+  /// curve, and it is off the rails.
+  curveLimit(at = null) {
+    const curvature = Math.abs(routeCurvature(at === null ? this.distance : at));
+    if (curvature < 0.00002) return Infinity;
+    const radius = 1 / curvature;
+    // The lateral the body can take before it is thrown out, in metres per
+    // second squared. A wet or iced rail holds it to less, and a longer
+    // formation swings wider round the same bend.
+    const grip = this.weather.slip ? 0.66 : 0.85;
+    const length = (this.unit && this.unit.length) || 50;
+    return Math.sqrt(grip * radius) * (1 + Math.min(0.16, length / 1200));
+  }
+
+  /// The tightest curve within the next stretch of line, which is what the
+  /// driver has to have the speed down for before reaching it.
+  curveAhead() {
+    let tightest = this.curveLimit();
+    for (const along of [40, 80, 130, 190, 260]) {
+      tightest = Math.min(tightest, this.curveLimit(this.distance + along));
+    }
+    return tightest;
+  }
+
+  checkCurve(dt) {
+    if (this.state !== 'running' || this.crash) return;
+
+    const limit = this.curveLimit();
+    const speed = Math.abs(this.speed);
+    if (!Number.isFinite(limit)) {
+      this.curveAlarm = 0;
+      this.curveClock = 0;
+      return;
+    }
+
+    const over = speed - limit;
+    if (over <= 0) {
+      this.curveAlarm = 0;
+      this.curveClock = 0;
+      this.curveWarned = false;
+      return;
+    }
+
+    // Over the limit the body is thrown outwards, and it stays out there
+    // until it goes: the further over the limit the sooner the wheels lift,
+    // and a shade over it can be held for a couple of seconds.
+    this.curveAlarm = Math.min(1, over / Math.max(1, limit * 0.5));
+    this.curveClock += dt;
+
+    const mph = Math.round(speed * 2.23694);
+    const curveMph = Math.round(limit * 2.23694);
+    if (this.curveClock > 3.2 - 2 * this.curveAlarm) {
+      this.beginCrash('derail', {
+        reason: `Thrown out of the curve at ${mph} mph`,
+        limit: curveMph
+      });
+      return;
+    }
+
+    if (this.curveAlarm > 0.15 && this.curveWarned !== true) {
+      this.curveWarned = true;
+      speedWarning();
+      haptic('awsAlert');
+      this.flash(`Too fast into the curve · ${curveMph} mph is the most it will take`, 'bad');
+    }
+  }
+
+  /// A collision or a derailment. The run is over, but it is not over at once:
+  /// the impact is played out first — the jolt, the wreck swinging round, the
+  /// debris and the dust — and the results come up when it has come to rest.
+  beginCrash(kind, options = {}) {
+    if (this.crash) return;
+
+    const carried = Math.abs(this.speed);
+    const weight = clamp(carried / 22, 0.25, 1);
+    // The run is over, but the last few seconds of it are played out first.
+    this.state = 'crash';
+
+    this.crash = {
+      kind,
+      clock: 0,
+      weight,
+      // The speed it went in at, which is what the wreck is carried on by.
+      entered: carried,
+      // How far the wreck is thrown off the rails, in metres to the right of
+      // the line, and how high it is off them.
+      lateral: 0,
+      lift: 0,
+      roll: 0,
+      pitch: 0,
+      yaw: 0,
+      slide: 0,
+      // The frame it comes to rest on, and the point of the impact.
+      rest: 2.4 + weight * 3.4,
+      reason: options.reason || 'Collision'
+    };
+
+    // The other train is shunted by the blow: the rake ahead of the unit is
+    // pushed forward, and the unit's own speed is taken by it.
+    if (kind === 'rake' && this.freight) {
+      this.freight.loop.distance += 2 + weight * 9;
+    }
+
+    // The driver is put outside to see it: the wreck is not a thing the cab
+    // can show. The chase camera comes in close for the impact.
+    if (this.view !== 'cab') this.view = 'cab';
+    this.toggleView();
+    this.chase.distance = Math.max(26, UNITS[this.chosenUnit].length * 0.9);
+    this.chase.yaw = -0.75;
+    this.chase.pitch = 0.3;
+    this.keys.clear();
+    this.lookTarget = 0;
+    this.look = 0;
+
+    this.speed = 0;
+    this.controller = 0;
+    this.doorsOpen = false;
+    this.stopHorn();
+    setRailNoise(0);
+    setMusicMood('night');
+
+    this.addPenalty(250, this.crash.reason, false);
+    crash(0.4 + weight * 0.6);
+    haptic('crash');
+    this.flash(
+      kind === 'derail'
+        ? 'Off the rails — the unit has left the line'
+        : 'Collision — the unit has run into the one ahead',
+      'bad'
+    );
+    this.spawnDebris(weight);
+  }
+
+  /// The wreckage thrown off the front of the unit: plates and frames of the
+  /// body, thrown forward and out, turning over and coming down on the ballast.
+  spawnDebris(weight) {
+    const steel = new THREE.MeshStandardMaterial({ color: 0x8d949c, roughness: 0.6, metalness: 0.4 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2a3038, roughness: 0.85 });
+    const painted = new THREE.MeshStandardMaterial({
+      color: (this.unit && this.unit.livery && this.unit.livery.body) || '#f0c00d',
+      roughness: 0.6
+    });
+    const materials = [steel, dark, painted];
+
+    // The nose of the unit as it stands on the line, which is where the
+    // wreckage comes from and where it falls.
+    this.train.group.updateMatrixWorld();
+    const nose = new THREE.Vector3(0, 1.4, -1.6);
+    this.train.group.localToWorld(nose);
+
+    const count = Math.round(10 + weight * 20);
+    for (let i = 0; i < count; i++) {
+      const size = 0.25 + Math.random() * 0.75;
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(size, size * (0.3 + Math.random()), size * (0.6 + Math.random())),
+        materials[i % materials.length]
+      );
+      // Thrown from the nose, forward and out to either side.
+      const throwOut = (Math.random() - 0.5) * 2;
+      mesh.position.set(
+        nose.x + (Math.random() - 0.5) * 2.4,
+        nose.y + Math.random() * 2.2,
+        nose.z - Math.random() * 3
+      );
+      this.root.add(mesh);
+      this.debris.push({
+        mesh,
+        vx: throwOut * (3 + weight * 8),
+        vy: 2 + Math.random() * (3 + weight * 6),
+        vz: -(2 + Math.random() * (4 + weight * 12)),
+        spinX: (Math.random() - 0.5) * 12,
+        spinY: (Math.random() - 0.5) * 12,
+        spinZ: (Math.random() - 0.5) * 12,
+        life: 0
+      });
+    }
+
+    // The dust and the steam off the wreck, which settles over the line.
+    const dustMaterial = new THREE.MeshBasicMaterial({
+      color: 0xcfc9bd,
+      transparent: true,
+      opacity: 0.6,
+      depthWrite: false
+    });
+    for (let i = 0; i < 8; i++) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.7, 8, 6), dustMaterial.clone());
+      puff.position.set(
+        nose.x + (Math.random() - 0.5) * 4,
+        nose.y + Math.random() * 1.6,
+        nose.z - Math.random() * 4
+      );
+      this.root.add(puff);
+      this.debris.push({
+        mesh: puff,
+        vx: (Math.random() - 0.5) * 3,
+        vy: 0.6 + Math.random() * 1.2,
+        vz: -(0.6 + Math.random() * 2),
+        spinX: 0,
+        spinY: 0,
+        spinZ: 0,
+        drift: 0.9 + Math.random(),
+        life: 0
+      });
+    }
+  }
+
+  /// One frame of the wreck: it is carried on off the rails, thrown outwards
+  /// and down, rolls onto its side and slides to a stand, while the debris
+  /// falls out of the air around it.
+  updateCrash(dt) {
+    const crashState = this.crash;
+    if (!crashState) return;
+
+    const t = (crashState.clock += dt);
+    const weight = crashState.weight;
+
+    // The jolt: the frame is thrown back and up on the impact and settles.
+    const jolt = Math.max(0, 1 - t / 0.35);
+    crashState.pitch = -0.16 * weight * jolt + Math.sin(t * 9) * 0.05 * weight * jolt;
+    crashState.lift = Math.sin(Math.min(1, t / 0.9) * Math.PI) * 0.35 * weight;
+
+    if (crashState.kind === 'derail') {
+      // Out of the curve: the unit is carried on along the ground beside the
+      // rails, rolling over as it goes and coming to rest on its side.
+      const run = Math.min(1, t / crashState.rest);
+      const ease = 1 - Math.pow(1 - run, 2);
+      const side = Math.sign(routeCurvature(this.distance)) || 1;
+      crashState.lateral = side * (1.4 + crashState.entered * 0.28) * ease;
+      crashState.slide = crashState.entered * crashState.rest * 0.4 * ease;
+      crashState.roll = -side * 0.85 * Math.min(1, (t / crashState.rest) * 1.4) * weight;
+      crashState.yaw = side * 0.22 * ease;
+      // The wheels dig in and it drops off the ballast as it turns over.
+      crashState.lift -= 0.18 * ease;
+    } else {
+      // A collision: the unit is stopped by what it has hit, its nose lifted
+      // and the frames skewed round by the blow.
+      const run = Math.min(1, t / crashState.rest);
+      const ease = 1 - Math.pow(1 - run, 2);
+      crashState.slide = -0.4 * ease;
+      crashState.lateral = (Math.random() - 0.5) * 0.02 * weight;
+      crashState.roll = 0.1 * Math.sin(t * 6) * Math.max(0, 1 - run) * weight;
+      crashState.yaw = 0.12 * weight * Math.sin(t * 5) * Math.max(0, 1 - run);
+    }
+
+    // The debris: thrown, turned over and brought down by the ground.
+    for (const bit of this.debris) {
+      bit.life += dt;
+      bit.vy -= 9.81 * dt;
+      bit.mesh.position.x += bit.vx * dt;
+      bit.mesh.position.y += bit.vy * dt;
+      bit.mesh.position.z += bit.vz * dt;
+      bit.mesh.rotation.x += bit.spinX * dt;
+      bit.mesh.rotation.y += bit.spinY * dt;
+      bit.mesh.rotation.z += bit.spinZ * dt;
+
+      // The ballast under it: a plate comes down and stays where it lands.
+      const floor = bit.mesh.geometry && bit.mesh.geometry.type === 'SphereGeometry' ? 0.8 : 0.08;
+      if (bit.mesh.position.y < floor) {
+        bit.mesh.position.y = floor;
+        bit.vy *= -0.28;
+        bit.vx *= 0.62;
+        bit.vz *= 0.62;
+        bit.spinX *= 0.5;
+        bit.spinY *= 0.5;
+        bit.spinZ *= 0.5;
+      }
+
+      // The dust swells and fades away rather than falling.
+      if (bit.drift) {
+        bit.vy = 0.4;
+        bit.mesh.scale.setScalar(1 + bit.life * bit.drift * 1.6);
+        bit.mesh.material.opacity = Math.max(0, 0.5 - bit.life * 0.22);
+      }
+    }
+
+    // The run is closed once the wreck has come to rest.
+    if (t > crashState.rest + 1.1) {
+      this.speed = 0;
+      this.finish();
+    }
+  }
+
+  /// The debris and the dust of the last crash, cleared away when the scene is
+  /// left or a new run started.
+  clearDebris() {
+    for (const bit of this.debris) {
+      bit.mesh.removeFromParent();
+      if (bit.mesh.geometry) bit.mesh.geometry.dispose();
+      if (bit.mesh.material) bit.mesh.material.dispose();
+    }
+    this.debris.length = 0;
+    this.crash = null;
   }
 
   /// The steam engine's own working: four beats of exhaust to a turn of the
@@ -6048,8 +6370,11 @@ export class DriveScene extends Scene {
       return;
     }
 
-    // Where the train is on the line, and which way the line runs there.
-    const here = routePoint(this.previewDistance());
+    // Where the train is on the line, and which way the line runs there. A
+    // wreck is carried on past its own stopping point and off to the side of
+    // the rails, so the wreck's place is taken from the crash as well.
+    const wreck = this.crash;
+    const here = routePoint(this.previewDistance() + (wreck ? wreck.slide : 0));
     const forwardX = Math.sin(here.theta);
     const forwardZ = -Math.cos(here.theta);
     const rightX = Math.cos(here.theta);
@@ -6064,14 +6389,18 @@ export class DriveScene extends Scene {
     );
     this.lean += (cant - this.lean) * Math.min(1, dt * 3);
 
-    this.train.group.position.set(here.x, here.y, here.z);
+    this.train.group.position.set(
+      here.x + rightX * (wreck ? wreck.lateral : 0),
+      here.y + (wreck ? wreck.lift : 0),
+      here.z + rightZ * (wreck ? wreck.lateral : 0)
+    );
     // The unit follows the grade as well as the curve, so a long body does
     // not float off the rails on a climb.
     this.train.group.rotation.order = 'YXZ';
     this.train.group.rotation.set(
-      Math.atan(routeGrade(this.previewDistance())),
-      -here.theta,
-      -this.lean
+      Math.atan(routeGrade(this.previewDistance())) + (wreck ? wreck.pitch : 0),
+      -here.theta + (wreck ? wreck.yaw : 0),
+      -this.lean + (wreck ? wreck.roll : 0)
     );
     this.train.sync(dt, {
       speed: this.speed,
@@ -6180,7 +6509,17 @@ export class DriveScene extends Scene {
       this.chase.yaw += orbit * dt * 1.3;
 
       const focus = routePoint(this.distance + 4);
-      this.chaseFocus.set(focus.x, focus.y + 2.4, focus.z);
+      if (this.crash) {
+        // The camera watches the wreck where it actually is, rather than the
+        // line it has left, and shakes with the blow for the first moments.
+        this.chaseFocus.copy(this.train.group.position);
+        const shake = Math.max(0, 1 - this.crash.clock / 0.8) * 0.35 * this.crash.weight;
+        this.chaseFocus.x += (Math.random() - 0.5) * shake;
+        this.chaseFocus.y += 1.9 + (Math.random() - 0.5) * shake;
+        this.chaseFocus.z += (Math.random() - 0.5) * shake;
+      } else {
+        this.chaseFocus.set(focus.x, focus.y + 2.4, focus.z);
+      }
 
       // The orbit is measured from the train's own heading, so the camera
       // stays behind it round every curve.
@@ -6363,6 +6702,22 @@ export class DriveScene extends Scene {
     } else {
       ui.gradientValue.textContent = 'level';
       ui.gradientValue.classList.add('sr-level');
+    }
+
+    // The curve the unit is laid round, and the most it will take: the figure
+    // goes red as the handle is left open past it.
+    const curveLimit = this.curveAhead();
+    if (Number.isFinite(curveLimit)) {
+      const keepTo = Math.round(curveLimit * 2.23694);
+      ui.curveValue.textContent = `${keepTo} mph`;
+      ui.curveValue.classList.remove('sr-level');
+      ui.curve.classList.add('sr-limit-active');
+      ui.curve.classList.toggle('sr-limit-over', Math.abs(this.speed) > curveLimit);
+    } else {
+      ui.curveValue.textContent = 'straight';
+      ui.curveValue.classList.add('sr-level');
+      ui.curve.classList.remove('sr-limit-active');
+      ui.curve.classList.remove('sr-limit-over');
     }
 
     const chip = (entry, active, text) => {
@@ -6667,6 +7022,7 @@ export class DriveScene extends Scene {
     quietStation();
     setRailNoise(0);
     setFreightNoise(0);
+    this.clearDebris();
     if (this.ui) this.ui.root.remove();
   }
 }

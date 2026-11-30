@@ -314,6 +314,9 @@ html, body {
 .sr-limit.sr-limit-over .sr-limit-kicker,
 .sr-limit.sr-limit-over .sr-limit-value { color: #ff6a52; }
 
+/* The curve the unit is in, and the most it will take. */
+.sr-limit-value.sr-level { color: #7f97b4; font-weight: 700; }
+
 /* The gradient under the wheels. */
 .sr-gradient-value {
   font-size: 12px;

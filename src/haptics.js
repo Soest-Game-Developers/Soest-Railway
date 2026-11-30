@@ -46,7 +46,9 @@ export const HAPTICS = {
 
   spad: { curves: [{ parameter: 'intensity', points: [{ time: 0.04, value: 0.9 }, { time: 0.59, value: 0 }], time: 0.04 }], events: [{ intensity: 1, sharpness: 0.95, time: 0, type: 'transient' }, { duration: 0.55, intensity: 0.85, sharpness: 0.05, time: 0.04, type: 'continuous' }] },
 
-  hornBlast: { curves: [{ parameter: 'intensity', points: [{ time: 0, value: 0.15 }, { time: 0.12, value: 0.62 }, { time: 0.9, value: 0.2 }], time: 0 }], events: [{ duration: 0.9, intensity: 0.6, sharpness: 0.25, time: 0, type: 'continuous' }] }
+  hornBlast: { curves: [{ parameter: 'intensity', points: [{ time: 0, value: 0.15 }, { time: 0.12, value: 0.62 }, { time: 0.9, value: 0.2 }], time: 0 }], events: [{ duration: 0.9, intensity: 0.6, sharpness: 0.25, time: 0, type: 'continuous' }] },
+
+  crash: { curves: [{ parameter: 'intensity', points: [{ time: 0, value: 1 }, { time: 0.4, value: 0.7 }, { time: 1.1, value: 0 }] }], events: [{ intensity: 1, sharpness: 0.95, time: 0, type: 'transient' }, { duration: 0.7, intensity: 0.9, sharpness: 0.05, time: 0.02, type: 'continuous' }, { duration: 1.1, intensity: 0.4, sharpness: 0.15, time: 0.12, type: 'continuous' }] }
 };
 
 const channel =

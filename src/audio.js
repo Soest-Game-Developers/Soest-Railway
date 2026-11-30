@@ -925,6 +925,68 @@ export function sparkCrackle() {
 }
 
 
+/// A collision: the crumple of the impact, the metal ringing under it and the
+/// long groan of the frames coming to rest. Its weight follows the speed the
+/// train was carrying, so a shunt at walking pace is not the same event as a
+/// run-in at line speed.
+export function crash(level = 0.6) {
+  if (!ctx || !master) return;
+  const now = ctx.currentTime;
+  const weight = Math.max(0.2, Math.min(1, level));
+
+  // The crumple: a burst of noise with the sharp edge taken off it.
+  const length = Math.floor(ctx.sampleRate * 0.9);
+  const noise = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = noise.getChannelData(0);
+  for (let i = 0; i < length; i++) {
+    const fall = Math.pow(1 - i / length, 1.6);
+    data[i] = (Math.random() * 2 - 1) * fall;
+  }
+  const source = ctx.createBufferSource();
+  source.buffer = noise;
+  const band = ctx.createBiquadFilter();
+  band.type = 'lowpass';
+  band.frequency.setValueAtTime(2400, now);
+  band.frequency.exponentialRampToValueAtTime(280, now + 0.7);
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.5 * weight, now);
+  amp.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
+  source.connect(band);
+  band.connect(amp);
+  amp.connect(master);
+  source.start(now);
+
+  // The thud of the weight going into it.
+  const thud = ctx.createOscillator();
+  thud.type = 'sine';
+  thud.frequency.setValueAtTime(94, now);
+  thud.frequency.exponentialRampToValueAtTime(32, now + 0.5);
+  const thudAmp = ctx.createGain();
+  thudAmp.gain.setValueAtTime(0.0001, now);
+  thudAmp.gain.exponentialRampToValueAtTime(0.42 * weight, now + 0.015);
+  thudAmp.gain.exponentialRampToValueAtTime(0.0001, now + 0.75);
+  thud.connect(thudAmp);
+  thudAmp.connect(master);
+  thud.start(now);
+  thud.stop(now + 0.8);
+
+  // The frames ringing as the two bodies grind together.
+  for (const [delay, hertz, level] of [[0.05, 320, 0.12], [0.16, 214, 0.1], [0.34, 148, 0.08]]) {
+    const ring = ctx.createOscillator();
+    ring.type = 'triangle';
+    ring.frequency.setValueAtTime(hertz, now + delay);
+    ring.frequency.exponentialRampToValueAtTime(hertz * 0.7, now + delay + 1.1);
+    const ringAmp = ctx.createGain();
+    ringAmp.gain.setValueAtTime(0.0001, now + delay);
+    ringAmp.gain.exponentialRampToValueAtTime(level * weight, now + delay + 0.04);
+    ringAmp.gain.exponentialRampToValueAtTime(0.0001, now + delay + 1.2);
+    ring.connect(ringAmp);
+    ringAmp.connect(master);
+    ring.start(now + delay);
+    ring.stop(now + delay + 1.3);
+  }
+}
+
 /// The bell at the level crossing: a bright, quick double ding.
 export function crossingDing() {
   // Quiet: the crossing warns with its lamps alone.

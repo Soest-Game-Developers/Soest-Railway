@@ -4322,12 +4322,16 @@ function buildSnowCover(parent) {
   parent.add(top, shoulder);
 
   const width = Math.abs(PLATFORM_OUTER - PLATFORM_INNER);
+  // The layer over each platform is kept on its own, so a crew shovelling the
+  // snow off a platform can take it away from the platform alone.
+  const platforms = [];
   for (const station of STATIONS) {
     const point = routePoint(station.at);
     const group = new THREE.Group();
     group.position.set(point.x, point.y, point.z);
     group.rotation.y = -point.theta;
     parent.add(group);
+    platforms.push(group);
 
     place(
       group,
@@ -4340,6 +4344,16 @@ function buildSnowCover(parent) {
       white
     );
   }
+
+  return {
+    platforms,
+    /// The snow has been swept off a platform, which is left clear behind the
+    /// train: the paving of the platform shows again.
+    clear(index) {
+      const group = platforms[index];
+      if (group) group.visible = false;
+    }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -5873,11 +5887,11 @@ function buildPolder(parent) {
 /// What the season leaves along the verges: the blossom of a spring day on the
 /// grass, the drifts an autumn leaves in the cess, and the snow of winter
 /// lying over the whole railway.
-function buildSeasonDressing(parent) {
+function buildSeasonDressing(parent, snowCovers = []) {
   const dressing = seasonLook().dressing;
 
   if (dressing === 'snow') {
-    buildSnowCover(parent);
+    snowCovers.push(buildSnowCover(parent));
     return;
   }
   if (dressing === 'none') return;
@@ -6404,15 +6418,17 @@ export function buildWorld(root, time, weather) {
   // Snow settles over the whole line when the day turns to it, and the leaves
   // of an autumn day blow across it.
   // The winter: the snow lies over the line, the drifts lie across the
-  // four-foot, and the plough on the unit takes them out.
-  if (weather && weather.id === 'snow') buildSnowCover(world);
+  // four-foot, and the plough on the unit takes them out. Every layer of snow
+  // is kept, so the crew can clear a platform the train has left behind it.
+  const snowCovers = [];
+  if (weather && weather.id === 'snow') snowCovers.push(buildSnowCover(world));
   const plough = weather && weather.id === 'snow' ? buildDrifts(world) : null;
   // And the tractors working the fields beside the line.
   const tractors = buildTractors(world);
   if (weather && weather.id === 'leaf') buildLeafCover(world);
 
   // And what the year itself leaves lying along it: blossom, drifts or snow.
-  buildSeasonDressing(world);
+  buildSeasonDressing(world, snowCovers);
 
   // Past the terminus the line trails into the depot.
   buildDepot(world);
@@ -6496,6 +6512,7 @@ export function buildWorld(root, time, weather) {
     district,
     junctions,
     plough,
+    snow: snowCovers,
     tractors,
     yards
   };

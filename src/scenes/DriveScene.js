@@ -50,6 +50,7 @@ import { unitById, UNITS } from '../units.js';
 import { buildTraffic } from '../traffic.js';
 import { buildFreight } from '../freight.js';
 import { buildLife } from '../life.js';
+import { buildPloughCrew } from '../ploughcrew.js';
 import { recordVisit } from '../district.js';
 import { adminUnlocked, unlockAdmin, lockAdmin } from '../admin.js';
 import { GUARD_CALLS, callWords } from '../guard.js';
@@ -654,6 +655,24 @@ export class DriveScene extends Scene {
     // The life about the stations and the crossing, which works by itself.
     this.life = buildLife(STATIONS, world.crossing);
     this.root.add(this.life.group);
+    // On a day the line is under snow the permanent-way crew come out with the
+    // plough: men in orange at the platform ends and at the crossing, working
+    // the snow off the stop marks and the footpaths as the train goes by.
+    this.ploughCrew =
+      this.weather.id === 'snow'
+        ? buildPloughCrew({
+            stations: STATIONS,
+            crossingAt: this.landmarks.crossing ? this.landmarks.crossing.at : null,
+            snow: world.snow || []
+          })
+        : null;
+    if (this.ploughCrew) {
+      this.root.add(this.ploughCrew.group);
+      // A platform the crew have cleared is behind the train by the time they
+      // are through it, so the desk says so as it happens.
+      this.crewCleared = (name) =>
+        this.flash(`The crew have cleared ${name} behind you`, 'info');
+    }
     for (const signal of this.signals) {
       signal.passed = false;
       signal.awsFired = false;
@@ -3288,6 +3307,9 @@ export class DriveScene extends Scene {
     // The cab is worked to the quieter score, and the night to the sparsest
     // of the three.
     setMusicMood(this.timeOfDay && this.timeOfDay.id === 'night' ? 'night' : 'drive');
+    // The picker is behind us now: the screen is the run itself, so the desk
+    // is not put away again on the next frame.
+    this.screen = 'drive';
     this.ui.root.classList.remove('sr-picker-mode');
     this.ui.titleCard.style.display = 'none';
     this.ui.pauseCard.style.display = 'none';
@@ -4786,6 +4808,9 @@ export class DriveScene extends Scene {
     // and its crane slews over the houses it is raising.
     if (this.district) this.district.update(dt);
     this.life.update(dt, this.distance);
+    // The crew with the plough, working their shovels along the platforms and
+    // at the crossing, and leaving what they clear clear behind the train.
+    if (this.ploughCrew) this.ploughCrew.update(dt, this.distance, this.crewCleared);
     // The bell rings at the crossing only as the train comes up to it, and
     // stops the moment the barriers are up.
     if (this.life.ringing && Math.abs(this.distance - 250) < 230) {
@@ -6327,24 +6352,29 @@ export class DriveScene extends Scene {
       );
 
       // The winter on the card: the drift lying in the four-foot ahead, and
-      // the frozen pointwork that has to be worked before the road will make.
-      if (this.pointsFrozen) {
-        ui.nextBridge.textContent = 'Points frozen at the throat · K works the ice off';
+      // the frozen pointwork the train is being held at, once it is at it.
+      let winter = '';
+      const drift = this.ploughWork ? this.ploughWork.ahead(this.distance) : null;
+      const frozen =
+        this.pointsFrozen &&
+        this.junctions.some(
+          (junction) =>
+            this.distance > junction.from - 600 && this.distance < junction.to
+        );
+      if (drift) {
+        winter = `Drift in the four-foot · ${formatDistance(drift.at - this.distance)} ahead`;
+      } else if (frozen) {
+        winter = 'Points frozen at the throat · K works the ice off';
       } else if (this.ploughWork) {
-        const drift = this.ploughWork.ahead(this.distance);
-        ui.nextBridge.textContent = drift
-          ? `Drift in the four-foot · ${formatDistance(drift.at - this.distance)} ahead`
-          : 'The four-foot is ploughed clear';
-      } else {
-        ui.nextBridge.textContent = '';
+        winter = 'The four-foot is ploughed clear';
       }
 
       // The river the line crosses on its girder bridge, named on the card as
       // other work ahead is.
       const bridge = this.bridgeInfo;
-      if (bridge && !this.pointsFrozen && !this.ploughWork) {
+      if (!winter && bridge) {
         const remaining = bridge.at - this.distance;
-        ui.nextBridge.textContent =
+        winter =
           remaining > 0
             ? remaining < 800
               ? `River bridge ahead · ${formatDistance(remaining)}`
@@ -6352,9 +6382,11 @@ export class DriveScene extends Scene {
             : remaining > -(bridge.to - bridge.from) / 2 - 25
               ? 'On the river bridge'
               : '';
-      } else if (!this.pointsFrozen && !this.ploughWork) {
-        ui.nextBridge.textContent = '';
       }
+      // The line is shown while it has something to say, and taken off the
+      // card under the weather when it has not.
+      ui.nextBridge.textContent = winter;
+      ui.nextBridge.classList.toggle('sr-shown', winter !== '');
     } else {
       ui.nextName.textContent = 'Terminus';
       ui.nextPlatform.textContent = 'Baarn';
@@ -6369,10 +6401,12 @@ export class DriveScene extends Scene {
     }
 
     // While a card is up the driving layer is out of the way, every frame:
-    // a card opened by any path leaves the desk behind it.
+    // a card opened by any path leaves the desk behind it. It is read from the
+    // cards themselves rather than from a screen name, so a path that takes the
+    // train without naming the screen cannot leave the desk hidden.
     this.ui.root.classList.toggle(
       'sr-picker-mode',
-      this.screen === 'line' || this.screen === 'picker'
+      ui.lineCard.style.display !== 'none' || ui.titleCard.style.display !== 'none'
     );
 
     ui.clock.textContent = formatClock(this.serviceStart + this.clock);

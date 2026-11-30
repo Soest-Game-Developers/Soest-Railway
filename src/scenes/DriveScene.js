@@ -51,6 +51,7 @@ import { buildTraffic } from '../traffic.js';
 import { buildFreight } from '../freight.js';
 import { buildLife } from '../life.js';
 import { buildPloughCrew } from '../ploughcrew.js';
+import { buildWorksites } from '../worksite.js';
 import { recordVisit } from '../district.js';
 import { adminUnlocked, unlockAdmin, lockAdmin } from '../admin.js';
 import { GUARD_CALLS, callWords } from '../guard.js';
@@ -673,6 +674,26 @@ export class DriveScene extends Scene {
       this.crewCleared = (name) =>
         this.flash(`The crew have cleared ${name} behind you`, 'info');
     }
+
+    // The permanent-way gang beside the line, with their machines, who work
+    // whatever the day is doing: kept clear of the tunnel, the viaduct, the
+    // crossing, the bridge and the depot at the end of the line.
+    const landmarks = this.landmarks;
+    const avoid = [];
+    if (landmarks.tunnel) avoid.push(landmarks.tunnel);
+    if (landmarks.viaduct) avoid.push(landmarks.viaduct);
+    if (landmarks.bridge) avoid.push(landmarks.bridge);
+    if (landmarks.crossing) {
+      avoid.push({
+        from: landmarks.crossing.at - 40,
+        to: landmarks.crossing.at + 40
+      });
+    }
+    if (this.depot) {
+      avoid.push({ from: this.depot.boardAt - 60, to: this.depot.markAt + 60 });
+    }
+    this.worksites = buildWorksites({ stations: STATIONS, avoid });
+    this.root.add(this.worksites.group);
     for (const signal of this.signals) {
       signal.passed = false;
       signal.awsFired = false;
@@ -4811,6 +4832,9 @@ export class DriveScene extends Scene {
     // The crew with the plough, working their shovels along the platforms and
     // at the crossing, and leaving what they clear clear behind the train.
     if (this.ploughCrew) this.ploughCrew.update(dt, this.distance, this.crewCleared);
+    // The maintenance works about the line: the excavator digs and swings, the
+    // dumper runs, and the gang works about them.
+    if (this.worksites) this.worksites.update(dt);
     // The bell rings at the crossing only as the train comes up to it, and
     // stops the moment the barriers are up.
     if (this.life.ringing && Math.abs(this.distance - 250) < 230) {

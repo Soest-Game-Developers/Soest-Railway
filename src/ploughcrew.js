@@ -28,9 +28,9 @@ const HAIRS = [0x2a1d16, 0x4a3524, 0x6b6660, 0x1d1a18];
 /// The path under the snow, once it has been swept: wet gravel, not white.
 const SWEPT = 0x5f6458;
 
-/// A shovel, stood on its blade: the blade on the paving and the shaft rising
-/// from it to the man's hands, so the whole thing swings from the ground.
-function buildShovel() {
+/// A shovel, stood on its blade: the blade on the paving and the shaft
+/// rising from it to the hands, so the whole thing swings from the ground.
+export function buildShovel() {
   const group = new THREE.Group();
   const wood = new THREE.MeshStandardMaterial({ color: 0xa8763f, roughness: 0.9 });
   const steel = new THREE.MeshStandardMaterial({

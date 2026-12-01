@@ -164,6 +164,16 @@ export function buildFreight() {
     passing,
     loop,
 
+    /// The loop points are pulled back behind the train, and the signal is off
+    /// for the coal rake: it draws out of the loop and away up the line, and
+    /// the loop is left empty. Nothing happens until it is standing in the
+    /// loop, which is what the box holds it there for.
+    release() {
+      if (loop.phase !== 'loop') return false;
+      loop.phase = 'release';
+      return true;
+    },
+
     /// One frame of the goods workings. The road the box has given the coal
     /// rake is `road`: 'loop' puts it into the loop, 'running' sends it on
     /// down the running line, and nothing at all leaves it standing at the
@@ -198,6 +208,21 @@ export function buildFreight() {
         }
       } else if (loop.phase === 'line') {
         loop.distance += loop.speed * dt;
+      } else if (loop.phase === 'release') {
+        // The points are back behind the train and the signal is off for the
+        // rake: it draws out of the loop road and onto the running line.
+        loop.distance += loop.speed * dt;
+        loop.lateral += (0 - loop.lateral) * Math.min(1, dt * 1.1);
+        if (Math.abs(loop.lateral) < 0.2) {
+          loop.lateral = 0;
+          loop.phase = 'away';
+        }
+      } else if (loop.phase === 'away') {
+        // Away up the line behind the service, never closing on it: the goods
+        // keeps its distance rather than running up the back of the train.
+        const keep = Math.max(loop.distance, playerDistance - 200);
+        loop.distance = Math.min(keep, loop.distance + loop.speed * 1.3 * dt);
+        if (loop.distance > ROUTE_LENGTH + loop.set.length + 240) loop.phase = 'gone';
       }
       loop.standing = loop.phase === 'loop' || loop.phase === 'hold';
 
@@ -235,7 +260,14 @@ export function buildFreight() {
       // what catching it up means: positive while it is still ahead. It is
       // off the driver's road only once it has been drawn into the loop.
       const tail = loop.distance - loop.set.length;
-      const gap = loop.phase === 'loop' ? Infinity : tail - playerDistance;
+      // Off the driver's own road, so nothing to catch up: standing in the
+      // loop, drawing out of it, or away up the line behind the train.
+      const off =
+        loop.phase === 'loop' ||
+        loop.phase === 'release' ||
+        loop.phase === 'away' ||
+        loop.phase === 'gone';
+      const gap = off ? Infinity : tail - playerDistance;
 
       return { sound, gap, loop, passing };
     }

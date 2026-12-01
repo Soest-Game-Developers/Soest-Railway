@@ -49,7 +49,7 @@ import {
 } from '../route.js';
 import { unitById, UNITS } from '../units.js';
 import { buildTraffic } from '../traffic.js';
-import { buildFreight } from '../freight.js';
+import { buildFreight, LOOP } from '../freight.js';
 import { buildBanker, BANKER_LENGTH } from '../banker.js';
 import { buildLife } from '../life.js';
 import { buildPloughCrew } from '../ploughcrew.js';
@@ -1517,6 +1517,8 @@ export class DriveScene extends Scene {
       }
       if (this.boxOpen) {
         if (code === 'Escape' || code === 'Backslash') this.closeSignalBox();
+        // The digits work the levers on the frame, in the order they stand.
+        else if (code.startsWith('Digit')) this.pullBoxLever(Number(code.slice(5)) - 1);
         return;
       }
 
@@ -3677,10 +3679,15 @@ export class DriveScene extends Scene {
 
     // The goods working on the frame, read by the road it has been given: in
     // steel once it is off the running line, in red while it is still on it.
-    if (this.freight) {
+    // Once it has been let out and gone, nothing of it is on the frame.
+    if (this.freight && this.freight.loop.phase !== 'gone') {
       const rake = this.freight.loop;
       const x = 2 + Math.max(0, Math.min(1, rake.distance / lastAt)) * 96;
-      const clear = rake.phase === 'loop' || rake.phase === 'take';
+      const clear =
+        rake.phase === 'loop' ||
+        rake.phase === 'take' ||
+        rake.phase === 'release' ||
+        rake.phase === 'away';
       add('rect', {
         x: x - 2.4,
         y: 18.2,
@@ -3699,7 +3706,11 @@ export class DriveScene extends Scene {
     // The levers: the points first, then the loop points worked for the goods
     // working, then a lever for every signal on the line.
     ui.boxLevers.replaceChildren();
+    // Every lever on the frame, in the order it stands, so the digits on the
+    // desk work them as the buttons do.
+    const actions = [];
     const lever = (number, label, on, action) => {
+      actions.push(action);
       const button = document.createElement('button');
       button.type = 'button';
       button.className = `sr-box-lever${on ? ' sr-box-lever-on' : ''}`;
@@ -3729,6 +3740,20 @@ export class DriveScene extends Scene {
             ? 'Goods road · the running line'
             : 'Goods road · not set';
       lever(number++, goods, this.goodsRoad === 'loop', () => this.pullGoodsLever());
+      // The loop points come back behind the train, so the coal rake can be
+      // let out of the loop and away up the line.
+      const rake = this.freight.loop.phase;
+      const out = rake === 'release' || rake === 'away' || rake === 'gone';
+      lever(
+        number++,
+        out
+          ? 'Loop points · back · the rake is out'
+          : rake === 'loop'
+            ? 'Loop points · back · let the rake out'
+            : 'Loop points · back · no rake in the loop',
+        out,
+        () => this.releaseRake()
+      );
     }
     this.signals.forEach((signal, index) => {
       const clear = this.boxHolds.get(index) === 'clear';
@@ -3740,9 +3765,71 @@ export class DriveScene extends Scene {
       );
     });
 
+    this.boxLeverActions = actions;
+
     ui.boxNote.textContent = this.freight
-      ? 'The points are set for the road you are working · the goods road is the loop points, pulled for the freight · the levers under them are the signals'
+      ? 'The points are set for the road you are working · the goods road takes the freight into the loop · the loop points go back behind your train to let the rake out · the levers under them are the signals, worked by the digits'
       : 'The points are set for the road you are working · the levers under them are the signals';
+  }
+
+  /// A lever on the frame, worked by the digit that stands against it: 1 is
+  /// the points, and the levers after it are read in the order they stand.
+  pullBoxLever(index) {
+    if (!this.boxOpen) return;
+    const action = this.boxLeverActions && this.boxLeverActions[index];
+    if (action) action();
+  }
+
+  /// The loop points come back behind the train and the signal is off for the
+  /// coal rake, which draws out of the loop and away up the line: the loop is
+  /// left empty. Reaching for them with the train still in the loop is
+  /// refused, and costs the run.
+  releaseRake() {
+    const freight = this.freight;
+    if (!freight) return;
+    const phase = freight.loop.phase;
+    if (phase === 'release' || phase === 'away' || phase === 'gone') {
+      this.flash('The rake is already out of the loop', 'info');
+      click();
+      return;
+    }
+    if (phase !== 'loop') {
+      this.flash('There is no rake standing in the loop to let out', 'bad');
+      switchClunk();
+      this.renderSignalBox();
+      return;
+    }
+
+    // The service has to be clear of the loop before the points come back
+    // under it: the tail of the train is what the box watches.
+    const tail = this.distance + 2.8 - this.formationLength();
+    if (tail < LOOP.to + 40) {
+      this.flash(
+        'The points will not come back · your train is still at the loop',
+        'bad'
+      );
+      switchClunk();
+      haptic('impact');
+      if (!this.boxPunished.has('rake')) {
+        this.boxPunished.add('rake');
+        this.addPenalty(40, 'Reached for the loop points under the train', true);
+      }
+      this.renderSignalBox();
+      return;
+    }
+
+    freight.release();
+    // The signal off the loop for the rake, which is what gives it the road.
+    const index = this.signals.findIndex((signal) => signal.at > LOOP.to);
+    if (index >= 0) {
+      this.boxHolds.set(index, 'clear');
+      this.setSignal(this.signals[index], false);
+    }
+    switchClunk();
+    haptic('switchClick');
+    successTone();
+    this.flash('Loop points back · the signal is off for the coal rake', 'good');
+    this.renderSignalBox();
   }
 
   /// The points lever: it sets the road, and setting it against the working
@@ -4273,6 +4360,15 @@ export class DriveScene extends Scene {
     this.radio = null;
     setRailNoise(0);
 
+    // The coal rake is still standing in the loop behind the train: the box
+    // never let it out, and the goods was held there for the rest of the run.
+    if (
+      this.freight &&
+      (this.freight.loop.phase === 'loop' || this.freight.loop.phase === 'hold')
+    ) {
+      this.addPenalty(30, 'Left the coal rake standing in the loop', false);
+    }
+
     // A goods working is down as what it carried and what it left behind; a
     // service is down as the book it kept.
     if (this.working === 'freight') {
@@ -4494,13 +4590,16 @@ export class DriveScene extends Scene {
     };
 
     let rake;
-    if (loop.phase === 'hold') rake = 'rake held at the loop points';
+    if (loop.phase === 'release') rake = 'rake drawing out of the loop';
+    else if (loop.phase === 'away') rake = 'loop empty · the rake is out behind us';
+    else if (loop.phase === 'gone') rake = 'loop empty';
+    else if (loop.phase === 'hold') rake = 'rake held at the loop points';
     else if (loop.phase === 'take') rake = 'rake taking the loop';
     else if (loop.phase === 'loop') {
-      rake =
-        this.distance < loop.distance - loop.set.length
-          ? 'rake at the loop'
-          : 'rake in the loop, gone by';
+      const tail = this.distance + 2.8 - this.formationLength();
+      if (this.distance < loop.distance - loop.set.length) rake = 'rake at the loop';
+      else if (tail > LOOP.to + 40) rake = 'rake in the loop · the box can let it out';
+      else rake = 'rake in the loop, gone by';
     } else if (loop.phase === 'line') rake = where(loop, 'rake on the running line');
     else rake = where(loop, 'rake');
 

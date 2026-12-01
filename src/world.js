@@ -5393,13 +5393,54 @@ function buildYard(parent, yard, shared) {
     place(group, 2.0, 2.4, 6.0, -10.0, 1.0 + (i % 2) * 2.4, -8 + (i >> 1) * 7, crate).castShadow = true;
   }
 
+  // The ground frame, beside the points that give the yard its road: a grey
+  // cabinet with its lid back and two levers on it, one for each road, which
+  // the driver works by hand before the train is drawn in.
+  const frame = new THREE.Group();
+  const framePoint = routePoint(yard.at - 76, -5.9);
+  frame.position.set(framePoint.x, framePoint.y, framePoint.z);
+  frame.rotation.y = -framePoint.theta;
+  // The frame stands out beside the throat of the yard, so it is hung on the
+  // world rather than on the dock group, which is already at the yard's own
+  // metre and heading.
+  parent.add(frame);
+  place(frame, 0.7, 0.9, 0.5, 0, 0.45, 0, steel).castShadow = true;
+  place(frame, 0.86, 0.1, 0.62, 0, 0.95, 0, steel);
+  // The levers, which stand either way as the points are worked.
+  const levers = [];
+  for (const side of [-1, 1]) {
+    const lever = new THREE.Group();
+    lever.position.set(side * 0.22, 0.98, 0);
+    frame.add(lever);
+    place(lever, 0.07, 0.62, 0.07, 0, 0.31, 0, steel).castShadow = true;
+    place(lever, 0.16, 0.16, 0.16, 0, 0.66, 0, stopLamp);
+    levers.push(lever);
+  }
+  // The plate that names it, and the white board behind it.
+  place(frame, 0.9, 0.34, 0.06, 0, 1.32, -0.2, shared.postMat);
+  place(
+    frame,
+    0.42,
+    0.5,
+    0.04,
+    -0.62,
+    1.1,
+    0.1,
+    new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.9 })
+  );
+
   return {
     at: yard.at,
     name: yard.name,
     cargo: yard.cargo,
     arm,
     load,
-    stack
+    stack,
+    /// Where the ground frame stands, in route metres, which is where the
+    /// train has to come to a stand to work the points.
+    pointsAt: yard.at - 76,
+    frame,
+    levers
   };
 }
 

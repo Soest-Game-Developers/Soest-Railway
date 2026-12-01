@@ -653,6 +653,11 @@ export class DriveScene extends Scene {
     // The goods yards, and the load the crane works at each of them.
     this.yards = world.yards || [];
     this.cargoWork = null;
+    // A goods working has to stop at the ground frame by the yard points and
+    // set the road for the dock by hand, before it can draw into the yard.
+    this.yardPoints = this.yards.map(() => 'running');
+    this.groundFrameOpen = false;
+    this.groundFrameYard = -1;
     this.cargoTotals = { loaded: 0, done: 0, left: 0 };
 
     // The working booked: its own stopping pattern, and its own train number
@@ -902,7 +907,13 @@ export class DriveScene extends Scene {
     this.ui.jobPassenger.addEventListener('click', () => this.chooseJob('passengers'));
     this.ui.jobCargo.addEventListener('click', () => this.chooseJob('cargo'));
     this.ui.jobBus.addEventListener('click', () => this.chooseJob('bus'));
-    this.chooseJob('passengers', true);
+    // A run started for a goods working keeps that working: opening the
+    // picker on the passenger tab would replace the cargo departure with the
+    // first passenger one and the yards would never be built.
+    this.chooseJob(
+      (DEPARTURES[this.departureIndex] || {}).cargo ? 'cargo' : 'passengers',
+      true
+    );
     this.ready = true;
 
     this.ui.unitRows.forEach((entry, index) => {
@@ -992,6 +1003,8 @@ export class DriveScene extends Scene {
     // The guard's panel: one button to open it from the cab, and one row for
     // each announcement he can give from it.
     this.ui.guardButton.addEventListener('click', () => this.openGuardPanel());
+    this.ui.groundFrameButton.addEventListener('click', () => this.openGroundFrame());
+    this.ui.groundFrameBackButton.addEventListener('click', () => this.closeGroundFrame());
     // Pausing from the desk, on a screen with no keyboard.
     this.ui.pauseButton.addEventListener('click', () => this.pause());
     this.ui.guardBackButton.addEventListener('click', () => this.closeGuardPanel());
@@ -1510,6 +1523,13 @@ export class DriveScene extends Scene {
         return;
       }
 
+      // The ground frame is worked with its own levers, and left with J or
+      // the Escape.
+      if (this.groundFrameOpen) {
+        if (code === 'Escape' || code === 'KeyJ') this.closeGroundFrame();
+        return;
+      }
+
       // Either box is left with the Escape.
       if (this.depotBoxOpen) {
         if (code === 'Escape') this.closeDepotBox();
@@ -1590,6 +1610,8 @@ export class DriveScene extends Scene {
         case 'Slash': this.toggleCleanHud(); break;
         // The box at the junction, where the line is set by hand.
         case 'Backslash': this.openSignalBox(); break;
+        // The ground frame of the goods yard, worked from the cab.
+        case 'KeyJ': this.openGroundFrame(); break;
         // The signaller's call is taken off the telephone on the O.
         case 'KeyO': this.answerTelephone(); break;
         // The guard's panel, where the conductor gives his announcements.
@@ -4298,6 +4320,7 @@ export class DriveScene extends Scene {
 
   pause() {
     if (this.state !== 'running') return;
+    if (this.groundFrameOpen) this.closeGroundFrame();
     this.state = 'paused';
     this.keys.clear();
     this.lookTarget = 0;
@@ -4345,6 +4368,7 @@ export class DriveScene extends Scene {
   finish() {
     if (this.state === 'results') return;
     this.state = 'results';
+    if (this.groundFrameOpen) this.closeGroundFrame();
     quietStation();
     this.ui.announce.style.display = 'none';
     this.driverOpen = false;
@@ -6055,6 +6079,156 @@ export class DriveScene extends Scene {
   }
 
   // -------------------------------------------------------------------------
+  // the ground frame at a goods yard
+  // -------------------------------------------------------------------------
+
+  /// The yard being worked toward, and the state of its points. The frame is
+  /// a thing of the yard, so each one keeps its own road.
+  yardAhead() {
+    if (this.working !== 'freight') return -1;
+    const index = this.stationIndex;
+    return this.yards[index] ? index : -1;
+  }
+
+  /// The frame is opened from the cab, but its levers can only be reached
+  /// while the train stands beside it: the driver walks to the points before
+  /// drawing into the yard.
+  atGroundFrame(index) {
+    const yard = this.yards[index];
+    if (!yard) return false;
+    return (
+      Math.abs(this.distance - yard.pointsAt) <= 40 && Math.abs(this.speed) < 0.08
+    );
+  }
+
+  openGroundFrame() {
+    if (this.state !== 'running' || this.groundFrameOpen) return;
+    const index = this.yardAhead();
+    if (index < 0) {
+      this.flash('There is no yard to work on this service', 'bad');
+      return;
+    }
+    this.groundFrameOpen = true;
+    this.groundFrameYard = index;
+    this.ui.groundFrameCard.style.display = 'flex';
+    this.renderGroundFrame();
+    click();
+  }
+
+  closeGroundFrame() {
+    if (!this.groundFrameOpen) return;
+    this.groundFrameOpen = false;
+    this.groundFrameYard = -1;
+    this.ui.groundFrameCard.style.display = 'none';
+    click();
+  }
+
+  /// A lever on the frame: the running line, which takes the train past the
+  /// yard, or the dock road, which lets it be drawn in.
+  pullYardLever(road) {
+    if (!this.groundFrameOpen) return;
+    const index = this.groundFrameYard;
+    const yard = this.yards[index];
+    if (!yard) return;
+
+    if (!this.atGroundFrame(index)) {
+      this.flash('Stop beside the ground frame to work the points', 'bad');
+      this.renderGroundFrame();
+      return;
+    }
+    if (this.yardPoints[index] === road) {
+      this.renderGroundFrame();
+      return;
+    }
+
+    this.yardPoints[index] = road;
+    // The levers on the frame itself stand to show which way the road lies.
+    yard.levers.forEach((lever, slot) => {
+      lever.rotation.x = (slot === 0) === (road === 'running') ? -0.6 : 0.6;
+    });
+    switchClunk();
+    haptic('switchClick');
+    this.flash(
+      road === 'dock'
+        ? 'The points are lying for the dock road'
+        : 'The points are lying for the running line',
+      road === 'dock' ? 'good' : 'info'
+    );
+    this.renderGroundFrame();
+  }
+
+  /// The small card: the running line straight through, the yard road
+  /// trailing off it, and a lever for either road.
+  renderGroundFrame() {
+    const ui = this.ui;
+    const index = this.groundFrameYard;
+    const yard = this.yards[index];
+    const road = this.yardPoints[index] || 'running';
+    const ns = 'http://www.w3.org/2000/svg';
+    ui.groundFrameSvg.replaceChildren();
+    const add = (tag, attrs, text) => {
+      const node = document.createElementNS(ns, tag);
+      for (const [key, value] of Object.entries(attrs)) {
+        node.setAttribute(key, String(value));
+      }
+      if (text !== undefined) node.textContent = text;
+      ui.groundFrameSvg.appendChild(node);
+      return node;
+    };
+
+    // The running line, with the points at its throat and the road into the
+    // yard trailing away below it.
+    add('line', { x1: 2, y1: 10, x2: 98, y2: 10, stroke: '#9fb6cc', 'stroke-width': 1.4 });
+    add('line', { x1: 2, y1: 27, x2: 98, y2: 27, stroke: '#7f97b4', 'stroke-width': 1.2 });
+    // The blade lies straight on the running line when normal, and trails
+    // down onto the dock road when it is pulled for the yard.
+    add('line', {
+      x1: 26,
+      y1: 10,
+      x2: road === 'dock' ? 58 : 50,
+      y2: road === 'dock' ? 27 : 10,
+      stroke: '#ffd98a',
+      'stroke-width': 2.2
+    });
+    add('circle', { cx: 26, cy: 10, r: 1.8, fill: '#ffb020' });
+    add('text', { x: 75, y: 7, fill: '#93a9c0', 'font-size': 3.4, 'text-anchor': 'middle' }, 'running line');
+    add('text', { x: 76, y: 24, fill: '#93a9c0', 'font-size': 3.4, 'text-anchor': 'middle' }, yard ? 'dock road' : 'yard road');
+    add(
+      'text',
+      { x: 29, y: 16, fill: '#ffd98a', 'font-size': 3.4, 'text-anchor': 'middle' },
+      road === 'dock' ? 'set for the yard' : 'normal'
+    );
+
+    ui.groundFrameLevers.replaceChildren();
+    const lever = (label, value, on) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `sr-box-lever${on ? ' sr-box-lever-on' : ''}`;
+      const number = document.createElement('span');
+      number.className = 'sr-box-lever-number';
+      number.textContent = value === 'running' ? '1' : '2';
+      const text = document.createElement('span');
+      text.className = 'sr-box-lever-label';
+      text.textContent = label;
+      button.append(number, text);
+      button.addEventListener('click', () => this.pullYardLever(value));
+      ui.groundFrameLevers.append(button);
+    };
+    lever('Running line', 'running', road === 'running');
+    lever('Dock road', 'dock', road === 'dock');
+
+    const near = this.atGroundFrame(index);
+    const distance = yard
+      ? Math.round(Math.abs(this.distance - yard.pointsAt))
+      : 0;
+    ui.groundFrameNote.textContent = !near
+      ? `The points are ${distance} m away — bring the train to a stand beside the frame to work them.`
+      : road === 'dock'
+        ? 'The road is lying for the dock — you may draw into the yard.'
+        : 'The road is normal — the train will be taken past the yard.';
+  }
+
+  // -------------------------------------------------------------------------
   // the banker: the engine that pushes a heavy train up the ridge
   // -------------------------------------------------------------------------
 
@@ -6570,6 +6744,14 @@ export class DriveScene extends Scene {
     if (!station) return;
 
     const remaining = station.at - this.distance;
+    // A freight can only take the dock road if the ground frame has been
+    // worked for it. With the points lying normal the train is taken past the
+    // yard and the load is left on the wagon.
+    const yardIndex = this.stationIndex;
+    const road =
+      this.working === 'freight' ? this.yardPoints[yardIndex] || 'running' : null;
+    const dockReady = road === 'dock';
+
     if (
       this.stopPhase === 'approach' &&
       this.speed >= 0 &&
@@ -6578,10 +6760,30 @@ export class DriveScene extends Scene {
       // only change the score, and one door at the platform is enough to
       // work the station. A freight has to be put at the dock itself, since
       // stopping short leaves the load on the wagon.
-      (Math.abs(remaining) <= STOP_TOLERANCE ||
-        (this.working !== 'freight' && this.doorsOnPlatform(station)))
+      ((this.working === 'freight' && dockReady && Math.abs(remaining) <= STOP_TOLERANCE) ||
+        (this.working !== 'freight' &&
+          (Math.abs(remaining) <= STOP_TOLERANCE || this.doorsOnPlatform(station))))
     ) {
       this.arriveAtStation(station, remaining);
+    } else if (
+      this.working === 'freight' &&
+      !dockReady &&
+      this.stopPhase === 'approach' &&
+      this.distance > station.at - 32 &&
+      this.distance < station.at + 8
+    ) {
+      // The points are lying for the running line, so the train is carried
+      // past the yard rather than into it: the load stays on the wagon and
+      // the yard is missed.
+      this.addPenalty(
+        120,
+        `Taken past ${station.name} — the yard points were not set`,
+        true
+      );
+      this.flash('The points are lying for the running line', 'bad');
+      this.departStation();
+      this.distance = station.at + 24;
+      this.speed = Math.max(this.speed, 4);
     } else if (this.stopPhase === 'approach' && remaining < -14) {
       // The platform has gone by without a stand being made, so it is down as
       // missed and the service goes on to the next one. A yard run past
@@ -7064,11 +7266,46 @@ export class DriveScene extends Scene {
     ui.nextDisruption.classList.toggle('sr-shown', disruptionNote !== '');
 
     // The signaller's call, named on the radio until it has been answered.
+    // The ground frame belongs to a goods working: its button is there from
+    // the moment the run starts, and folded away for a passenger service.
+    if (this.ui.groundFrameButton) {
+      this.ui.groundFrameButton.style.display =
+        this.working === 'freight' && this.state !== 'results' ? '' : 'none';
+    }
+
     const call = this.state === 'running' ? this.radio : null;
     ui.radio.classList.toggle('sr-shown', !!call);
     if (call) ui.radioCall.textContent = call.text;
 
     const station = STATIONS[this.stationIndex];
+    // The road lying at the ground frame of the yard ahead, named on the card
+    // the whole way in, so the driver knows whether the points have been
+    // worked before the yard comes up.
+    let frameNote = '';
+    if (this.working === 'freight') {
+      const index = this.yardAhead();
+      if (index >= 0) {
+        const yard = this.yards[index];
+        const road = this.yardPoints[index] || 'running';
+        const at = yard ? Math.round(Math.abs(this.distance - yard.pointsAt)) : 0;
+        const near = this.atGroundFrame(index);
+        frameNote =
+          road === 'dock'
+            ? near
+              ? 'Ground frame · points for the dock road · stop here to work them'
+              : `Ground frame · points for the dock road · ${at} m`
+            : near
+              ? 'Ground frame · points still for the running line · open J to work them'
+              : `Ground frame · points still for the running line · ${at} m`;
+      }
+    }
+    ui.nextFrameRoad.textContent = frameNote;
+    ui.nextFrameRoad.classList.toggle('sr-shown', frameNote !== '');
+    ui.nextFrameRoad.classList.toggle(
+      'sr-goods-wrong',
+      this.working === 'freight' && (this.yardPoints[this.yardAhead()] || 'running') === 'running'
+    );
+
     // The goods workings, named on the card: where the container set is and
     // where the coal rake is, so the freight is read from the card as well as
     // from the signals.

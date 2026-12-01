@@ -161,6 +161,8 @@ export function buildHUD(stations, lines) {
   const nextFreight = make('div', 'sr-next-freight', next, '');
   // The road the box has given the goods working.
   const nextGoodsRoad = make('div', 'sr-next-goods', next, '');
+  // The ground frame at the yard ahead, and which road its points lie for.
+  const nextFrameRoad = make('div', 'sr-next-goods sr-next-frame', next, '');
   // The banker, named while it is waiting at the bank or on the back of the
   // train pushing.
   const nextBanker = make('div', 'sr-next-freight sr-next-banker', next, '');
@@ -267,6 +269,15 @@ export function buildHUD(stations, lines) {
   guardButton.setAttribute('aria-label', "The guard's panel");
   guardButton.title = "The guard's panel";
   make('span', 'sr-view-label', guardButton, 'Guard');
+
+  // The lineside ground frame at the goods yard: the driver works the points
+  // there by hand before drawing in. It belongs to a freight working alone.
+  const groundFrameButton = make('button', 'sr-view-button sr-frame-button', next, '');
+  groundFrameButton.type = 'button';
+  groundFrameButton.setAttribute('aria-label', 'Work the yard points');
+  groundFrameButton.title = 'Work the yard points';
+  make('span', 'sr-view-label', groundFrameButton, 'Yard points');
+  groundFrameButton.style.display = 'none';
 
   // The waiting crowd, and how many of them are aboard.
   const nextPassengers = make('div', 'sr-next-passengers', next, '');
@@ -677,6 +688,32 @@ export function buildHUD(stations, lines) {
     'The relief driver takes the same unit on'
   );
 
+  // The ground frame beside the yard points: a small drawing of the running
+  // line with the yard road trailing off it, a lever for each road, and the
+  // way back to the cab.
+  const groundFrameCard = card('sr-card-box sr-card-ground');
+  make('div', 'sr-picker-kicker', groundFrameCard, 'Lineside ground frame');
+  make('h2', 'sr-card-heading', groundFrameCard, 'The yard points');
+  const groundFrameFrame = make('div', 'sr-box-frame', groundFrameCard);
+  const groundFrameSvg = document.createElementNS(
+    'http://www.w3.org/2000/svg',
+    'svg'
+  );
+  groundFrameSvg.setAttribute('class', 'sr-box-svg');
+  groundFrameSvg.setAttribute('viewBox', '0 0 100 34');
+  groundFrameSvg.setAttribute('preserveAspectRatio', 'none');
+  groundFrameFrame.appendChild(groundFrameSvg);
+  const groundFrameLevers = make('div', 'sr-box-levers', groundFrameCard);
+  const groundFrameNote = make('p', 'sr-card-hint', groundFrameCard, '');
+  const groundFrameBackButton = make(
+    'button',
+    'sr-button',
+    groundFrameCard,
+    'Back to the cab'
+  );
+  groundFrameBackButton.type = 'button';
+  make('p', 'sr-card-hint', groundFrameCard, 'Escape or J closes the frame');
+
   // The signal box at the junction: the whole line drawn across the frame, a
   // lever for the points and one for every signal, and the way back to the
   // desk under them.
@@ -1010,6 +1047,7 @@ export function buildHUD(stations, lines) {
     nextWeather,
     nextFreight,
     nextGoodsRoad,
+    nextFrameRoad,
     nextBanker,
     nextBridge,
     announce,
@@ -1128,6 +1166,12 @@ export function buildHUD(stations, lines) {
     boxLevers,
     boxNote,
     boxBackButton,
+    groundFrameButton,
+    groundFrameCard,
+    groundFrameSvg,
+    groundFrameLevers,
+    groundFrameNote,
+    groundFrameBackButton,
     depotBoxCard,
     depotBoxSvg,
     depotBoxLevers,

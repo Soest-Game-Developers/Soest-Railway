@@ -280,6 +280,9 @@ export function buildHUD(stations, lines) {
   make('span', 'sr-view-label', groundFrameButton, 'Yard points');
   groundFrameButton.style.display = 'none';
 
+  // The connection the guard is holding for, with its countdown.
+  const nextConnection = make('div', 'sr-next-connection', next, '');
+
   // The waiting crowd, and how many of them are aboard.
   const nextPassengers = make('div', 'sr-next-passengers', next, '');
 
@@ -1084,6 +1087,7 @@ export function buildHUD(stations, lines) {
     map,
     modeButton,
     modeLabel,
+    nextConnection,
     nextPassengers,
     radio,
     radioCall,

@@ -120,12 +120,15 @@ export function buildPassengers(stations, options = {}) {
     }
   });
 
+  // The crowd is drawn in instanced meshes with room to spare: people from a
+  // late working join those already waiting at the platform.
+  const capacity = people.length + 12;
   const parts = blockSpecs().map((spec) => {
     const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
     const mesh = new THREE.InstancedMesh(
       spec.geometry,
       material,
-      Math.max(1, people.length)
+      Math.max(1, capacity)
     );
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;
@@ -142,7 +145,7 @@ export function buildPassengers(stations, options = {}) {
       transparent: true,
       depthWrite: false
     }),
-    Math.max(1, people.length)
+    Math.max(1, capacity)
   );
   faceMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   faceMesh.frustumCulled = false;
@@ -153,7 +156,7 @@ export function buildPassengers(stations, options = {}) {
   const bagMesh = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.3, 0.42, 0.2),
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }),
-    Math.max(1, people.length)
+    Math.max(1, capacity)
   );
   bagMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   bagMesh.frustumCulled = false;
@@ -162,7 +165,7 @@ export function buildPassengers(stations, options = {}) {
   const cameraMesh = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.16, 0.12, 0.09),
     new THREE.MeshStandardMaterial({ color: 0x1c2026, roughness: 0.5 }),
-    Math.max(1, people.length)
+    Math.max(1, capacity)
   );
   cameraMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   cameraMesh.frustumCulled = false;
@@ -309,6 +312,46 @@ export function buildPassengers(stations, options = {}) {
         person.yaw = Math.atan2(door.x - person.x, door.z - person.z);
         queue += 1;
       });
+    },
+
+    /// The connection has come in: its passengers appear at the platform
+    /// entrance and start walking toward the open doors, one after another,
+    /// rather than being counted aboard without ever being seen.
+    arriveOnPlatform(stationIndex, count = 4) {
+      const station = stations[stationIndex];
+      if (!station) return;
+      for (let i = 0; i < count; i++) {
+        const behind = 34 + i * 2.1;
+        const point = routePoint(station.at - behind, -3.1 - (i % 2) * 0.8);
+        const person = {
+          station: stationIndex,
+          order: people.length + i,
+          at: station.at,
+          theta: point.theta,
+          x: point.x,
+          y: point.y + PLATFORM_TOP,
+          z: point.z,
+          yaw: -point.theta + Math.PI / 2,
+          state: 'waiting',
+          delay: i * PACE,
+          progress: 0,
+          length: 26 + i * 2.1,
+          from: null,
+          to: null,
+          size: 0.86 + Math.random() * 0.24,
+          bag: Math.random() < 0.38 ? pick(BAGS) : null,
+          camera: false,
+          strollFrom: null,
+          strollTo: null,
+          gait: Math.random() * Math.PI * 2,
+          outfit: 'connection',
+          coat: 0x8a3340,
+          trousers: 0x2b323e,
+          skin: 0xd8b291,
+          hair: 0x2a1d16
+        };
+        people.push(person);
+      }
     },
 
     /// The doors are shut: whoever has not gone through the doorway yet is

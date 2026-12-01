@@ -109,6 +109,11 @@ const MAX_BRAKE_ACCEL = 2.1;
 // 300 km/h, and the older units still cannot pass their own top speed.
 const MAX_SPEED = 84;
 const STOP_TOLERANCE = 6;
+// A connection is held for at most so long, and the bonus is for keeping it
+// rather than taking the train away early.
+const CONNECTION_WAIT = 32;
+const CONNECTION_BONUS = 60;
+const CONNECTION_EARLY_PENALTY = 80;
 
 // The glass the picture is taken through: the tint over it, and the depth of
 // field left behind what the camera is focused on. Both are the picture itself,
@@ -459,6 +464,11 @@ export class DriveScene extends Scene {
     this.whistle = false;
     this.whistlePending = false;
     this.dispatchLeft = 0;
+    // A late working is due at one station of this run: the guard holds the
+    // doors there until it has come in and its people are across.
+    this.connection = null;
+    this.connectionHeld = false;
+    this.connectionLeftEarly = false;
 
     // The time of day, which sets the sky, the colour and strength of the
     // light and how hard the headlights have to work.
@@ -2903,6 +2913,11 @@ export class DriveScene extends Scene {
       this.flash('The right-away has been given', 'info');
       return;
     }
+    if (!this.connectionCleared()) {
+      click();
+      this.flash('The guard is still holding for the connection', 'warn');
+      return;
+    }
 
     this.whistle = true;
     guardWhistleSound();
@@ -3144,7 +3159,16 @@ export class DriveScene extends Scene {
     const count = UNITS.length;
     if (!this.ui.unitRows.length) return;
 
-    this.chosenUnit = ((index % count) + count) % count;
+    // Only the stock that can work the chosen job is pickable: the rows of
+    // the other kind are hidden, and a key cannot step onto one of them.
+    const wanted = ((index % count) + count) % count;
+    const unit = UNITS[wanted];
+    const cargo = (DEPARTURES[this.chosen] || {}).cargo;
+    const fit = (entry) =>
+      cargo ? !entry.seats || Boolean(entry.wagons || entry.flats) : entry.seats > 0;
+    if (unit && !fit(unit)) return;
+
+    this.chosenUnit = wanted;
     this.ui.unitRows.forEach((entry, row) => {
       const picked = row === this.chosenUnit;
       entry.row.classList.toggle('sr-train-chosen', picked);
@@ -3291,6 +3315,11 @@ export class DriveScene extends Scene {
       return;
     }
     if (this.doorsOpen) {
+      if (this.stopPhase === 'stopped' && !this.connectionCleared()) {
+        this.penaliseEarlyDeparture();
+        this.flash('The connection is not in — the guard is holding the doors', 'bad');
+        return;
+      }
       this.doorsOpen = false;
       chime();
       haptic('doorChime');
@@ -3337,6 +3366,7 @@ export class DriveScene extends Scene {
       if (stopped && !this.whistle) {
         this.addPenalty(40, 'Doors shut without the whistle', true);
       }
+      if (stopped && !this.connectionCleared()) this.penaliseEarlyDeparture();
 
       if (stopped) this.departStation();
 
@@ -4362,6 +4392,27 @@ export class DriveScene extends Scene {
     this.jobs = cargo ? 'cargo' : 'passengers';
     if (!silent) click();
 
+    // A goods working is worked by a goods set, and a passenger service by
+    // something that carries people. The picker only offers stock for the
+    // working in hand, so the two cannot be crossed over by accident.
+    const fit = (unit) =>
+      cargo ? !unit.seats || Boolean(unit.wagons || unit.flats) : unit.seats > 0;
+    UNITS.forEach((unit, index) => {
+      this.ui.unitRows[index].row.style.display = fit(unit) ? '' : 'none';
+    });
+    const current = UNITS[this.chosenUnit];
+    if (!current || !fit(current)) {
+      const wanted = cargo
+        ? UNITS.findIndex((unit) => unit.id === (DEPARTURES[this.chosen] || {}).unit)
+        : 0;
+      const fallback = wanted >= 0 ? wanted : UNITS.findIndex((unit) => fit(unit));
+      if (fallback >= 0) {
+        this.chosenUnit = fallback;
+        this.unitIndex = fallback;
+        this.chooseUnit(fallback, true);
+      }
+    }
+
     // Each working is listed where it belongs: a goods working is not offered
     // among the passenger services, or the other way round.
     let first = -1;
@@ -4828,6 +4879,16 @@ export class DriveScene extends Scene {
       return;
     }
 
+    // A held connection is announced as a hold, so the platform is told why
+    // the doors are staying open.
+    if (this.connection) {
+      this.say(
+        `Dames en heren, wij wachten op trein ${this.connection.number}. De deuren blijven open.`,
+        `Ladies and gentlemen, we are waiting for train ${this.connection.number}. The doors remain open.`
+      );
+      return;
+    }
+
     if (this.unit && this.unit.historical) {
       this.say(
         `Dames en heren, de historische trein naar ${terminus} rijdt binnen op spoor ${platform}.`,
@@ -4957,6 +5018,11 @@ export class DriveScene extends Scene {
     }
     this.stopPhase = 'stopped';
 
+    // One station of the day has a connection off a late working: the guard
+    // holds the departure for the people coming across, and will not whistle
+    // them away before the working has arrived.
+    this.setupConnection(station);
+
     // The crowd on the platform, waiting to be taken on.
     this.waiting = station.waiting || 0;
     this.boarded = 0;
@@ -5049,6 +5115,105 @@ export class DriveScene extends Scene {
       }
     }
     return false;
+  }
+
+  // -------------------------------------------------------------------------
+  // the connection: the guard holds the train for a late working
+  // -------------------------------------------------------------------------
+
+  /// One working of the day is booked to arrive late at one station, where
+  /// the driver's own service waits for it. A late arrival picks a station
+  /// that is still to come, so the hold is part of the run rather than a card
+  /// that never comes to anything.
+  setupConnection(station) {
+    this.connection = null;
+    this.connectionHeld = false;
+    this.connectionLeftEarly = false;
+    if (this.mode !== 'service' || this.working === 'freight') return;
+
+    // The hold is made at the first platform that still has a call after it:
+    // a late working is due in while the driver is taking passengers on.
+    if (this.stationIndex !== 0) return;
+
+    // The other working is booked a little after this one, and runs in late.
+    const index = (this.departureIndex + 1) % Math.max(1, DEPARTURES.length);
+    const due = station.due - 18;
+    this.connection = {
+      station: station.name,
+      number: this.workingNumber(index),
+      due,
+      // Seconds until the working is expected, counted down on the card.
+      left: CONNECTION_WAIT,
+      arrived: false,
+      crossed: false
+    };
+    this.flash(
+      `Holding for ${this.connection.number} — the connection is running late`,
+      'warn'
+    );
+    chime();
+  }
+
+  /// The working comes in and its people walk across the platform while the
+  /// doors are still open. The guard gives the whistle only once the last of
+  /// them is aboard.
+  updateConnection(dt) {
+    const hold = this.connection;
+    if (!hold || this.stopPhase !== 'stopped') return;
+
+    hold.left = Math.max(0, hold.left - dt);
+    if (!hold.arrived && hold.left <= 0) {
+      hold.arrived = true;
+      // The late working has drawn in: more people come across than the
+      // platform was already holding, so the boarding takes noticeably longer.
+      this.waiting += 4;
+      this.flash(`${hold.number} is in — four passengers coming across`, 'info');
+      chime();
+      haptic('doorChime');
+      this.crowd.arriveOnPlatform(this.stationIndex, 4);
+      if (this.doorsOpen) {
+        this.crowd.openDoors(this.stationIndex, this.distance - STATIONS[this.stationIndex].at);
+      }
+    }
+    if (hold.arrived && !hold.crossed && this.boarded >= this.waiting) {
+      hold.crossed = true;
+      this.connectionHeld = true;
+      this.flash(`Connection made · +${CONNECTION_BONUS}`, 'good');
+      this.score += CONNECTION_BONUS;
+      this.log.push({ label: `Held the connection at ${hold.station}`, points: CONNECTION_BONUS });
+      successTone();
+      haptic('stationStop');
+    }
+  }
+
+  /// The connection hold for the card: how long is left, and whether the
+  /// guard is still waiting for the working or for its people to cross.
+  connectionNote() {
+    const hold = this.connection;
+    if (!hold || this.stopPhase !== 'stopped') return '';
+    if (hold.crossed) return `Connection made with ${hold.number}`;
+    if (!hold.arrived) {
+      return `Holding for ${hold.number} · ${Math.ceil(hold.left)}s to arrive`;
+    }
+    return `Connection ${hold.number} in · ${Math.max(0, this.waiting - this.boarded)} crossing`;
+  }
+
+  /// The departure is ready only once the connection's people are across.
+  connectionCleared() {
+    const hold = this.connection;
+    return !hold || hold.crossed;
+  }
+
+  /// Leaving before the connection is made costs the run.
+  penaliseEarlyDeparture() {
+    const hold = this.connection;
+    if (!hold || hold.crossed || this.connectionLeftEarly) return;
+    this.connectionLeftEarly = true;
+    this.addPenalty(
+      CONNECTION_EARLY_PENALTY,
+      `Left before ${hold.number} at ${hold.station}`,
+      true
+    );
   }
 
   /// The freight comes to a stand at the dock: the work of loading or
@@ -5169,6 +5334,10 @@ export class DriveScene extends Scene {
   }
 
   departStation() {
+    if (this.connection && this.stopPhase === 'stopped') {
+      this.penaliseEarlyDeparture();
+      this.connection = null;
+    }
     this.load += this.boarded;
     this.stopPhase = 'approach';
     this.stationIndex += 1;
@@ -5262,6 +5431,7 @@ export class DriveScene extends Scene {
   /// crossing, the crowd, the signals and the boat on the river.
   updateWorld(dt) {
     if (this.traffic) this.updateTraffic(dt);
+    this.updateConnection(dt);
     if (this.freight) this.updateFreight(dt);
     this.updateBanker(dt);
     // The cars on the far bank of the river work along under the bridge.
@@ -7542,6 +7712,11 @@ export class DriveScene extends Scene {
         ui.nextDue.className = 'sr-next-due';
       }
 
+      // The guard's hold for a late connection, with the seconds counted down.
+      const connectionNote = this.connectionNote();
+      ui.nextConnection.textContent = connectionNote;
+      ui.nextConnection.classList.toggle('sr-shown', connectionNote !== '');
+
       // The crowd on the platform, and the count as they come aboard. At a
       // goods yard it is the load being handed over that climbs.
       const crowd = this.stopPhase === 'stopped' && this.waiting > 0;
@@ -7609,6 +7784,8 @@ export class DriveScene extends Scene {
       ui.nextDue.className = 'sr-next-due';
       ui.nextPassengers.textContent = '';
       ui.nextPassengers.classList.remove('sr-shown', 'sr-boarded');
+      ui.nextConnection.textContent = '';
+      ui.nextConnection.classList.remove('sr-shown');
       ui.nextBridge.textContent = '';
       ui.nextEvent.textContent = '';
       ui.nextEvent.classList.remove('sr-shown');

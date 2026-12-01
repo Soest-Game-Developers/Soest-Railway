@@ -2468,6 +2468,18 @@ html, body {
 .sr-next-freight.sr-shown { display: block; }
 
 
+/* The connection the guard is holding for, counted down on the card. */
+.sr-next-connection {
+  display: none;
+  margin-top: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #ffd98a;
+}
+
+.sr-next-connection.sr-shown { display: block; }
+
 /* The road the box has given the goods working. */
 .sr-next-goods {
   display: none;

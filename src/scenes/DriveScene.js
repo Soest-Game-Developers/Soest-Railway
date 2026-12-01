@@ -636,6 +636,11 @@ export class DriveScene extends Scene {
     this.boxHolds = new Map();
     this.boxPunished = new Set();
     this.boxRoad = 0;
+    // The train register: each working entered as it passes the box, newest
+    // at the bottom of the page.
+    this.trainRegister = [];
+    this.registerOpen = false;
+    this.registerWritten = new Set();
     // The box at the terminus: the yard road the unit is being put away on,
     // and the signal over it, which is set by hand from the frame.
     this.depotBoxOpen = false;
@@ -1054,6 +1059,8 @@ export class DriveScene extends Scene {
       this.openSignalBox();
     });
     this.ui.boxBackButton.addEventListener('click', () => this.closeSignalBox());
+    this.ui.registerButton.addEventListener('click', () => this.openRegister());
+    this.ui.registerBackButton.addEventListener('click', () => this.closeRegister());
     // The box at the terminus, from the pause card.
     this.ui.depotBoxButton.addEventListener('click', () => {
       this.resume();
@@ -1533,6 +1540,14 @@ export class DriveScene extends Scene {
       // Either box is left with the Escape.
       if (this.depotBoxOpen) {
         if (code === 'Escape') this.closeDepotBox();
+        return;
+      }
+      if (this.registerOpen) {
+        if (code === 'Escape' || code === 'Backslash' || code === 'Enter') {
+          this.closeRegister();
+        } else if (code === 'KeyO' && this.telephone) {
+          this.answerTelephone();
+        }
         return;
       }
       if (this.boxOpen) {
@@ -3621,9 +3636,145 @@ export class DriveScene extends Scene {
 
   closeSignalBox() {
     if (!this.boxOpen) return;
+    if (this.registerOpen) this.closeRegister();
     this.boxOpen = false;
     this.ui.boxCard.style.display = 'none';
     click();
+  }
+
+  /// The box's register: a page in the box where every working that passes
+  /// the junction is written down with its number, the time it went by and
+  /// the road it took. It can be read back from the frame at any time.
+  openRegister() {
+    if (!this.boxOpen || this.registerOpen) return;
+    if (this.telephone) this.answerTelephone();
+    this.registerOpen = true;
+    this.ui.registerCard.style.display = 'flex';
+    this.renderRegister();
+    click();
+  }
+
+  closeRegister() {
+    if (!this.registerOpen) return;
+    this.registerOpen = false;
+    this.ui.registerCard.style.display = 'none';
+    click();
+  }
+
+  /// The road a working took through the junction, in the box's own words.
+  registerRoad(entry) {
+    return entry.road === 'loop'
+      ? 'the loop'
+      : entry.road === 'branch'
+        ? 'the other road'
+        : 'the running line';
+  }
+
+  /// Writes one working into the register, once only, as it clears the box.
+  writeRegister(key, number, road, clock) {
+    if (this.registerWritten.has(key)) return;
+    this.registerWritten.add(key);
+    this.trainRegister.push({
+      number: String(number),
+      road,
+      clock: clock === undefined ? this.serviceStart + this.clock : clock,
+      mine: key === 'mine'
+    });
+    if (this.registerOpen) this.renderRegister();
+  }
+
+  /// One frame of the day at the box: each working is entered as it passes
+  /// the junction at 400 m, including the driver's own service.
+  updateRegister() {
+    if (this.state !== 'running') return;
+    const passed = 400;
+    if (this.registerLastDistance === undefined && this.freight) {
+      // The coal rake went by before the driver took charge, so its line in
+      // the book is backdated from where it stands now and how fast it came.
+      const rake = this.freight.loop;
+      const ago = Math.max(0, rake.distance - passed) / rake.speed;
+      this.writeRegister(
+        'rake',
+        'coal rake',
+        this.goodsRoad === 'loop' ? 'loop' : 'running',
+        Math.max(0, this.serviceStart - ago)
+      );
+    }
+    const previous = this.registerLastDistance === undefined
+      ? this.distance
+      : this.registerLastDistance;
+    this.registerLastDistance = this.distance;
+    if (previous >= passed || this.distance < passed) return;
+
+    // The driver's working, with the road the points were lying for it.
+    this.writeRegister(
+      'mine',
+      this.departureNumber || this.workingNumber(this.departureIndex),
+      this.boxRoad === 0 ? 'running' : 'loop',
+      this.serviceStart + this.clock
+    );
+
+    if (!this.traffic) return;
+
+    // The coal rake on the loop road, and the container set and the two
+    // passenger workings on the far road: each is written when it passes.
+    const traffic = this.traffic;
+    if (this.freight && this.freight.loop.phase !== 'run') {
+      this.writeRegister('rake', 'coal rake', 'loop');
+    }
+    if (this.freight && this.freight.passing.distance < passed) {
+      this.writeRegister('containers', 'container set', 'branch');
+    }
+    traffic.passers.forEach((car, index) => {
+      if (car.distance < passed) {
+        this.writeRegister(`passer${index}`, this.workingNumber(index + 1), 'branch');
+      }
+    });
+    if (traffic.ahead.distance < passed) {
+      this.writeRegister('ahead', this.workingNumber(4), 'branch');
+    }
+    if (traffic.branch.distance < passed) {
+      this.writeRegister('branch', this.workingNumber(5), 'branch');
+    }
+  }
+
+  /// The ruled page: the time on the left, the number and the road across the
+  /// middle, with the newest entry at the bottom.
+  renderRegister() {
+    const ui = this.ui;
+    ui.registerRows.replaceChildren();
+
+    const heading = document.createElement('div');
+    heading.className = 'sr-register-row sr-register-head';
+    for (const label of ['Time', 'Working', 'Road taken']) {
+      const cell = document.createElement('span');
+      cell.textContent = label;
+      heading.append(cell);
+    }
+    ui.registerRows.append(heading);
+
+    if (!this.trainRegister.length) {
+      const empty = document.createElement('div');
+      empty.className = 'sr-register-empty';
+      empty.textContent = 'No working has passed the box yet.';
+      ui.registerRows.append(empty);
+    }
+
+    for (const entry of this.trainRegister) {
+      const row = document.createElement('div');
+      row.className = `sr-register-row${entry.mine ? ' sr-register-mine' : ''}`;
+      const time = document.createElement('span');
+      time.textContent = formatClock(entry.clock);
+      const number = document.createElement('span');
+      number.textContent = entry.number;
+      const road = document.createElement('span');
+      road.textContent = this.registerRoad(entry);
+      row.append(time, number, road);
+      ui.registerRows.append(row);
+    }
+
+    ui.registerNote.textContent =
+      `${this.trainRegister.length} working${this.trainRegister.length === 1 ? '' : 's'} entered · the page is written as each one passes the box`;
   }
 
   /// The frame is drawn as the box is opened and as a lever is pulled: the
@@ -4320,6 +4471,8 @@ export class DriveScene extends Scene {
 
   pause() {
     if (this.state !== 'running') return;
+    if (this.registerOpen) this.closeRegister();
+    if (this.boxOpen) this.closeSignalBox();
     if (this.groundFrameOpen) this.closeGroundFrame();
     this.state = 'paused';
     this.keys.clear();
@@ -4368,6 +4521,8 @@ export class DriveScene extends Scene {
   finish() {
     if (this.state === 'results') return;
     this.state = 'results';
+    if (this.registerOpen) this.closeRegister();
+    if (this.boxOpen) this.closeSignalBox();
     if (this.groundFrameOpen) this.closeGroundFrame();
     quietStation();
     this.ui.announce.style.display = 'none';
@@ -5080,6 +5235,7 @@ export class DriveScene extends Scene {
       }
       this.updateSparks(dt);
       this.updateSteam(dt);
+      this.updateRegister();
       this.updateWorld(dt);
       this.updateTutorial();
     } else if (this.state === 'crash') {

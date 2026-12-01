@@ -202,7 +202,8 @@ export function buildHUD(stations, lines) {
     'pause',
     'eye-off',
     'eye',
-    'phone'
+    'phone',
+    'notebook-pen'
   ]);
   // The way out of the run on a screen with no keyboard: the pause card is
   // one press away from the desk.
@@ -727,9 +728,31 @@ export function buildHUD(stations, lines) {
   boxSvg.setAttribute('preserveAspectRatio', 'none');
   boxFrame.appendChild(boxSvg);
   const boxLevers = make('div', 'sr-box-levers', boxCard);
+  // The register: a page under the frame, ruled off, where the working of the
+  // day is written as it goes past the box.
+  const registerButton = make('button', 'sr-view-button sr-register-button', boxCard, '');
+  registerButton.type = 'button';
+  registerButton.setAttribute('aria-label', 'Open the train register');
+  registerButton.title = 'Train register';
+  make('span', 'sr-view-label', registerButton, 'Train register');
   const boxNote = make('p', 'sr-card-hint', boxCard, '');
   const boxBackButton = make('button', 'sr-button', boxCard, 'Back to the desk');
   boxBackButton.type = 'button';
+
+  const registerCard = card('sr-card-box sr-card-register');
+  make('div', 'sr-picker-kicker', registerCard, 'Signal box · Utrecht');
+  make('h2', 'sr-card-heading', registerCard, 'Train register');
+  make(
+    'p',
+    'sr-card-hint',
+    registerCard,
+    'Every working past the box, written as it goes by'
+  );
+  const registerPage = make('div', 'sr-register-page', registerCard);
+  const registerRows = make('div', 'sr-register-rows', registerPage);
+  const registerNote = make('p', 'sr-card-hint', registerCard, '');
+  const registerBackButton = make('button', 'sr-button', registerCard, 'Back to the frame');
+  registerBackButton.type = 'button';
 
   // The box at the terminus: the yard on its own frame, with its own levers
   // for the depot roads and the signals over them.
@@ -1166,6 +1189,11 @@ export function buildHUD(stations, lines) {
     boxLevers,
     boxNote,
     boxBackButton,
+    registerButton,
+    registerCard,
+    registerRows,
+    registerNote,
+    registerBackButton,
     groundFrameButton,
     groundFrameCard,
     groundFrameSvg,

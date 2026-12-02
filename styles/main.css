@@ -2468,6 +2468,18 @@ html, body {
 .sr-next-freight.sr-shown { display: block; }
 
 
+/* The guard, walking the platform before the right-away. */
+.sr-next-guard {
+  display: none;
+  margin-top: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #b9e2c4;
+}
+
+.sr-next-guard.sr-shown { display: block; }
+
 /* The connection the guard is holding for, counted down on the card. */
 .sr-next-connection {
   display: none;

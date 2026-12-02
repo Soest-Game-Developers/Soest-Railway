@@ -283,6 +283,9 @@ export function buildHUD(stations, lines) {
   // The connection the guard is holding for, with its countdown.
   const nextConnection = make('div', 'sr-next-connection', next, '');
 
+  // The guard, and where he is on the platform while he walks the train.
+  const nextGuard = make('div', 'sr-next-guard', next, '');
+
   // The waiting crowd, and how many of them are aboard.
   const nextPassengers = make('div', 'sr-next-passengers', next, '');
 
@@ -1088,6 +1091,7 @@ export function buildHUD(stations, lines) {
     modeButton,
     modeLabel,
     nextConnection,
+    nextGuard,
     nextPassengers,
     radio,
     radioCall,

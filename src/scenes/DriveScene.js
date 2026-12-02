@@ -10,6 +10,7 @@ import {
   STATIONS,
   DEPARTURES,
   RAIL_TOP,
+  PLATFORM_TOP,
   ROUTE_END,
   BUFFER_STOP_AT,
   WEATHERS,
@@ -35,6 +36,7 @@ import { drawSeason, weatherIdFor } from '../season.js';
 import { buildCab, CAB_FLOOR_Y, EYE_Y, EYE_Z, EYE_PITCH } from '../cab.js';
 import { buildTrain, saloonSpan } from '../train.js';
 import { buildPassengers } from '../passenger.js';
+import { buildPerson } from '../person.js';
 import { buildRainfall, buildSnowfall, buildLeaffall } from '../rainfall.js';
 import { recordRun } from '../scores.js';
 import { recordLog, readLog } from '../log.js';
@@ -114,6 +116,13 @@ const STOP_TOLERANCE = 6;
 const CONNECTION_WAIT = 32;
 const CONNECTION_BONUS = 60;
 const CONNECTION_EARLY_PENALTY = 80;
+// A busy platform is one the guard walks: a crowd of this many or more he
+// steps down to look along the train before he gives the right-away.
+const GUARD_WALK_CROWD = 8;
+// The walk is the length of the train each way, at a brisk pace: long enough
+// to be waited for, short enough not to hold the platform all day.
+const GUARD_WALK_SECONDS = 7.5;
+const GUARD_OUTSIDE_PENALTY = 60;
 
 // The glass the picture is taken through: the tint over it, and the depth of
 // field left behind what the camera is focused on. Both are the picture itself,
@@ -469,6 +478,9 @@ export class DriveScene extends Scene {
     this.connection = null;
     this.connectionHeld = false;
     this.connectionLeftEarly = false;
+    // The guard on the platform: on a busy stop he steps down and walks the
+    // length of the train before he gives the right-away.
+    this.guardWalk = null;
 
     // The time of day, which sets the sky, the colour and strength of the
     // light and how hard the headlights have to work.
@@ -858,6 +870,32 @@ export class DriveScene extends Scene {
       historical: Boolean(this.unit && this.unit.historical)
     });
     this.root.add(this.crowd.group);
+
+    // The guard himself, in his uniform with his flag: he stands on the
+    // platform at a busy stop, walking the length of the train, and is not in
+    // the picture while he is aboard.
+    const guardModel = buildPerson({
+      coat: 0x1f3350,
+      trousers: 0x1a222c,
+      skin: 0xe8c3a0,
+      hair: 0x2a1d16
+    });
+    const guardVest = new THREE.Mesh(
+      new THREE.BoxGeometry(0.56, 0.52, 0.36),
+      new THREE.MeshStandardMaterial({ color: 0xd8e24a, roughness: 0.85 })
+    );
+    guardVest.position.set(0, 1.08, 0);
+    guardModel.add(guardVest);
+    const guardFlag = new THREE.Mesh(
+      new THREE.BoxGeometry(0.3, 0.22, 0.04),
+      new THREE.MeshStandardMaterial({ color: 0x2f9a45, roughness: 0.8 })
+    );
+    guardFlag.position.set(0.34, 1.5, 0.06);
+    guardModel.add(guardFlag);
+    guardModel.visible = false;
+    this.root.add(guardModel);
+    this.guardModel = guardModel;
+    this.guardFlag = guardFlag;
 
     // Rain, snow or leaves falling past the train, whichever the day is doing.
     this.rainfall = buildRainfall();
@@ -2918,6 +2956,24 @@ export class DriveScene extends Scene {
       this.flash('The guard is still holding for the connection', 'warn');
       return;
     }
+    // A busy platform is walked before the right-away, even if the whistle is
+    // asked for before he has stepped down.
+    const atStation = STATIONS[this.stationIndex];
+    if (
+      !this.guardWalk &&
+      this.mode === 'service' &&
+      atStation &&
+      (atStation.waiting || 0) >= GUARD_WALK_CROWD
+    ) {
+      this.startGuardWalk(atStation);
+      this.flash('The guard steps down to walk the train', 'info');
+      return;
+    }
+    if (!this.guardAboard()) {
+      click();
+      this.flash('The guard is still out on the platform', 'warn');
+      return;
+    }
 
     this.whistle = true;
     guardWhistleSound();
@@ -3315,6 +3371,13 @@ export class DriveScene extends Scene {
       return;
     }
     if (this.doorsOpen) {
+      if (this.stopPhase === 'stopped' && !this.guardAboard()) {
+        this.addPenalty(
+          GUARD_OUTSIDE_PENALTY,
+          'Doors shut with the guard still on the platform',
+          true
+        );
+      }
       if (this.stopPhase === 'stopped' && !this.connectionCleared()) {
         this.penaliseEarlyDeparture();
         this.flash('The connection is not in — the guard is holding the doors', 'bad');
@@ -5017,6 +5080,9 @@ export class DriveScene extends Scene {
       return;
     }
     this.stopPhase = 'stopped';
+    // The guard is aboard until the platform is worked and he steps down.
+    this.guardWalk = null;
+    if (this.guardModel) this.guardModel.visible = false;
 
     // One station of the day has a connection off a late working: the guard
     // holds the departure for the people coming across, and will not whistle
@@ -5115,6 +5181,84 @@ export class DriveScene extends Scene {
       }
     }
     return false;
+  }
+
+  // -------------------------------------------------------------------------
+  // the guard on the platform: the walk along the train before the right-away
+  // -------------------------------------------------------------------------
+
+  /// At a busy platform the guard steps down once the crowd is aboard and
+  /// walks the length of the train, checking the doors and the platform edge.
+  /// He gives the right-away only when he is back in the cab.
+  startGuardWalk(station) {
+    if (this.guardWalk || this.mode !== 'service' || this.working === 'freight') return;
+    if (!station) return;
+    this.guardWalk = {
+      station: station.name,
+      // 0 at the nose, 1 at the tail, and back again: the walk is his own
+      // length of the platform rather than a fixed pause.
+      progress: 0,
+      direction: 1,
+      done: false
+    };
+    this.flash('The guard is stepping down to walk the train', 'info');
+    chime();
+    haptic('tick');
+  }
+
+  /// One frame of the walk: the guard goes down the platform along the train
+  /// and comes back, his step swinging as he goes.
+  updateGuardWalk(dt) {
+    const walk = this.guardWalk;
+    if (!walk) return;
+
+    const span = Math.max(6, this.formationLength() + 6);
+    walk.progress += (walk.direction * dt) / GUARD_WALK_SECONDS;
+
+    if (walk.progress >= 1 && walk.direction > 0) {
+      walk.progress = 1;
+      walk.direction = -1;
+      this.flash('The guard is coming back along the platform', 'info');
+    } else if (walk.progress <= 0 && walk.direction < 0) {
+      walk.progress = 0;
+      walk.direction = 0;
+      walk.done = true;
+      this.guardModel.visible = false;
+      this.flash('The guard is back aboard — the right-away is yours', 'good');
+      chime();
+      haptic('doorChime');
+      return;
+    }
+
+    if (walk.direction === 0) return;
+
+    // Where he is on the platform: down the side of the train, from the nose
+    // at the cab to the tail, a little in from the edge.
+    const at = this.distance + 1 - walk.progress * span;
+    const point = routePoint(at, -2.7, PLATFORM_TOP);
+    this.guardModel.visible = true;
+    this.guardModel.position.set(point.x, point.y, point.z);
+    // He faces the way he is walking: down the train, then back to the cab.
+    this.guardModel.rotation.y =
+      -point.theta + (walk.direction > 0 ? Math.PI : 0);
+    this.guardModel.userData.setGait(this.time * 7.5);
+    if (this.guardFlag) this.guardFlag.rotation.z = Math.sin(this.time * 4) * 0.2;
+  }
+
+  /// Where the guard is, for the next-stop card.
+  guardNote() {
+    const walk = this.guardWalk;
+    if (!walk) return '';
+    if (walk.done) return 'Guard back aboard';
+    if (walk.direction > 0) {
+      return `Guard walking the platform · ${Math.round(walk.progress * 100)}% along the train`;
+    }
+    return 'Guard coming back along the platform';
+  }
+
+  /// The right-away waits for the guard to be back aboard.
+  guardAboard() {
+    return !this.guardWalk || this.guardWalk.done;
   }
 
   // -------------------------------------------------------------------------
@@ -5334,6 +5478,8 @@ export class DriveScene extends Scene {
   }
 
   departStation() {
+    this.guardWalk = null;
+    if (this.guardModel) this.guardModel.visible = false;
     if (this.connection && this.stopPhase === 'stopped') {
       this.penaliseEarlyDeparture();
       this.connection = null;
@@ -5432,6 +5578,7 @@ export class DriveScene extends Scene {
   updateWorld(dt) {
     if (this.traffic) this.updateTraffic(dt);
     this.updateConnection(dt);
+    this.updateGuardWalk(dt);
     if (this.freight) this.updateFreight(dt);
     this.updateBanker(dt);
     // The cars on the far bank of the river work along under the bridge.
@@ -6995,6 +7142,11 @@ export class DriveScene extends Scene {
         if (this.boarded >= this.waiting) {
           this.flash(`All ${this.waiting} aboard — close the doors`, 'good');
           haptic('doorChime');
+          // A busy platform is one the guard walks before the right-away.
+          const station = STATIONS[this.stationIndex];
+          if (station && (station.waiting || 0) >= GUARD_WALK_CROWD) {
+            this.startGuardWalk(station);
+          }
         }
       }
     }
@@ -7717,6 +7869,11 @@ export class DriveScene extends Scene {
       ui.nextConnection.textContent = connectionNote;
       ui.nextConnection.classList.toggle('sr-shown', connectionNote !== '');
 
+      // Where the guard is while he walks the platform.
+      const guardNote = this.guardNote();
+      ui.nextGuard.textContent = guardNote;
+      ui.nextGuard.classList.toggle('sr-shown', guardNote !== '');
+
       // The crowd on the platform, and the count as they come aboard. At a
       // goods yard it is the load being handed over that climbs.
       const crowd = this.stopPhase === 'stopped' && this.waiting > 0;
@@ -7786,6 +7943,8 @@ export class DriveScene extends Scene {
       ui.nextPassengers.classList.remove('sr-shown', 'sr-boarded');
       ui.nextConnection.textContent = '';
       ui.nextConnection.classList.remove('sr-shown');
+      ui.nextGuard.textContent = '';
+      ui.nextGuard.classList.remove('sr-shown');
       ui.nextBridge.textContent = '';
       ui.nextEvent.textContent = '';
       ui.nextEvent.classList.remove('sr-shown');

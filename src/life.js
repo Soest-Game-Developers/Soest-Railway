@@ -16,7 +16,7 @@ function figure(index) {
 }
 
 
-export function buildLife(stations, crossing) {
+export function buildLife(stations, crossing, crossingAt = 250) {
   const group = new THREE.Group();
 
   // --- the forecourt road past each station ------------------------------
@@ -83,6 +83,10 @@ export function buildLife(stations, crossing) {
   let barriersOpen = false;
   let flashClock = 0;
   let ringing = false;
+  /// How the crossing is being worked: by itself as the train comes up to it,
+  /// or by hand from the frame — `down` while the barriers are across the
+  /// road, and `up` once the lever has put them back.
+  let control = 'auto';
 
   return {
     group,
@@ -90,6 +94,39 @@ export function buildLife(stations, crossing) {
     /// Whether the crossing is warning: the lamps flash and the bell rings.
     get ringing() {
       return ringing;
+    },
+
+    /// Whether the barriers are down across the road.
+    get crossingDown() {
+      return !barriersOpen;
+    },
+
+    /// The crossing worked by hand: the barriers are dropped, the red lamps
+    /// flash before the train reaches the crossing and the road is held. The
+    /// road is only clear to shut it on when no car of the queue is on it.
+    lower() {
+      const occupied = queue.some(
+        (entry) => entry.model.group.visible && Math.abs(entry.x) < 18
+      );
+      control = 'down';
+      barriersOpen = false;
+      ringing = true;
+      return !occupied;
+    },
+
+    /// The barriers put back up once the train has cleared the crossing, but
+    /// not while it is still on it: the lever will not answer for that.
+    raise(trainDistance) {
+      if (
+        trainDistance > crossingAt - 80 &&
+        trainDistance < crossingAt + 95
+      ) {
+        return false;
+      }
+      control = 'up';
+      barriersOpen = true;
+      ringing = false;
+      return true;
     },
 
     /// One frame of the life about the line: the cars and the people go
@@ -165,11 +202,20 @@ export function buildLife(stations, crossing) {
 
       if (!crossing) return;
 
-      // The crossing is closed for the train as it comes up to it, and the
-      // road runs again once it has gone through: the queue waits with its
-      // brake lights on, and then draws away.
-      const gap = playerDistance - 250;
-      if (!barriersOpen && gap >= 40) {
+      // Worked by hand from the frame, the crossing follows the lever rather
+      // than the train: the red lamps flash while it is down and go out as the
+      // barriers come up. By itself, it closes for the train as it comes up to
+      // it and the road runs again once it has gone through: the queue waits
+      // with its brake lights on, and then draws away.
+      const gap = playerDistance - crossingAt;
+      if (control === 'down') {
+        barriersOpen = false;
+        ringing = true;
+      } else if (control === 'up') {
+        barriersOpen = true;
+        ringing = false;
+        if (gap > 40) control = 'auto';
+      } else if (!barriersOpen && gap >= 40) {
         barriersOpen = true;
         ringing = false;
         queue.forEach((entry, index) => {
@@ -177,7 +223,9 @@ export function buildLife(stations, crossing) {
         });
       }
 
-      ringing = !barriersOpen && gap > -280 && gap < 40;
+      if (control === 'auto') {
+        ringing = !barriersOpen && gap > -280 && gap < 40;
+      }
 
       // The lamps flash on the posts while it is warning, and go out once
       // the barriers are up.

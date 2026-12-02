@@ -714,7 +714,14 @@ export class DriveScene extends Scene {
     this.lampGlow.visible = time.lampGlow;
     this.signals = world.signals;
     // The life about the stations and the crossing, which works by itself.
-    this.life = buildLife(STATIONS, world.crossing);
+    // The crossing is worked from the box as well as by itself, so the life is
+    // given the metre it actually stands at on this line.
+    this.crossingPunished = false;
+    this.life = buildLife(
+      STATIONS,
+      world.crossing,
+      this.landmarks.crossing ? this.landmarks.crossing.at : 250
+    );
     this.root.add(this.life.group);
     // On a day the line is under snow the permanent-way crew come out with the
     // plough: men in orange at the platform ends and at the crossing, working
@@ -4022,6 +4029,17 @@ export class DriveScene extends Scene {
         () => this.releaseRake()
       );
     }
+    // The level crossing, worked by hand from the frame: the barriers are
+    // dropped before the train comes up to them and put back once it is through.
+    if (this.landmarks.crossing && this.life) {
+      const down = this.life.crossingDown;
+      lever(
+        number++,
+        down ? 'Crossing · barriers down' : 'Crossing · barriers up',
+        down,
+        () => this.pullCrossingLever()
+      );
+    }
     this.signals.forEach((signal, index) => {
       const clear = this.boxHolds.get(index) === 'clear';
       lever(
@@ -4036,7 +4054,7 @@ export class DriveScene extends Scene {
 
     ui.boxNote.textContent = this.freight
       ? 'The points are set for the road you are working · the goods road takes the freight into the loop · the loop points go back behind your train to let the rake out · the levers under them are the signals, worked by the digits'
-      : 'The points are set for the road you are working · the levers under them are the signals';
+      : 'The points are set for the road you are working · the levers under them are the signals · the crossing is worked by hand';
   }
 
   /// A lever on the frame, worked by the digit that stands against it: 1 is
@@ -4045,6 +4063,40 @@ export class DriveScene extends Scene {
     if (!this.boxOpen) return;
     const action = this.boxLeverActions && this.boxLeverActions[index];
     if (action) action();
+  }
+
+  /// The lever for the level crossing: it drops the barriers by hand before
+  /// the train comes up to them and puts them back once it has gone through.
+  /// Shutting them on a car on the road, or leaving them down behind the
+  /// train, costs the run.
+  pullCrossingLever() {
+    if (!this.life) return;
+    if (this.life.crossingDown) {
+      if (!this.life.raise(this.distance)) {
+        this.flash(
+          'The barriers will not come up · the train is on the crossing',
+          'bad'
+        );
+        switchClunk();
+        this.renderSignalBox();
+        return;
+      }
+      this.crossingPunished = false;
+      this.flash('The barriers are up · the road is running again', 'good');
+    } else {
+      if (this.life.lower()) {
+        this.flash('The barriers are down · the road is held before the train', 'good');
+      } else {
+        this.flash('The barriers came down on the road · a car was on it', 'bad');
+        if (!this.boxPunished.has('crossing-road')) {
+          this.boxPunished.add('crossing-road');
+          this.addPenalty(50, 'Dropped the barriers on the road', true);
+        }
+      }
+    }
+    switchClunk();
+    haptic('switchClick');
+    this.renderSignalBox();
   }
 
   /// The loop points come back behind the train and the signal is off for the
@@ -5599,6 +5651,19 @@ export class DriveScene extends Scene {
     // and its crane slews over the houses it is raising.
     if (this.district) this.district.update(dt);
     this.life.update(dt, this.distance);
+    // The barriers are left down across the road after the train has gone
+    // through: the lever on the frame was never put back for the road.
+    const crossingAt = this.landmarks.crossing ? this.landmarks.crossing.at : null;
+    if (
+      this.life.crossingDown &&
+      crossingAt !== null &&
+      this.distance > crossingAt + 70 &&
+      !this.crossingPunished
+    ) {
+      this.crossingPunished = true;
+      this.addPenalty(60, 'Left the barriers down behind the train', true);
+      this.flash('Left the crossing down · the road is held up behind us', 'bad');
+    }
     // The crew with the plough, working their shovels along the platforms and
     // at the crossing, and leaving what they clear clear behind the train.
     if (this.ploughCrew) this.ploughCrew.update(dt, this.distance, this.crewCleared);

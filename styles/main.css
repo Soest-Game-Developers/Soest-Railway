@@ -747,6 +747,69 @@ html, body {
 /* The map of the line, under the next stop's other controls. */
 .sr-map-button { background-image: var(--icon-map); }
 
+/* The cab departures, which sits beside the map on the desk. */
+.sr-departures-button { margin-top: 0; background-image: var(--icon-map); }
+
+/* The card of the day's workings, and the rows read down it: the hour at the
+   left, the working across the middle and its platform on the right, the one the
+   signaller has changed in amber. */
+.sr-cab-departures {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(520px, 92%);
+  margin: 10px 0 6px;
+}
+
+.sr-cab-departure {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: baseline;
+  column-gap: 14px;
+  padding: 12px 16px;
+  border: 1px solid rgba(120, 172, 226, 0.26);
+  border-radius: 12px;
+  background: rgba(12, 22, 36, 0.86);
+  text-align: left;
+}
+
+.sr-cab-hour {
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #eaf6ff;
+}
+
+.sr-cab-workings {
+  font-size: 14px;
+  font-weight: 600;
+  color: #cfe6ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sr-cab-platform {
+  justify-self: end;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #93a9c0;
+}
+
+/* The platform the signaller has changed is read in amber, as it is on the
+   next-stop card. */
+.sr-cab-departure.sr-cab-changed {
+  border-color: rgba(255, 176, 32, 0.5);
+  background: rgba(58, 42, 16, 0.55);
+}
+
+.sr-cab-departure.sr-cab-changed .sr-cab-platform {
+  color: #ffc04a;
+}
+
 /* A phone's panel is narrow, so the plan is drawn with larger figures on it,
    which the panel scales back down to where they can be read. */
 @media (max-width: 720px) {

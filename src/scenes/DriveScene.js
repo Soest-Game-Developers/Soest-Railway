@@ -1138,6 +1138,11 @@ export class DriveScene extends Scene {
     // The map is unfolded with the button or the M, and a tap on the map
     // itself folds it away again.
     this.ui.mapButton.addEventListener('click', () => this.toggleMap());
+    // The cab departures, opened from the desk beside the map.
+    this.departuresOpen = false;
+    this.departuresClock = -60;
+    this.ui.departuresButton.addEventListener('click', () => this.toggleDepartures());
+    this.ui.departuresBack.addEventListener('click', () => this.closeDepartures());
     this.ui.map.element.addEventListener('click', () => this.setMapOpen(false));
     this.ui.modeButton.addEventListener('click', () => this.cycleDriveMode());
     this.ui.radioButton.addEventListener('click', () => this.answerRadio());
@@ -1690,11 +1695,15 @@ export class DriveScene extends Scene {
         case 'Space': this.startHorn(); break;
         case 'Escape':
         case 'KeyP':
-          // The card and the map are folded away before the run is paused.
+          // The cards are folded away before the run is paused.
           if (this.driverOpen) this.closeDriverCard();
+          else if (this.departuresOpen) this.closeDepartures();
           else if (this.ui.map && this.ui.map.isOpen) this.setMapOpen(false);
           else this.pause();
           break;
+        // The departures card, opened on the desk beside the map.
+        case 'Digit3':
+        case 'Numpad3': this.toggleDepartures(); break;
         default: break;
       }
     };
@@ -1852,6 +1861,74 @@ export class DriveScene extends Scene {
     if (!this.ui || !this.ui.map) return;
     click();
     this.setMapOpen(!this.ui.map.isOpen);
+  }
+
+  /// The card of the day's workings, opened from beside the map: the next
+  /// few departures with their hour, number, destination and platform, read
+  /// from the service the driver took rather than out of the window. The
+  /// platform the signaller has changed is shown in amber.
+  toggleDepartures() {
+    click();
+    if (this.departuresOpen) this.closeDepartures();
+    else this.openDepartures();
+  }
+
+  openDepartures() {
+    if (this.state !== 'running' && this.state !== 'paused') return;
+    this.departuresOpen = true;
+    this.departuresClock = -60;
+    this.ui.departuresCard.style.display = 'flex';
+    this.renderDepartures();
+  }
+
+  closeDepartures() {
+    if (!this.departuresOpen) return;
+    this.departuresOpen = false;
+    this.ui.departuresCard.style.display = 'none';
+    click();
+  }
+
+  /// What the card shows: the workings still to go, in the hour they leave,
+  /// each with the unit working it and where it is going, and the platform
+  /// it leaves from. The one the signaller has changed is shown in amber.
+  renderDepartures() {
+    if (!this.departuresOpen) return;
+    const now = this.serviceStart + this.clock;
+    const workings = DEPARTURES.slice().sort((a, b) => a.start - b.start);
+    // The next workings of the day. Once the last of them has gone the card
+    // runs on from the start of the day, so it is never bare and never short.
+    const ahead = workings.findIndex((entry) => entry.start >= now);
+    const first = ahead < 0 ? 0 : ahead;
+    const rows = [];
+    for (let i = 0; i < 4 && i < workings.length; i++) {
+      rows.push(workings[(first + i) % workings.length]);
+    }
+
+    rows.forEach((entry, index) => {
+      const entries = this.ui.departuresRows[index];
+      // The stop a working calls at first, which is where its platform is.
+      const first = entry.calls && entry.calls.length ? entry.calls[0] : 0;
+      const station = STATIONS[first] || STATIONS[0];
+      const platform = this.platformOf(first);
+      const changed = Boolean(
+        this.radioPlatform && this.radioPlatform.index === first
+      );
+      const unit = UNITS.find((one) => one.id === entry.unit);
+      // The hour the working leaves, to the minute.
+      entries.hour.textContent = formatClock(entry.start).slice(0, 5);
+      entries.workings.textContent = entry.number
+        ? `Trein ${entry.number} · ${entry.destination || lineName().split('–').pop().trim()}`
+        : entry.cargo
+          ? `Goods · ${entry.cargo}`
+          : unit
+            ? `${unit.name} · ${STATIONS[STATIONS.length - 1].name}`
+            : 'Working';
+      entries.platform.textContent = `Platform ${platform}`;
+      entries.row.classList.toggle('sr-cab-changed', changed);
+    });
+    for (let index = rows.length; index < this.ui.departuresRows.length; index++) {
+      this.ui.departuresRows[index].row.style.display = 'none';
+    }
   }
 
   /// What the map shows while it is unfolded: the train the driver has, and
@@ -8025,6 +8102,13 @@ export class DriveScene extends Scene {
       ui.nextBridge.textContent = '';
       ui.nextEvent.textContent = '';
       ui.nextEvent.classList.remove('sr-shown');
+    }
+
+    // The departures are kept up to date while the card is up, so the
+    // signaller's change and the hour it shows are never stale.
+    if (this.departuresOpen && this.clock - this.departuresClock > 20) {
+      this.departuresClock = this.clock;
+      this.renderDepartures();
     }
 
     // While a card is up the driving layer is out of the way, every frame:

@@ -39,7 +39,7 @@ file it needs, including the Three.js build, is in this folder.
 | Q | answer the AWS alarm (the reverser when it is quiet) |
 | H / B | high and low horn |
 | G | guard's whistle · Y guard's panel · R radio |
-| T | cab and outside view · C camera |
+| T | cab and outside view · C camera · 3 cab departures |
 | M | the line map · P, Esc or the Pause button pauses · U home |
 
 Everything works by touch as well: the cab has its own buttons, the outside

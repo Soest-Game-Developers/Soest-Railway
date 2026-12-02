@@ -245,6 +245,18 @@ export function buildHUD(stations, lines) {
   // The map of the line, unfolded over the picture: the line, every stop on
   // it, the train being driven and every other unit working it. It sits under
   // the speed readouts, where it stays on screen in every kind of run.
+  // The day's departures, opened from a card of its own beside the map.
+  const departuresButton = make(
+    'button',
+    'sr-view-button sr-departures-button',
+    speedo,
+    ''
+  );
+  departuresButton.type = 'button';
+  departuresButton.setAttribute('aria-label', 'Cab departures');
+  departuresButton.title = 'Cab departures';
+  make('span', 'sr-view-label', departuresButton, 'Departures');
+
   const mapButton = make('button', 'sr-view-button sr-map-button', speedo, '');
   mapButton.type = 'button';
   mapButton.setAttribute('aria-label', 'Map of the line');
@@ -555,6 +567,34 @@ export function buildHUD(stations, lines) {
   );
   // The opening screen is the one card that is up before anything happens.
   titleCard.style.display = 'flex';
+
+  // The cab departures: the next few workings of the day, read beside the
+  // map rather than out of the window.
+  const departuresCard = card('sr-card-departures');
+  make('div', 'sr-picker-kicker', departuresCard, 'The day\'s working');
+  make('h2', 'sr-card-heading', departuresCard, 'Cab departures');
+  const departuresList = make('div', 'sr-cab-departures', departuresCard);
+  const departuresRows = [];
+  for (let i = 0; i < 4; i++) {
+    const row = make('div', 'sr-cab-departure', departuresList);
+    const hour = make('span', 'sr-cab-hour', row, '');
+    const workings = make('span', 'sr-cab-workings', row, '');
+    const platform = make('span', 'sr-cab-platform', row, '');
+    departuresRows.push({ row, hour, workings, platform });
+  }
+  make(
+    'p',
+    'sr-card-hint',
+    departuresCard,
+    'The workings still to go · the platform the signaller has changed is shown in amber'
+  );
+  const departuresBack = make(
+    'button',
+    'sr-button',
+    departuresCard,
+    'Back to the desk'
+  );
+  departuresBack.type = 'button';
 
   const pauseCard = card('sr-card-pause');
   make('h2', 'sr-card-heading', pauseCard, 'Paused');
@@ -1087,6 +1127,10 @@ export function buildHUD(stations, lines) {
     viewLabel,
     homeButton,
     mapButton,
+    departuresButton,
+    departuresCard,
+    departuresRows,
+    departuresBack,
     map,
     modeButton,
     modeLabel,

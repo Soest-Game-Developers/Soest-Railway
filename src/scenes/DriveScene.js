@@ -3371,12 +3371,13 @@ export class DriveScene extends Scene {
       return;
     }
     if (this.doorsOpen) {
+      // The doors stay open while the guard is out on the platform: he has to
+      // be back aboard before they can be shut, and shutting them on him costs
+      // the run's points.
       if (this.stopPhase === 'stopped' && !this.guardAboard()) {
-        this.addPenalty(
-          GUARD_OUTSIDE_PENALTY,
-          'Doors shut with the guard still on the platform',
-          true
-        );
+        this.penaliseGuardOutside();
+        this.flash('The guard is still on the platform — the doors stay open', 'bad');
+        return;
       }
       if (this.stopPhase === 'stopped' && !this.connectionCleared()) {
         this.penaliseEarlyDeparture();
@@ -5082,6 +5083,7 @@ export class DriveScene extends Scene {
     this.stopPhase = 'stopped';
     // The guard is aboard until the platform is worked and he steps down.
     this.guardWalk = null;
+    this.guardOutsidePenalised = false;
     if (this.guardModel) this.guardModel.visible = false;
 
     // One station of the day has a connection off a late working: the guard
@@ -5259,6 +5261,13 @@ export class DriveScene extends Scene {
   /// The right-away waits for the guard to be back aboard.
   guardAboard() {
     return !this.guardWalk || this.guardWalk.done;
+  }
+
+  /// Trying to shut the doors on the guard costs points once per stop.
+  penaliseGuardOutside() {
+    if (this.guardOutsidePenalised) return;
+    this.guardOutsidePenalised = true;
+    this.addPenalty(GUARD_OUTSIDE_PENALTY, 'Doors shut with the guard outside', true);
   }
 
   // -------------------------------------------------------------------------

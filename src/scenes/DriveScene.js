@@ -989,6 +989,10 @@ export class DriveScene extends Scene {
       this.ui.multipleNote.classList.add('sr-shown');
     }
     this.ui.resumeButton.addEventListener('click', () => this.resetView());
+    // The help is read while the run is held, and handed back to the desk.
+    this.helpOpen = false;
+    this.ui.helpButton.addEventListener('click', () => this.openHelp());
+    this.ui.helpBack.addEventListener('click', () => this.closeHelp());
     this.ui.panelButton.addEventListener('click', () => this.openEventPanel());
     this.ui.photoButton.addEventListener('click', () => this.openPhotoMode());
     this.ui.photoClose.addEventListener('click', () => this.closePhotoMode());
@@ -1696,7 +1700,8 @@ export class DriveScene extends Scene {
         case 'Escape':
         case 'KeyP':
           // The cards are folded away before the run is paused.
-          if (this.driverOpen) this.closeDriverCard();
+          if (this.helpOpen) this.closeHelp();
+          else if (this.driverOpen) this.closeDriverCard();
           else if (this.departuresOpen) this.closeDepartures();
           else if (this.ui.map && this.ui.map.isOpen) this.setMapOpen(false);
           else this.pause();
@@ -1704,6 +1709,11 @@ export class DriveScene extends Scene {
         // The departures card, opened on the desk beside the map.
         case 'Digit3':
         case 'Numpad3': this.toggleDepartures(); break;
+        // What the desk is for, opened from the pause card on the 7.
+        case 'Digit7':
+        case 'Numpad7':
+          if (this.state === 'paused') this.openHelp();
+          break;
         default: break;
       }
     };
@@ -4739,10 +4749,103 @@ export class DriveScene extends Scene {
     if (this.panelOpen) this.closeEventPanel(false);
     this.state = 'running';
     this.ui.pauseCard.style.display = 'none';
+    this.helpOpen = false;
+    this.ui.helpCard.style.display = 'none';
     // A run that was paused on the clean screen comes back to the whole desk.
     this.ui.root.classList.remove('sr-clean');
     this.ui.cleanButton.classList.remove('sr-clean-on');
     setMusicMood(this.timeOfDay && this.timeOfDay.id === 'night' ? 'night' : 'drive');
+  }
+
+  /// The help card, reached from the pause card: every piece of the new desk
+  /// that is on the line being worked, one paragraph and its key or button
+  /// each. It follows the run, so nothing is explained that is not out today.
+  openHelp() {
+    if (this.state !== 'paused' || this.helpOpen) return;
+    this.helpOpen = true;
+    this.ui.pauseCard.style.display = 'none';
+    this.renderHelp();
+    this.ui.helpCard.style.display = 'flex';
+    click();
+    haptic('switchClick');
+  }
+
+  closeHelp() {
+    if (!this.helpOpen) return;
+    this.helpOpen = false;
+    this.ui.helpCard.style.display = 'none';
+    this.resume();
+    click();
+  }
+
+  /// What the help lists: the pieces of the desk about the line being worked,
+  /// each in a short paragraph with the key or the button that works it.
+  renderHelp() {
+    const entries = [
+      {
+        title: 'The signal box',
+        text: 'At the junction the line is worked by hand from the box. Its levers set the points, the road the goods working is given, and each signal; a signal left off behind a train costs the run.',
+        key: 'Backslash opens the box · Escape closes it'
+      },
+      {
+        title: 'The train register',
+        text: 'Every working that passes the box is written into the register, with its number, the time it passed and the road it took, newest at the bottom.',
+        key: 'The register button, inside the box'
+      },
+      {
+        title: 'The depot box',
+        text: 'At the terminus a second frame works the depot roads, the stop marks and the terminating signals. Setting a road into an occupied siding costs the run.',
+        key: 'The depot box button, on the desk'
+      }
+    ];
+    // Only what is on the line being worked is explained: the goods yards are
+    // out on a goods working, the banker on the Soest road, and the loop with
+    // the freight.
+    if (this.working === 'freight') {
+      entries.push({
+        title: 'The lineside ground frame',
+        text: 'In each goods yard the points are worked by hand from the frame beside them. Stop beside the frame and work the road from it, and only then can the dock be taken.',
+        key: 'J, from the cab'
+      });
+    }
+    if (lineId() === 'soest') {
+      entries.push({
+        title: 'The banker',
+        text: 'When the train is heavy or the rail is wet, greasy or icy, a banker buffers up behind at the foot of the Soest climb, pushes you to the top and drops off with a whistle.',
+        key: 'No key · it comes out by itself'
+      });
+    }
+    if (this.freight) {
+      entries.push({
+        title: 'The loop points',
+        text: 'The coal rake waits in the loop. Once your train has cleared it, the loop points lever in the box pulls the points back and lets the rake out.',
+        key: 'The loop points lever, inside the box'
+      });
+    }
+    entries.push({
+      title: 'The curve speed readout',
+      text: 'CURVE, under the gradient, names the most the line will take through the bend in front. Carry more than that into it and the unit is thrown out of the curve.',
+      key: 'No key · it is read on the desk'
+    });
+
+    this.ui.helpList.replaceChildren();
+    for (const entry of entries) {
+      const row = document.createElement('div');
+      row.className = 'sr-help-row';
+      const title = document.createElement('div');
+      title.className = 'sr-help-title';
+      title.textContent = entry.title;
+      const text = document.createElement('p');
+      text.className = 'sr-help-text';
+      text.textContent = entry.text;
+      const key = document.createElement('div');
+      key.className = 'sr-help-key';
+      key.textContent = entry.key;
+      row.append(title, text, key);
+      this.ui.helpList.append(row);
+    }
+    // However many pieces are out, the card says how many are being explained.
+    this.ui.helpFooter.textContent = `${entries.length} pieces of the desk on this line · everything works by touch as well as by key`;
   }
 
   /// The pause card's button doubles as a resume; the manager rebuilds the

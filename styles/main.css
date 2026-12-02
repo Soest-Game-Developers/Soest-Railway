@@ -3254,3 +3254,50 @@ html, body {
   color: #cfe6ff;
   cursor: pointer;
 }
+
+/* --- what the desk is for: a card of its own, reached from the pause ---- */
+
+/* The help is longer than the panel, so it is read down the card rather than
+   squeezed: a list that scrolls keeps every piece of the desk legible. */
+/* The card itself is the scroller: a list inside a list is a list the reader
+   cannot find the end of, and the pieces below the fold were lost. */
+.sr-card-help {
+  justify-content: flex-start;
+  padding-top: 20px;
+  padding-bottom: 26px;
+}
+
+.sr-help-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(560px, 92%);
+  text-align: left;
+}
+
+.sr-help-row {
+  padding: 8px 12px;
+  border: 1px solid rgba(120, 172, 226, 0.22);
+  border-radius: 12px;
+  background: rgba(12, 22, 36, 0.72);
+}
+
+.sr-help-title {
+  font: 800 13px/1.2 -apple-system, system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  color: #eaf6ff;
+}
+
+.sr-help-text {
+  margin: 3px 0 0;
+  font: 600 12px/1.4 -apple-system, system-ui, sans-serif;
+  color: #b6cbe2;
+}
+
+.sr-help-key {
+  margin-top: 5px;
+  font: 800 10px/1.2 -apple-system, system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8fd0ff;
+}

@@ -599,6 +599,23 @@ export function buildHUD(stations, lines) {
   const pauseCard = card('sr-card-pause');
   make('h2', 'sr-card-heading', pauseCard, 'Paused');
   const resumeButton = make('button', 'sr-button', pauseCard, 'Resume');
+  // What every new piece of the desk is for, in plain language, so the driver
+  // reads the help rather than the code.
+  const helpButton = make(
+    'button',
+    'sr-button sr-button-quiet sr-help-button',
+    pauseCard,
+    'Help · the desk'
+  );
+  helpButton.type = 'button';
+
+  const helpCard = card('sr-card-help');
+  make('div', 'sr-picker-kicker', helpCard, 'The desk, piece by piece');
+  make('h2', 'sr-card-heading', helpCard, 'Help');
+  const helpList = make('div', 'sr-help-list', helpCard);
+  const helpFooter = make('p', 'sr-card-hint', helpCard, '');
+  const helpBack = make('button', 'sr-button', helpCard, 'Back to the desk');
+  helpBack.type = 'button';
   // The box at the junction is reached from the desk, the driver leaving the
   // cab to set the line by hand.
   const boxButton = make(
@@ -1082,6 +1099,11 @@ export function buildHUD(stations, lines) {
 
   return {
     root,
+    helpButton,
+    helpCard,
+    helpList,
+    helpFooter,
+    helpBack,
     lamps: {
       doors: lampDoors,
       aws: lampAws,

@@ -5193,7 +5193,10 @@ export class DriveScene extends Scene {
   /// walks the length of the train, checking the doors and the platform edge.
   /// He gives the right-away only when he is back in the cab.
   startGuardWalk(station) {
-    if (this.guardWalk || this.mode !== 'service' || this.working === 'freight') return;
+    // A walk that has finished does not hold the next platform: the guard
+    // goes down again at the next busy stop.
+    if (this.guardWalk && !this.guardWalk.done) return;
+    if (this.mode !== 'service' || this.working === 'freight') return;
     if (!station) return;
     this.guardWalk = {
       station: station.name,

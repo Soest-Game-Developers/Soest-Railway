@@ -231,26 +231,6 @@ const CONTROL_LABELS = {
   controller: 'Power and brake — drag up or down'
 };
 
-const TUTORIAL_STEPS = [
-  { text: 'Open the power with the controller', key: 'W', done: (run) => run.controller > 0.35 },
-  {
-    text: 'Bring it back to a stand on the brake',
-    key: 'S',
-    done: (run) => run.controller < -0.2 && Math.abs(run.speed) < 0.2
-  },
-  { text: 'Open the doors at the platform', key: 'E', done: (run) => run.doorsOpen },
-  {
-    text: 'Let the passengers aboard, then close the doors',
-    key: 'E',
-    done: (run) => run.tutorialDoorsClosed
-  },
-  {
-    text: 'Ease off for the red signal to clear it',
-    key: 'S',
-    done: (run) => run.tutorialSignalCleared
-  }
-];
-
 /// Keeps a value between two limits.
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -424,6 +404,7 @@ export class DriveScene extends Scene {
     // lesson teaches the desk, and a free drive has the line to itself.
     this.chosenMode = this.mode;
     this.tutorialStep = 0;
+    this.tutorialPlan = [];
     this.tutorialDoorsClosed = false;
     this.tutorialSignalCleared = false;
 
@@ -955,7 +936,9 @@ export class DriveScene extends Scene {
     // to be looked at. The button stays, so it is one press back.
     this.ui.cleanButton.addEventListener('click', () => this.toggleCleanHud());
     this.ui.startButton.addEventListener('click', () => this.begin());
-    this.ui.tutorialButton.addEventListener('click', () => this.startMode('tutorial'));
+    // The tutorial is taken on from the departures card, and can be taken
+    // again from it: a run already out keeps its clock and its timetable.
+    this.ui.tutorialButton.addEventListener('click', () => this.startTutorial());
     this.ui.freeButton.addEventListener('click', () => this.startMode('drive'));
     // A departure is chosen by tapping it, and the one button takes the train.
     this.ui.departureRows.forEach((entry, index) => {
@@ -1095,6 +1078,7 @@ export class DriveScene extends Scene {
       this.ui.root.classList.add('sr-free-mode');
     }
     if (this.mode === 'tutorial') {
+      this.tutorialPlan = this.tutorialSteps();
       this.ui.tutorial.classList.add('sr-shown');
       this.renderTutorial();
     }
@@ -3250,19 +3234,125 @@ export class DriveScene extends Scene {
     this.startMode('service');
   }
 
+  /// The tutorial, taken on from the departures card: the whole first service
+  /// driven with one thing at a time to do on it. Started while the train is
+  /// already out it begins where the train is, so the clock and the timetable
+  /// are not disturbed for it, and it can be taken again from the card.
+  startTutorial() {
+    unlockAudio();
+    this.tutorialPlan = this.tutorialSteps();
+    this.tutorialStep = 0;
+    this.tutorialDoorsClosed = false;
+    this.tutorialSignalCleared = false;
+    this.mode = 'tutorial';
+    this.ui.tutorial.classList.add('sr-shown');
+    this.renderTutorial();
+    click();
+    // A run already being driven keeps its clock, its timetable and its place
+    // on the line: the lesson is worked over what is in front of the train.
+    if (this.state === 'running') return;
+    this.game.start(
+      DriveScene,
+      this.chosen,
+      this.bookedUnit(),
+      true,
+      'tutorial',
+      this.multiple,
+      this.line
+    );
+  }
+
+  /// The steps of the tutorial, in the order a first service is worked: what
+  /// to do, the key or the touch control that does it, and what makes it done.
+  /// The hold for a connection is only put in on a run the day books one on,
+  /// so the lesson follows the service being driven rather than a fixed list.
+  tutorialSteps() {
+    return [
+      {
+        id: 'power',
+        text: 'Open the power with the controller',
+        key: 'W',
+        done: (run) => run.controller > 0.35
+      },
+      {
+        id: 'brake',
+        text: 'Bring it back to a stand on the brake',
+        key: 'S',
+        done: (run) => run.controller < -0.2 && Math.abs(run.speed) < 0.2
+      },
+      {
+        id: 'signal',
+        text: 'Ease off for the red signal to clear it',
+        key: 'S',
+        done: (run) => run.tutorialSignalCleared
+      },
+      {
+        id: 'doors',
+        text: 'Open the doors at the platform',
+        key: 'E',
+        done: (run) => run.doorsOpen
+      },
+      {
+        id: 'boarding',
+        text: 'Let the passengers aboard, then close the doors',
+        key: 'E',
+        done: (run) => run.tutorialDoorsClosed
+      },
+      {
+        id: 'whistle',
+        text: 'Give the guard\u2019s whistle for the right-away',
+        key: 'Space \u00b7 G',
+        done: (run) => run.whistle
+      },
+      {
+        id: 'platform',
+        text: 'Take the train into the next platform',
+        key: 'W \u00b7 S \u00b7 E',
+        done: (run) =>
+          run.stationIndex >= 1 && run.stopPhase === 'stopped' && run.doorsOpen
+      }
+    ];
+  }
+
+  /// The hold for a connection, which is only worked when the day books one
+  /// for a stop the train is at: the guard holds the doors until it is in.
+  connectionStep() {
+    return {
+      id: 'connection',
+      text: 'Hold the train for the connection',
+      key: 'E \u00b7 the guard\u2019s whistle',
+      done: (run) => run.connectionHeld
+    };
+  }
+
   /// The tutorial: one thing at a time, and the dots fill as each is done.
+  /// The last of them hands the desk back, and the service runs on from there.
   updateTutorial() {
     if (this.mode !== 'tutorial') return;
-    if (this.tutorialStep >= TUTORIAL_STEPS.length) return;
+    const plan = this.tutorialPlan || [];
+    if (this.tutorialStep >= plan.length) return;
 
-    const step = TUTORIAL_STEPS[this.tutorialStep];
+    // A connection the day books for a stop is put into the lesson when the
+    // train comes to it, in among the boarding and the way into the platform.
+    if (
+      this.connection &&
+      !plan.some((step) => step.id === 'connection')
+    ) {
+      const at = plan.findIndex((step) => step.id === 'platform');
+      plan.splice(at < 0 ? plan.length : at, 0, this.connectionStep());
+      this.renderTutorial();
+    }
+
+    const step = plan[this.tutorialStep];
     if (!step.done(this)) return;
 
     this.tutorialStep += 1;
     click();
 
-    if (this.tutorialStep >= TUTORIAL_STEPS.length) {
+    if (this.tutorialStep >= plan.length) {
       this.ui.tutorial.classList.remove('sr-shown');
+      // The desk is handed back and the service carries on to the terminus.
+      this.mode = 'service';
       this.flash('That is the desk — the line is yours', 'good');
     } else {
       this.renderTutorial();
@@ -3270,14 +3360,21 @@ export class DriveScene extends Scene {
   }
 
   renderTutorial() {
-    const step = TUTORIAL_STEPS[this.tutorialStep];
+    const plan = this.tutorialPlan || [];
+    const step = plan[this.tutorialStep];
     if (!step) return;
 
     this.ui.tutorialLine.textContent = step.text;
     this.ui.tutorialKey.textContent = step.key;
-    this.ui.tutorialPips.forEach((pip, index) => {
-      pip.classList.toggle('sr-done', index < this.tutorialStep);
-    });
+    // A dot for every step of this service, filled in as each is done.
+    this.ui.tutorialDots.replaceChildren();
+    for (let index = 0; index < plan.length; index++) {
+      const pip = document.createElement('span');
+      pip.className = index < this.tutorialStep
+        ? 'sr-tutorial-dot sr-done'
+        : 'sr-tutorial-dot';
+      this.ui.tutorialDots.append(pip);
+    }
   }
 
   /// Where the train stands on the line, for the free drive's panel.

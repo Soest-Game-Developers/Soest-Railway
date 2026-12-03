@@ -362,10 +362,6 @@ export function buildHUD(stations, lines) {
   const tutorialLine = make('div', 'sr-tutorial-line', tutorialRow, '');
   const tutorialKey = make('span', 'sr-tutorial-key', tutorialRow, '');
   const tutorialDots = make('div', 'sr-tutorial-dots', tutorial);
-  const tutorialPips = [];
-  for (let i = 0; i < 5; i++) {
-    tutorialPips.push(make('span', 'sr-tutorial-dot', tutorialDots));
-  }
 
   // --- full screen cards --------------------------------------------------
   const card = (className) => {
@@ -1184,7 +1180,7 @@ export function buildHUD(stations, lines) {
     tutorial,
     tutorialLine,
     tutorialKey,
-    tutorialPips,
+    tutorialDots,
     titleCard,
     lineCard,
     lineRows,

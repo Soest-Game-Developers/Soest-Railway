@@ -3023,7 +3023,7 @@ html, body {
 /* The signal box: the line on the frame, and the levers under it. */
 .sr-box-frame {
   width: 100%;
-  height: min(210px, 34vh);
+  height: min(168px, 28vh);
   margin: 10px 0 14px;
   border: 1px solid rgba(120, 172, 226, 0.22);
   border-radius: 12px;
@@ -3300,4 +3300,351 @@ html, body {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #8fd0ff;
+}
+
+
+/* ------------------------------------------------------------------------
+   Tablets and phones with room to spare.
+   A tablet has two shapes and both have space a phone does not: the two
+   readouts go down the sides of the picture in portrait, and low and wide
+   with the buttons in one row in landscape. Everything stays inside the
+   safe area, off the very bottom edge, and the picture keeps the middle.
+   ------------------------------------------------------------------------ */
+
+/* The driving pad is for fingers. A mouse and a keyboard work the same
+   controls from the desk, so a fine pointer does not get the pad over the
+   picture. */
+@media (hover: hover) and (pointer: fine) {
+  .sr-hud .sr-drive.sr-shown { display: none; }
+}
+
+/* --- portrait: the readouts down the sides, the desk between them -------- */
+
+@media (orientation: portrait) and (min-width: 620px) and (any-pointer: coarse) {
+  .sr-hud .sr-speedo {
+    top: 50%;
+    bottom: auto;
+    left: max(12px, env(safe-area-inset-left));
+    transform: translateY(-50%);
+    width: min(224px, 27vw);
+    min-width: 0;
+    padding: 10px 12px;
+  }
+
+  .sr-hud .sr-next {
+    top: 50%;
+    bottom: auto;
+    right: max(12px, env(safe-area-inset-right));
+    left: auto;
+    transform: translateY(-50%);
+    width: min(320px, 38vw);
+    min-width: 0;
+    max-height: 74vh;
+    padding: 10px 12px;
+    /* The card runs on down the side rather than pushing off the bottom. */
+    overflow-y: auto;
+  }
+
+  /* Out of the cab the pad is along the bottom, so the two columns keep to
+     the middle of the picture rather than dropping onto it. */
+  .sr-hud.sr-outside .sr-speedo {
+    top: 46%;
+    bottom: auto;
+    transform: translateY(-50%);
+  }
+
+  .sr-hud.sr-outside .sr-next {
+    top: 46%;
+    bottom: auto;
+    transform: translateY(-50%);
+  }
+
+  /* The buttons under the next stop are thumbs' work: a little larger and
+     kept in from the edge. */
+  .sr-next .sr-view-button {
+    height: 44px;
+    padding: 0 14px 0 36px;
+    background-position: 12px center;
+  }
+
+  /* A card opened from the desk fills the panel in this shape. */
+  .sr-card {
+    padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+      max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  }
+
+  .sr-card-box .sr-box-frame {
+    height: auto;
+    min-height: clamp(180px, 30vh, 320px);
+    flex: 1 1 auto;
+  }
+
+  .sr-card-ground .sr-box-frame {
+    height: clamp(130px, 22vh, 210px);
+    min-height: 0;
+    flex: 0 0 auto;
+  }
+
+  .sr-card-register .sr-register-page {
+    max-height: min(58vh, 560px);
+  }
+}
+
+/* --- landscape: the readouts low and wide, the buttons in one row -------- */
+
+@media (orientation: landscape) and (min-width: 760px) and (min-height: 420px) and (any-pointer: coarse) {
+  .sr-hud .sr-speedo {
+    top: auto;
+    bottom: max(14px, env(safe-area-inset-bottom));
+    left: max(14px, env(safe-area-inset-left));
+    width: min(268px, 26vw);
+    min-width: 0;
+  }
+
+  .sr-hud .sr-next {
+    top: auto;
+    bottom: max(14px, env(safe-area-inset-bottom));
+    right: max(14px, env(safe-area-inset-right));
+    left: auto;
+    width: min(380px, 36vw);
+    min-width: 0;
+    max-height: 46vh;
+    text-align: right;
+  }
+
+  /* The buttons stand in one row across the foot of the card: in this shape
+     they are their own symbols, thumb-sized, so the whole row fits under the
+     next stop rather than climbing up the side of the picture. */
+  .sr-next .sr-view-button {
+    display: inline-flex;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin: 6px 6px 0 0;
+    padding: 0;
+    border-radius: 12px;
+    background-position: center;
+    background-size: 20px 20px;
+  }
+
+  /* The symbol says what it does; the name is still read out by the label. */
+  .sr-next .sr-view-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Out of the cab the pad takes the middle of the bottom, between the two
+     cards rather than over them. */
+  .sr-hud.sr-outside .sr-drive {
+    width: min(340px, 32vw);
+    bottom: max(10px, env(safe-area-inset-bottom));
+  }
+
+  .sr-hud.sr-outside .sr-speedo { top: auto; bottom: max(14px, env(safe-area-inset-bottom)); }
+  .sr-hud.sr-outside .sr-next { top: auto; bottom: max(14px, env(safe-area-inset-bottom)); }
+
+  /* The cards opened from the desk use the width they are given. */
+  .sr-card {
+    padding: max(16px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+      max(16px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+    gap: 10px;
+  }
+
+  .sr-card-box .sr-box-frame {
+    height: auto;
+    min-height: clamp(160px, 34vh, 300px);
+    flex: 1 1 auto;
+  }
+
+  .sr-card-ground .sr-box-frame {
+    height: clamp(120px, 26vh, 190px);
+    min-height: 0;
+    flex: 0 0 auto;
+  }
+
+  .sr-card-register .sr-register-page {
+    max-height: min(52vh, 480px);
+  }
+}
+
+/* The pause card's own buttons stand one width, so the way out does not read
+   as a ragged stack of different-sized stones. */
+.sr-card-pause .sr-button {
+  width: min(260px, 92%);
+}
+
+/* --- the sounds on the pause card --------------------------------------- */
+
+/* Five switches in a row: the score, the wheels, the horns, the warnings and
+   the station voice. They wrap rather than shrinking to nothing on a narrow
+   panel, and each says whether it is on. */
+.sr-sound {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  width: min(430px, 94%);
+  margin: 4px 0 2px;
+}
+
+.sr-sound-button {
+  flex: 0 1 auto;
+  min-width: 68px;
+  padding: 8px 12px;
+  border: 1px solid rgba(120, 172, 226, 0.28);
+  border-radius: 999px;
+  background: rgba(12, 22, 36, 0.75);
+  font: 800 11px/1 -apple-system, system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  color: #8fa6bf;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.sr-sound-button.sr-sound-on {
+  border-color: #6cc0ff;
+  background: rgba(47, 90, 168, 0.55);
+  color: #eaf6ff;
+}
+
+.sr-sound-button:active { transform: scale(0.95); }
+
+/* On a tablet the switches sit within a thumb's reach, and a short panel gets
+   them on one line rather than two. */
+@media (any-pointer: coarse) {
+  .sr-sound-button {
+    min-width: 76px;
+    padding: 10px 14px;
+    font-size: 12px;
+  }
+}
+
+@media (max-height: 560px) {
+  .sr-sound { gap: 5px; margin: 2px 0 0; }
+  .sr-sound-button { min-width: 60px; padding: 6px 10px; font-size: 10px; }
+}
+
+
+/* ------------------------------------------------------------------------
+   A tidier desk.
+   The instrument panel reads as one thing: a quiet dark plate, a clear station
+   name and its distance, then the smaller notes under it in one calm colour.
+   Nothing is in capitals for its own sake, and the little type is still big
+   enough to read at arm's length on a tablet.
+   ------------------------------------------------------------------------ */
+
+.sr-next,
+.sr-speedo {
+  padding: 14px 16px;
+  border: 1px solid rgba(150, 190, 225, 0.16);
+  border-radius: 16px;
+  background: rgba(9, 17, 29, 0.9);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.32);
+}
+
+.sr-next-kicker {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: #8ba3bb;
+}
+
+.sr-next-name {
+  margin-top: 4px;
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+
+.sr-next-platform {
+  margin-top: 2px;
+  font-size: 12px;
+  color: #a3bbd4;
+}
+
+.sr-next-distance {
+  margin-top: 5px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #a6e3c4;
+}
+
+.sr-next-due {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(150, 190, 225, 0.16);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  white-space: normal;
+}
+
+.sr-next-weather,
+.sr-next-freight,
+.sr-next-goods,
+.sr-next-banker,
+.sr-next-guard,
+.sr-next-connection,
+.sr-next-disruption {
+  margin-top: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.45;
+  text-transform: none;
+  color: #9db1c6;
+}
+
+/* A warning keeps its colour; the notes around it stay quiet. */
+.sr-next-disruption { color: #e8c78a; }
+.sr-next-goods.sr-goods-wrong { color: #f0a08a; }
+.sr-next-connection { color: #e8c78a; }
+
+.sr-next-passengers {
+  margin-top: 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sr-speed-row { align-items: baseline; gap: 8px; }
+.sr-speed-value { font-size: 32px; letter-spacing: -0.02em; }
+.sr-speed-unit { font-size: 12px; letter-spacing: 0; }
+
+.sr-limit,
+.sr-limit-kicker {
+  letter-spacing: 0;
+}
+
+.sr-limit {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(150, 190, 225, 0.12);
+  font-size: 12px;
+}
+
+.sr-limit-kicker { font-size: 11px; }
+.sr-limit-value { font-size: 12px; }
+
+.sr-next .sr-view-button {
+  height: 42px;
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0;
+  border-radius: 12px;
+}
+
+/* On a tablet in landscape the row is the symbols, not a stack of words. */
+@media (orientation: landscape) and (min-width: 760px) and (min-height: 420px) and (any-pointer: coarse) {
+  .sr-next .sr-view-button {
+    height: 44px;
+    margin: 6px 6px 0 0;
+    font-size: 11px;
+  }
 }

@@ -4072,6 +4072,19 @@ export class DriveScene extends Scene {
     const ns = 'http://www.w3.org/2000/svg';
     svg.replaceChildren();
 
+    // The frame is drawn in units of its own height, so the width it is given
+    // decides how many there are. The picture then keeps its proportions
+    // whatever shape the card is, and the names on it stay the size of names
+    // rather than being stretched across the panel.
+    const box = svg.getBoundingClientRect();
+    const wide = box.width > 0 && box.height > 0 ? (box.width / box.height) * 34 : 100;
+    const frame = { width: clamp(wide, 60, 420), height: 34 };
+    svg.setAttribute('viewBox', `0 0 ${frame.width} ${frame.height}`);
+    // The drawing is measured from its own edges.
+    const left = 3;
+    const right = frame.width - 3;
+    const span = right - left;
+
     const add = (tag, attrs, text) => {
       const node = document.createElementNS(ns, tag);
       for (const [key, value] of Object.entries(attrs)) {
@@ -4084,42 +4097,54 @@ export class DriveScene extends Scene {
 
     // The line, drawn straight across the frame, with the stations on it.
     add('line', {
-      x1: 2,
+      x1: left,
       y1: 17,
-      x2: 98,
+      x2: right,
       y2: 17,
       stroke: '#7f97b4',
-      'stroke-width': 1.2
+      'stroke-width': 0.5
     });
-    for (const station of stations) {
-      const x = 2 + (station.at / lastAt) * 96;
-      add('circle', { cx: x, cy: 17, r: 1.6, fill: '#93a9c0' });
+    stations.forEach((station, index) => {
+      const x = left + (station.at / lastAt) * span;
+      add('circle', { cx: x, cy: 17, r: 1.1, fill: '#93a9c0' });
+      // The two end names are set in from the ends, so they sit inside the
+      // frame rather than half over its border.
+      const anchor =
+        index === 0 ? 'start' : index === stations.length - 1 ? 'end' : 'middle';
       add(
         'text',
-        { x, y: 31, fill: '#7f97b4', 'font-size': 3.2, 'text-anchor': 'middle' },
+        {
+          x: index === 0 ? left : index === stations.length - 1 ? right : x,
+          y: 24.4,
+          fill: '#8ba3bb',
+          'font-size': 2.6,
+          'text-anchor': anchor
+        },
         station.name
       );
-    }
+    });
 
     // Every train on the line, read by its number: the one being worked in
     // amber, the others in steel.
     const train = (fraction, number, mine, above) => {
-      const x = 2 + Math.max(0, Math.min(1, fraction)) * 96;
+      // The marker and its headcode are kept inside the frame, so a train at
+      // either end is drawn whole rather than clipped by the border.
+      const x = clamp(left + Math.max(0, Math.min(1, fraction)) * span, left + 1, right - 1);
       add('rect', {
-        x: x - 2.4,
-        y: above ? 9 : 18.2,
-        width: 4.8,
-        height: 2.6,
-        rx: 0.8,
+        x: x - 1.8,
+        y: above ? 12.4 : 18.4,
+        width: 3.6,
+        height: 2,
+        rx: 0.6,
         fill: mine ? '#ffd98a' : '#8ba0b6'
       });
       add(
         'text',
         {
           x,
-          y: above ? 7.5 : 25,
+          y: above ? 10.6 : 30.6,
           fill: mine ? '#ffd98a' : '#93a9c0',
-          'font-size': 3.2,
+          'font-size': 2.4,
           'text-anchor': 'middle'
         },
         number
@@ -8393,6 +8418,10 @@ export class DriveScene extends Scene {
       96
     );
     this.game.camera.updateProjectionMatrix();
+
+    // The box's frame is drawn to the shape it is given, so it is redrawn when
+    // the panel changes shape rather than left stretched from the old one.
+    if (this.ui && this.boxOpen) this.renderSignalBox();
   }
 
   dispose() {

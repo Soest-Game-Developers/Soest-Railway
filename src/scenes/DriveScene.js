@@ -152,6 +152,9 @@ const SIGNAL_CLEAR_SPEED = 20;
 // A signal comes off as the train comes down to it, which is at the distant
 // board: that is what makes the board worth reading.
 const SIGNAL_CLEAR_RANGE = 360;
+/// How far a distant board stands before its signal, in metres: the caution the
+/// board shows is read on the desk from there.
+const DISTANT_OFFSET = 350;
 
 // A distant board at caution means the signal ahead is at danger, so the
 // brake has to be going on by the time it is passed.
@@ -7080,6 +7083,32 @@ export class DriveScene extends Scene {
         : 'The road is normal — the train will be taken past the yard.';
   }
 
+  /// The signal the cab desk shows: the next colour-light signal the train is
+  /// coming up to, with the board's number, so the driver reads what is coming
+  /// without leaning to the window. It follows the signal the train is actually
+  /// approaching rather than a fixed list.
+  nextSignal() {
+    for (let index = 0; index < this.signals.length; index++) {
+      const signal = this.signals[index];
+      // Only the signal ahead: one the train has already come past is behind it,
+      // whether or not it was marked as passed.
+      if (signal.passed || signal.at <= this.distance) continue;
+      return { index, number: index + 1, signal };
+    }
+    return null;
+  }
+
+  /// The aspect the lamp on the desk shows for the next signal: amber while a
+  /// distant board is at caution before the signal itself is in sight, green the
+  /// moment the signal comes off, and red when the train has been brought up at
+  /// a signal at danger.
+  signalAspect(ahead) {
+    if (!ahead) return 'none';
+    if (!ahead.signal.red) return 'green';
+    const remaining = ahead.signal.at - this.distance;
+    return remaining <= 8 ? 'red' : remaining <= DISTANT_OFFSET ? 'amber' : 'dark';
+  }
+
   // -------------------------------------------------------------------------
   // the banker: the engine that pushes a heavy train up the ridge
   // -------------------------------------------------------------------------
@@ -8351,6 +8380,26 @@ export class DriveScene extends Scene {
     const lastAt = STATIONS[STATIONS.length - 1].at;
     const travelled = Math.max(0, Math.min(1, this.distance / lastAt));
     ui.routeMarker.style.left = `${8 + travelled * 84}%`;
+
+    // The next signal on the desk: its aspect as a lamp, the board's number and
+    // the distance counting down to it.
+    const ahead = this.nextSignal();
+    const aspect = this.signalAspect(ahead);
+    ui.signal.classList.toggle('sr-shown', Boolean(ahead));
+    if (ahead) {
+      ui.signalLamp.className = `sr-signal-lamp sr-signal-${aspect}`;
+      ui.signalNumber.textContent = `SIGNAL ${ahead.number}`;
+      // The lamp only says clear once the signal has come off: out of sight of
+      // the distant board it is dark, and the desk gives the distance alone.
+      ui.signalDistance.textContent =
+        aspect === 'red'
+          ? 'At the signal · at danger'
+          : aspect === 'amber'
+            ? `Caution · ${formatDistance(ahead.signal.at - this.distance)}`
+            : aspect === 'green'
+              ? `${formatDistance(ahead.signal.at - this.distance)} · clear`
+              : `${formatDistance(ahead.signal.at - this.distance)} ahead`;
+    }
     for (let i = 0; i < ui.routeStops.length; i++) {
       ui.routeStops[i].classList.toggle('sr-route-passed', i < this.stationIndex);
       ui.routeStops[i].classList.toggle('sr-route-current', i === this.stationIndex);

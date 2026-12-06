@@ -108,6 +108,15 @@ export function buildHUD(stations, lines) {
   const scoreValue = make('div', 'sr-score-value', score, '0');
   make('div', 'sr-score-label', score, 'SCORE');
 
+  // --- top: the next signal, read off the desk ---------------------------
+  // The colour-light the train is coming up to: its aspect as a lamp, the
+  // board's number and the distance counting down to it.
+  const signal = make('div', 'sr-signal');
+  const signalLamp = make('span', 'sr-signal-lamp', signal);
+  const signalRead = make('div', 'sr-signal-read', signal);
+  const signalNumber = make('div', 'sr-signal-number', signalRead, 'SIGNAL —');
+  const signalDistance = make('div', 'sr-signal-distance', signalRead, '');
+
   // --- bottom left: speed and the brake / power bars ----------------------
   const speedo = make('div', 'sr-speedo');
   const speedRow = make('div', 'sr-speed-row', speedo);
@@ -1111,6 +1120,10 @@ export function buildHUD(stations, lines) {
     },
     routeStops,
     routeMarker,
+    signal,
+    signalLamp,
+    signalNumber,
+    signalDistance,
     clock,
     scoreValue,
     speedValue,

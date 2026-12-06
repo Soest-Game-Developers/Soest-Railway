@@ -3648,3 +3648,67 @@ html, body {
     font-size: 11px;
   }
 }
+
+/* --- the next signal, read off the desk under the line diagram ---------- */
+
+.sr-signal {
+  display: none;
+  position: absolute;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  align-items: center;
+  gap: 10px;
+  width: min(300px, 46vw);
+  padding: 7px 12px;
+  border: 1px solid rgba(120, 172, 226, 0.28);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(14, 25, 41, 0.86), rgba(7, 14, 25, 0.9));
+  pointer-events: none;
+}
+
+.sr-signal.sr-shown { display: flex; }
+
+/* The aspect itself: a colour light, dark until the board is in sight. */
+.sr-signal-lamp {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: #22282e;
+}
+
+.sr-signal-green {
+  background: #35d17a;
+  box-shadow: 0 0 12px rgba(53, 209, 122, 0.75);
+}
+
+.sr-signal-amber {
+  background: #ffb020;
+  box-shadow: 0 0 12px rgba(255, 176, 32, 0.75);
+}
+
+.sr-signal-red {
+  background: #e0392b;
+  box-shadow: 0 0 12px rgba(224, 57, 43, 0.8);
+}
+
+.sr-signal-read {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  text-align: left;
+}
+
+.sr-signal-number {
+  font: 800 10px/1.2 -apple-system, system-ui, sans-serif;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #93a9c0;
+}
+
+.sr-signal-distance {
+  font: 700 12px/1.2 -apple-system, system-ui, sans-serif;
+  color: #cfe6ff;
+}

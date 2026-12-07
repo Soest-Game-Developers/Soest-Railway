@@ -149,6 +149,13 @@ export function buildHUD(stations, lines) {
   const curveValue = make('span', 'sr-limit-value', curve, 'straight');
 
   // The traction current the unit is drawing from the line.
+  // The right-away, beside the speedometer: green once the platform is worked
+  // and the guard has given it, amber while he is out walking the train, and out
+  // at the terminus.
+  const rightAway = make('div', 'sr-right-away', speedo);
+  const rightAwayLamp = make('span', 'sr-right-away-lamp', rightAway);
+  const rightAwayWords = make('span', 'sr-right-away-words', rightAway, 'Not ready');
+
   const current = make('div', 'sr-limit', speedo);
   make('span', 'sr-limit-kicker', current, 'CURRENT');
   const currentValue = make('span', 'sr-current-value', current, '0 A');
@@ -1133,6 +1140,9 @@ export function buildHUD(stations, lines) {
     brakeLabel,
     limit,
     limitValue,
+    rightAway,
+    rightAwayLamp,
+    rightAwayWords,
     gradientValue,
     curve,
     curveValue,

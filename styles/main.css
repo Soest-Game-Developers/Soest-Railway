@@ -3712,3 +3712,45 @@ html, body {
   font: 700 12px/1.2 -apple-system, system-ui, sans-serif;
   color: #cfe6ff;
 }
+
+/* --- the right-away, beside the speedometer ------------------------------ */
+
+.sr-right-away {
+  display: none;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(120, 172, 226, 0.18);
+}
+
+.sr-right-away.sr-shown { display: flex; }
+
+/* The lamp says go: green once the platform is worked and the guard has given
+   it, amber while he is out walking the train, and dark until then. */
+.sr-right-away-lamp {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #22282e;
+}
+
+.sr-right-away-green {
+  background: #35d17a;
+  box-shadow: 0 0 10px rgba(53, 209, 122, 0.7);
+}
+
+.sr-right-away-amber {
+  background: #ffb020;
+  box-shadow: 0 0 10px rgba(255, 176, 32, 0.7);
+}
+
+.sr-right-away-words {
+  font: 800 10px/1.2 -apple-system, system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #93a9c0;
+  text-align: left;
+}

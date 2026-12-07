@@ -152,6 +152,9 @@ const SIGNAL_CLEAR_SPEED = 20;
 // A signal comes off as the train comes down to it, which is at the distant
 // board: that is what makes the board worth reading.
 const SIGNAL_CLEAR_RANGE = 360;
+/// How long the right-away lamp says go after the doors are shut at a worked
+/// platform, in seconds: the train draws away from it and the lamp goes out.
+const RIGHT_AWAY_SECONDS = 3.2;
 /// How far a distant board stands before its signal, in metres: the caution the
 /// board shows is read on the desk from there.
 const DISTANT_OFFSET = 350;
@@ -408,6 +411,7 @@ export class DriveScene extends Scene {
     this.chosenMode = this.mode;
     this.tutorialStep = 0;
     this.tutorialPlan = [];
+    this.rightAwayClock = 0;
     this.tutorialDoorsClosed = false;
     this.tutorialSignalCleared = false;
 
@@ -3626,7 +3630,14 @@ export class DriveScene extends Scene {
       }
       if (stopped && !this.connectionCleared()) this.penaliseEarlyDeparture();
 
-      if (stopped) this.departStation();
+      if (stopped) {
+        // The right-away is given on the doors going shut at a worked
+        // platform, with the whistle made and the connection kept: the lamp
+        // beside the speedometer says go as the train draws away from it.
+        const clean = this.whistle && this.connectionCleared() && left === 0;
+        if (clean) this.rightAwayClock = RIGHT_AWAY_SECONDS;
+        this.departStation();
+      }
 
       // Calling the next stop would bury the word on this one, so it is said
       // again after the departure.
@@ -5883,6 +5894,8 @@ export class DriveScene extends Scene {
 
   update(dt) {
     this.time += dt;
+    // The right-away lamp burns on for a moment after the doors go shut.
+    this.rightAwayClock = Math.max(0, this.rightAwayClock - dt);
     // The banker is part of the line rather than of any one camera: it stands
     // in the middle road at the foot of the bank, and is passed on the way in
     // to it from the cab as well as seen from outside.
@@ -7082,6 +7095,61 @@ export class DriveScene extends Scene {
         ? 'The road is lying for the dock — you may draw into the yard.'
         : 'The road is normal — the train will be taken past the yard.';
   }
+
+  /// The right-away, as the lamp beside the speedometer shows it: green once
+  /// the platform is worked, the crowd is aboard, the doors are shut, any
+  /// connection has been kept and the guard is back on the train; amber while he
+  /// is out walking the train with the words he is walking; and out at the
+  /// terminus. It follows the same rules as the guard's key, so it can never say
+  /// go where the whistle would refuse.
+  rightAwayState() {
+    if (this.state !== 'running') return { state: 'out', words: '' };
+
+    // The right-away given as the doors were shut at a worked platform: the
+    // lamp says go while the train draws away from it.
+    if (this.rightAwayClock > 0) return { state: 'green', words: 'Right-away' };
+
+    // The guard out on the platform, walking the length of the train: the lamp
+    // shows amber with the words he is walking.
+    if (this.guardWalk && !this.guardWalk.done) {
+      return { state: 'amber', words: this.guardNote() };
+    }
+
+    // At the terminus the right-away is given up for the day.
+    const atTerminus = this.stationIndex >= STATIONS.length - 1;
+    if (atTerminus && this.stopPhase !== 'dispatch') {
+      return { state: 'out', words: 'Terminus' };
+    }
+
+    // The platform is worked, whether the train is still standing at it or is
+    // drawing away with the right-away already given.
+    if (this.stopPhase !== 'stopped' && this.stopPhase !== 'dispatch') {
+      return { state: 'out', words: 'No platform' };
+    }
+    if (!this.connectionCleared()) {
+      return { state: 'out', words: 'Holding for the connection' };
+    }
+    if (!this.guardAboard()) {
+      return { state: 'out', words: 'The guard is out on the platform' };
+    }
+    // A busy platform is walked before the right-away is given: green before
+    // the guard has been down the train would say go too soon.
+    const atStation = STATIONS[this.stationIndex];
+    if (
+      !this.guardWalk &&
+      this.mode === 'service' &&
+      atStation &&
+      (atStation.waiting || 0) >= GUARD_WALK_CROWD
+    ) {
+      return { state: 'out', words: 'The guard walks the train first' };
+    }
+    if (this.doorsOpen) return { state: 'out', words: 'Doors open' };
+    if (this.waiting > this.boarded) {
+      return { state: 'out', words: `Boarding ${this.boarded} of ${this.waiting}` };
+    }
+    return { state: 'green', words: 'Right-away' };
+  }
+
 
   /// The signal the cab desk shows: the next colour-light signal the train is
   /// coming up to, with the board's number, so the driver reads what is coming
@@ -8375,6 +8443,14 @@ export class DriveScene extends Scene {
     );
 
     ui.clock.textContent = formatClock(this.serviceStart + this.clock);
+
+    // The right-away lamp, beside the speedometer: green once the platform is
+    // worked and the guard has given it, amber while he walks the train, and out
+    // until then.
+    const rightAway = this.rightAwayState();
+    ui.rightAwayLamp.className = `sr-right-away-lamp sr-right-away-${rightAway.state}`;
+    ui.rightAwayWords.textContent = rightAway.words;
+    ui.rightAway.classList.toggle('sr-shown', rightAway.words !== '');
 
     // The line diagram: the train's place on it, and the stops made so far.
     const lastAt = STATIONS[STATIONS.length - 1].at;

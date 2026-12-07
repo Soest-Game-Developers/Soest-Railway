@@ -187,7 +187,32 @@ const ALL_ABOARD_BONUS = 90;
 // few seconds, and the wagons are only ready to go once the load is off them.
 // A wagon drawn away with the load still on it is the load left there.
 const CARGO_SWING = 3.2;
+// The yard crane is worked by hand from its panel: a container lifted off the
+// wagon and set down on the stack is worth more than one the automatic crane
+// hands over, and one knocked down with the crane is worth less.
 const CARGO_HANDOVER = 40;
+const CRANE_HANDOVER = 60;
+const CRANE_KNOCKED = 20;
+/// What a knock with the crane costs the run, and what a container left
+/// hanging on its spreader costs when the train draws away with it — and how
+/// far the train can draw before the load is down as left there.
+const CRANE_KNOCK = 25;
+const CRANE_LEFT = 80;
+const CRANE_LEFT_DISTANCE = 8;
+/// How far a lever moves with each nudge, and how fast it runs while the
+/// lever is held on: the jib or the spreader covers its whole travel in a
+/// second or so. The spreader has to be this far up before the container is
+/// clear of the stack as the jib is swung across it.
+const CRANE_STEP = 0.2;
+const CRANE_RATE = 1.4;
+const CRANE_CLEAR = 0.5;
+
+/// The keys that work the yard crane's levers: A and D swing the jib out over
+/// the wagon and back to the stack, W and S lower and raise the spreader.
+const CRANE_KEYS = new Set([
+  'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+  'KeyA', 'KeyD', 'KeyW', 'KeyS'
+]);
 const CARGO_DELIVERED = 70;
 const CARGO_LEFT = 60;
 
@@ -943,6 +968,45 @@ export class DriveScene extends Scene {
     // to be looked at. The button stays, so it is one press back.
     this.ui.cleanButton.addEventListener('click', () => this.toggleCleanHud());
     this.ui.startButton.addEventListener('click', () => this.begin());
+    // The yard crane at the dock: a swing lever and a hoist lever, each of
+    // them held on by a thumb on its buttons and nudged by a tap, worked from
+    // the keys beside them, and one button to let the crane go again.
+    this.craneOpen = false;
+    this.craneSwing = 0;
+    this.craneHoist = 0;
+    this.craneHolding = false;
+    this.craneKnocked = false;
+    this.craneKeys = new Set();
+    this.craneHold = { swing: 0, hoist: 0 };
+    const craneLever = (button, axis, direction) => {
+      const press = (event) => {
+        event.preventDefault();
+        unlockAudio();
+        this.craneHold[axis] = direction;
+        button.classList.add('sr-crane-held');
+      };
+      const release = () => {
+        if (this.craneHold[axis] === direction) this.craneHold[axis] = 0;
+        button.classList.remove('sr-crane-held');
+      };
+      button.addEventListener('pointerdown', press);
+      button.addEventListener('pointerup', release);
+      button.addEventListener('pointercancel', release);
+      button.addEventListener('pointerleave', release);
+
+      // A tap is a nudge of its own, so the lever works by click alone too.
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        if (axis === 'swing') this.swingCrane(direction * CRANE_STEP);
+        else this.hoistCrane(direction * CRANE_STEP);
+      });
+    };
+    craneLever(this.ui.craneSwingOut, 'swing', 1);
+    craneLever(this.ui.craneSwingIn, 'swing', -1);
+    craneLever(this.ui.craneHoistDown, 'hoist', 1);
+    craneLever(this.ui.craneHoistUp, 'hoist', -1);
+    this.ui.craneDone.addEventListener('click', () => this.closeCrane());
+
     // The tutorial is taken on from the departures card, and can be taken
     // again from it: a run already out keeps its clock and its timetable.
     this.ui.tutorialButton.addEventListener('click', () => this.startTutorial());
@@ -1634,6 +1698,22 @@ export class DriveScene extends Scene {
         return;
       }
 
+      // The crane at the dock is worked from its panel: A and D swing the
+      // jib, W and S work the hoist, and the Escape lets the crane go. The
+      // levers are held on, so they run while the key is down; the desk's
+      // own keys are still read, so the train can be paused and put away.
+      if (this.craneOpen) {
+        if (code === 'Escape') {
+          this.closeCrane();
+          return;
+        }
+        if (CRANE_KEYS.has(code)) {
+          this.craneKeys.add(code);
+          event.preventDefault();
+          return;
+        }
+      }
+
       this.keys.add(code);
       if (event.repeat) return;
 
@@ -1711,12 +1791,15 @@ export class DriveScene extends Scene {
 
     this.onKeyUp = (event) => {
       this.keys.delete(event.code);
+      this.craneKeys.delete(event.code);
       if (event.code === 'Space' || event.code === 'KeyH') this.stopHorn('high');
       if (event.code === 'KeyB') this.stopHorn('low');
     };
 
     this.onBlur = () => {
       this.keys.clear();
+      this.craneKeys.clear();
+      this.craneHold = { swing: 0, hoist: 0 };
       this.stopHorn();
       if (this.state === 'running') this.pause();
     };
@@ -3490,6 +3573,9 @@ export class DriveScene extends Scene {
     this.ui.drive.classList.toggle('sr-shown', outside);
     // The readouts step up out of the way of the strip along the bottom.
     this.ui.root.classList.toggle('sr-outside', outside);
+    // The crane's levers are out of reach from outside the cab, so the crane
+    // is let go rather than left with the keys working it out of sight.
+    if (outside && this.craneOpen) this.closeCrane();
     this.hideTooltip();
     this.flash(
       outside
@@ -4823,11 +4909,13 @@ export class DriveScene extends Scene {
   }
 
   /// Takes the bus out on the road beside the line picked, instead of a train:
-  /// the railway is built as it is and the bus works the stops along it.
+  /// the railway is built as it is and the bus works the stops along it. The
+  /// service picked on the card is the bus's own hour, so an evening or a
+  /// night run is taken out as the railway's evening runs are.
   takeBus() {
     unlockAudio();
     click();
-    this.game.start(BusScene, this.chosenLine || this.line || 'soest');
+    this.game.start(BusScene, this.chosenLine || this.line || 'soest', this.chosen);
   }
 
   /// Takes the line as a passenger: the challenge of riding from one end of
@@ -4866,6 +4954,13 @@ export class DriveScene extends Scene {
     if (this.groundFrameOpen) this.closeGroundFrame();
     this.state = 'paused';
     this.keys.clear();
+    // The crane is stood where the driver left it, and the panel comes back
+    // with the desk when the run is resumed.
+    this.craneKeys.clear();
+    this.craneHold = { swing: 0, hoist: 0 };
+    if (this.craneOpen && this.ui.crane) {
+      this.ui.crane.classList.remove('sr-shown');
+    }
     this.lookTarget = 0;
     this.stopHorn();
     setRailNoise(0);
@@ -4890,6 +4985,12 @@ export class DriveScene extends Scene {
     // A run that was paused on the clean screen comes back to the whole desk.
     this.ui.root.classList.remove('sr-clean');
     this.ui.cleanButton.classList.remove('sr-clean-on');
+    // The crane is still in the driver's hands, so its panel comes back up
+    // where he left the levers.
+    if (this.craneOpen && this.ui.crane) {
+      this.ui.crane.classList.add('sr-shown');
+      this.renderCrane();
+    }
     setMusicMood(this.timeOfDay && this.timeOfDay.id === 'night' ? 'night' : 'drive');
   }
 
@@ -5007,6 +5108,12 @@ export class DriveScene extends Scene {
     if (this.registerOpen) this.closeRegister();
     if (this.boxOpen) this.closeSignalBox();
     if (this.groundFrameOpen) this.closeGroundFrame();
+    // The crane is put away with the desk, and its panel folds away with it.
+    this.craneOpen = false;
+    this.craneHolding = false;
+    this.craneKeys.clear();
+    this.craneHold = { swing: 0, hoist: 0 };
+    if (this.ui.crane) this.ui.crane.classList.remove('sr-shown');
     quietStation();
     this.ui.announce.style.display = 'none';
     this.driverOpen = false;
@@ -5772,6 +5879,9 @@ export class DriveScene extends Scene {
     this.flash(`${cargo} at the dock · working the load`, 'info');
     successTone();
     haptic('stationStop');
+    // The panel of the yard crane is opened at the dock, so the driver works
+    // the load by hand, or lets the crane go and the automatic crane has it.
+    this.openCrane();
 
     // The station calls the service that has just drawn in.
     this.callStation(station);
@@ -5782,6 +5892,23 @@ export class DriveScene extends Scene {
   updateCargo(dt) {
     const work = this.cargoWork;
     if (!work) return;
+
+    // A container still hanging on the spreader as the train draws away with
+    // the wagons is the load left there for someone else to shift, and it is
+    // down against the run.
+    if (
+      this.craneHolding &&
+      this.distance > work.at + CRANE_LEFT_DISTANCE
+    ) {
+      this.craneHolding = false;
+      this.cargoTotals.left += 1;
+      this.addPenalty(
+        CRANE_LEFT,
+        `Container left hanging at ${work.name}`,
+        true
+      );
+      this.flash('A container was left hanging on the crane', 'bad');
+    }
 
     // The train has been drawn away with the wagons still loaded, which is
     // the load left there for someone else to shift.
@@ -5797,6 +5924,13 @@ export class DriveScene extends Scene {
       );
       this.clearCargo();
       this.departStation();
+      return;
+    }
+
+    // The crane is taken by hand at the dock, so the automatic handover waits
+    // until it is let go: nothing is swung across behind the driver's back.
+    if (this.craneOpen) {
+      this.updateCrane(dt);
       return;
     }
 
@@ -5835,15 +5969,325 @@ export class DriveScene extends Scene {
 
     // The load is off: the wagons are ready to go, and the delivery is down
     // as it was made.
-    if (work.done >= work.loaded) {
-      this.score += CARGO_DELIVERED;
-      this.log.push({ label: `Load off at ${work.name}`, points: CARGO_DELIVERED });
-      this.flash(`Load off at ${work.name} · +${CARGO_DELIVERED}`, 'good');
+    if (work.done >= work.loaded) this.finishCargo();
+  }
+
+  /// The load is off: the wagons are ready to go and the delivery is down as
+  /// it was made, whether the crane was worked by hand or by itself.
+  finishCargo() {
+    const work = this.cargoWork;
+    if (!work) return;
+    this.score += CARGO_DELIVERED;
+    this.log.push({ label: `Load off at ${work.name}`, points: CARGO_DELIVERED });
+    this.flash(`Load off at ${work.name} · +${CARGO_DELIVERED}`, 'good');
+    successTone();
+    haptic('stationStop');
+    this.clearCargo();
+    this.departStation();
+  }
+
+  /// The yard crane: a panel across the lower third of the picture with a
+  /// swing lever and a hoist lever, so the driver swings the jib out over the
+  /// wagon, lowers the spreader, lifts the container, swings it back to the
+  /// stack and sets it down there, one container at a time, with the load
+  /// counted as it lands. Working it cleanly is worth more than the automatic
+  /// handover, and a container left hanging when the train draws away costs
+  /// the run.
+  openCrane() {
+    if (this.craneOpen) return;
+    if (!this.cargoWork) {
+      this.flash('The crane is worked at a goods yard, with the wagons at the dock', 'warn');
+      return;
+    }
+    if (this.stopPhase !== 'stopped') {
+      this.flash('The crane is worked with the wagons alongside the dock', 'warn');
+      return;
+    }
+    this.craneOpen = true;
+    this.craneSwing = 0;
+    this.craneHoist = 0;
+    this.craneHolding = false;
+    this.craneKnocked = false;
+    // The desk is put down while the crane is taken, so a key held for the
+    // jib does not power the train away from the dock behind the driver.
+    this.keys.clear();
+    this.craneKeys.clear();
+    this.craneHold = { swing: 0, hoist: 0 };
+    // The brake is put on while the crane is worked, so the train stands at
+    // the dock rather than running away from it on the grade.
+    this.setController(-1);
+    this.ui.crane.classList.add('sr-shown');
+    this.placeCrane();
+    this.renderCrane();
+    click();
+    this.flash('The yard crane is yours — swing out, or let it go', 'info');
+  }
+
+  /// The crane is let go: the container on its spreader is set back on the
+  /// wagon, and the automatic crane hands the rest of the load over.
+  closeCrane() {
+    if (!this.craneOpen) return;
+    this.craneOpen = false;
+    this.craneSwing = 0;
+    this.craneHoist = 0;
+    this.craneHolding = false;
+    this.craneKnocked = false;
+    this.craneKeys.clear();
+    this.craneHold = { swing: 0, hoist: 0 };
+    this.ui.crane.classList.remove('sr-shown');
+    const work = this.cargoWork;
+    if (work && work.yard) {
+      work.yard.arm.rotation.y = 0;
+      work.yard.load.visible = false;
+      work.yard.load.position.y = -3.7;
+    }
+    click();
+    haptic('switchClick');
+    this.flash('The crane is let go — it hands the rest over', 'info');
+  }
+
+  /// One frame with the crane in hand: each lever runs on while its key or its
+  /// button is held, and the crane is stood where the levers have put it.
+  updateCrane(dt) {
+    if (!this.cargoWork) return;
+    let swing = this.craneHold.swing;
+    let hoist = this.craneHold.hoist;
+    if (this.craneKeys.has('ArrowLeft') || this.craneKeys.has('KeyA')) swing += 1;
+    if (this.craneKeys.has('ArrowRight') || this.craneKeys.has('KeyD')) swing -= 1;
+    if (this.craneKeys.has('ArrowUp') || this.craneKeys.has('KeyW')) hoist -= 1;
+    if (this.craneKeys.has('ArrowDown') || this.craneKeys.has('KeyS')) hoist += 1;
+
+    if (!swing && !hoist) return;
+    this.moveCrane('swing', swing * CRANE_RATE * dt);
+    this.moveCrane('hoist', hoist * CRANE_RATE * dt);
+    this.placeCrane();
+    this.renderCrane();
+  }
+
+  /// The swing lever: the jib swings out over the wagon and back to the
+  /// stack. Swung while the container is still low, it is run against the
+  /// stack standing beside the yard, which is a knock.
+  swingCrane(step) {
+    if (!this.craneOpen || !step) return;
+    if (!this.moveCrane('swing', step)) return;
+    switchClunk();
+    haptic('switchClick');
+    this.placeCrane();
+    this.renderCrane();
+  }
+
+  /// The hoist lever: the spreader is lowered onto the wagon to lift a
+  /// container off it, and lowered onto the stack to set one down on it.
+  hoistCrane(step) {
+    if (!this.craneOpen || !step) return;
+    if (!this.moveCrane('hoist', step)) return;
+    switchClunk();
+    haptic('switchClick');
+    this.placeCrane();
+    this.renderCrane();
+  }
+
+  /// A lever moved by a nudge or held on: the jib is swung out over the
+  /// wagon and back to the stack, and the spreader is lowered onto the wagon
+  /// to lift a container off it and onto the stack to set one down, one at a
+  /// time. A container swung across while it is still low is run into the
+  /// stack, which is a knock.
+  moveCrane(axis, step) {
+    if (!this.craneOpen || !step) return false;
+    const work = this.cargoWork;
+    if (!work) return false;
+
+    if (axis === 'swing') {
+      const before = this.craneSwing || 0;
+      this.craneSwing = clamp(before + step, 0, 1);
+      if (this.craneSwing === before) return false;
+      // A container swung across while it is still down is run into the
+      // stack, which is the one way the crane is knocked.
+      if (
+        this.craneHolding &&
+        (this.craneHoist || 0) >= CRANE_CLEAR &&
+        !this.craneKnocked
+      ) {
+        this.craneKnocked = true;
+        this.addPenalty(CRANE_KNOCK, 'Swung the container into the stack', true);
+        this.flash('The container was swung into the stack', 'bad');
+        haptic('impact');
+        return true;
+      }
+      // A spreader already down at the wagon takes a container off it as the
+      // jib comes out over it, so the crane is worked out, up, back and down.
+      if (
+        !this.craneHolding &&
+        (this.craneHoist || 0) >= 0.99 &&
+        this.craneSwing >= 0.88 &&
+        work.done < work.loaded
+      ) {
+        this.takeUpLoad(work);
+      }
+      return true;
+    }
+
+    const before = this.craneHoist || 0;
+    this.craneHoist = clamp(before + step, 0, 1);
+    if (this.craneHoist === before) return false;
+    // The spreader has come down to the bottom: a container is lifted off the
+    // wagon there, or one is set down on the stack.
+    if (this.craneHoist >= 0.99 && before < 0.99) this.setDownLoad(work);
+    return true;
+  }
+
+  /// A container taken off the wagon and hung on the spreader, one at a time.
+  takeUpLoad(work) {
+    this.craneHolding = true;
+    this.craneKnocked = false;
+    switchClunk();
+    haptic('switchClick');
+    this.flash(
+      `A container on the spreader · ${work.done} of ${work.loaded} landed`,
+      'info'
+    );
+  }
+
+  /// The spreader at the bottom: over the wagon it takes a container off it,
+  /// over the stack it sets one down on it, and anywhere between the two it
+  /// comes down against the stack.
+  setDownLoad(work) {
+    const swing = this.craneSwing || 0;
+    const atWagon = swing >= 0.88;
+    const atStack = swing <= 0.12;
+
+    if (this.craneHolding) {
+      // A container set back on the wagon it was lifted from is no harm done.
+      if (atWagon) {
+        this.craneHolding = false;
+        this.flash('The container is set back on the wagon', 'info');
+        return;
+      }
+      // Set down on the stack, the load is counted as it lands, and it is
+      // worth the clean handover only if it was not knocked on the way.
+      if (atStack && !this.craneKnocked) {
+        this.landLoad(work, false);
+        return;
+      }
+      this.landLoad(work, true);
+      return;
+    }
+
+    // An empty spreader comes down on the wagon and takes a container off it.
+    if (atWagon && work.done < work.loaded) {
+      this.takeUpLoad(work);
+      return;
+    }
+    this.flash(
+      atStack
+        ? 'The spreader is down beside the stack, with nothing on it'
+        : 'The spreader is down between the wagon and the stack',
+      'warn'
+    );
+  }
+
+  /// A container set down on the stack: the load is counted as it lands, and
+  /// one knocked on the way is worth less than the clean handover.
+  landLoad(work, knocked) {
+    this.craneHolding = false;
+    work.done += 1;
+    this.cargoTotals.done += 1;
+    const points = knocked ? CRANE_KNOCKED : CRANE_HANDOVER;
+    this.score += points;
+    this.log.push({
+      label: `${work.done} of ${work.loaded} landed at ${work.name}`,
+      points
+    });
+    if (knocked) {
+      this.flash(
+        `Landed on the stack · ${work.done} of ${work.loaded} · +${CRANE_KNOCKED}`,
+        'warn'
+      );
+      failTone();
+      haptic('impact');
+    } else {
+      this.flash(`Landed · ${work.done} of ${work.loaded} · +${CRANE_HANDOVER}`, 'good');
       successTone();
       haptic('stationStop');
-      this.clearCargo();
-      this.departStation();
     }
+    this.craneKnocked = false;
+    if (work.done >= work.loaded) this.finishCargo();
+  }
+
+  /// The crane in the world beyond the cab: the jib swung out over the wagon
+  /// and back to the stack, and the load riding the spreader.
+  placeCrane() {
+    const work = this.cargoWork;
+    const yard = work ? work.yard : null;
+    if (!yard) return;
+    yard.arm.rotation.y = -(this.craneSwing || 0) * 1.1;
+    yard.load.visible = Boolean(this.craneHolding);
+    yard.load.position.y = -3.7 + (1 - (this.craneHoist || 0)) * 2.5;
+  }
+
+  /// What the panel shows: the trolley run out along the jib over the wagon
+  /// and back to the stack, the spreader lowered and raised with the
+  /// container on it, the wagons emptying and the stack filling, and what the
+  /// driver has to do next.
+  renderCrane() {
+    const ui = this.ui;
+    if (!ui || !ui.crane) return;
+    const work = this.cargoWork;
+    if (!work) return;
+    const swing = this.craneSwing || 0;
+    const hoist = this.craneHoist || 0;
+
+    // The trolley runs out along the jib to the wagon and back to the stack,
+    // with the spreader hanging under it and the container on the spreader.
+    const across = 250 - swing * 176;
+    const spreaderY = 50 + hoist * 24;
+    ui.craneTrolley.setAttribute('x', String((across - 8).toFixed(1)));
+    ui.craneRope.setAttribute('x1', String(across.toFixed(1)));
+    ui.craneRope.setAttribute('x2', String(across.toFixed(1)));
+    ui.craneRope.setAttribute('y2', String(spreaderY.toFixed(1)));
+    ui.craneSpreader.setAttribute('x', String((across - 10).toFixed(1)));
+    ui.craneSpreader.setAttribute('y', String(spreaderY.toFixed(1)));
+    ui.craneLoad.setAttribute('x', String((across - 22).toFixed(1)));
+    ui.craneLoad.setAttribute('y', String((spreaderY + 4).toFixed(1)));
+    ui.craneLoad.style.display = this.craneHolding ? '' : 'none';
+
+    // The wagons empty as the containers are lifted off them, and the stack
+    // fills as each one is set down on it.
+    const lifted = work.done + (this.craneHolding ? 1 : 0);
+    ui.craneWagon.forEach((slot, index) => {
+      slot.style.display = index < work.loaded - lifted ? '' : 'none';
+    });
+    ui.craneStack.forEach((slot, index) => {
+      slot.setAttribute('fill', index < work.done ? '#9a6a2c' : '#2f3e51');
+    });
+
+    // The knobs show where the two levers are stood: both are harder pulled
+    // the higher they stand, as a lever on a frame is.
+    const knob = (value) => `calc(${Math.round(value * 100)}% - ${Math.round(value * 10)}px)`;
+    ui.craneSwingKnob.style.bottom = knob(swing);
+    ui.craneHoistKnob.style.bottom = knob(1 - hoist);
+
+    ui.craneKicker.textContent = `The yard crane · ${work.name}`;
+    ui.craneCount.textContent = `${work.done} of ${work.loaded} landed`;
+    ui.craneNote.textContent = this.craneNote();
+  }
+
+  /// What the crane's panel tells the driver to do next, a step at a time.
+  craneNote() {
+    const work = this.cargoWork;
+    if (!work) return '';
+    const swing = this.craneSwing || 0;
+    const hoist = this.craneHoist || 0;
+    if (!this.craneHolding) {
+      if (work.done >= work.loaded) return 'The load is off — let the crane go';
+      if (swing < 0.88) return 'Swing the jib out over the wagon';
+      if (hoist < 0.99) return 'Lower the spreader and lift a container off the wagon';
+      return 'Raise the spreader with the container';
+    }
+    if (hoist >= CRANE_CLEAR) return 'Raise the container clear of the stack';
+    if (swing > 0.12) return 'Swing the jib back to the stack';
+    if (hoist < 0.99) return 'Lower the container onto the stack';
+    return 'Set the container down on the stack';
   }
 
   /// The crane is put back where it stands, and the container it was
@@ -5853,8 +6297,18 @@ export class DriveScene extends Scene {
     if (work && work.yard) {
       work.yard.arm.rotation.y = 0;
       work.yard.load.visible = false;
+      work.yard.load.position.y = -3.7;
     }
     this.cargoWork = null;
+    // The crane is let go with the load, and the panel folds away with it.
+    this.craneOpen = false;
+    this.craneHolding = false;
+    this.craneKnocked = false;
+    this.craneSwing = 0;
+    this.craneHoist = 0;
+    this.craneKeys.clear();
+    this.craneHold = { swing: 0, hoist: 0 };
+    if (this.ui && this.ui.crane) this.ui.crane.classList.remove('sr-shown');
   }
 
   departStation() {
@@ -6971,6 +7425,9 @@ export class DriveScene extends Scene {
 
   openGroundFrame() {
     if (this.state !== 'running' || this.groundFrameOpen) return;
+    // The frame is a card of its own, so the crane is let go before it is
+    // opened rather than left standing behind the card with no way back.
+    if (this.craneOpen) this.closeCrane();
     const index = this.yardAhead();
     if (index < 0) {
       this.flash('There is no yard to work on this service', 'bad');

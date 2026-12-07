@@ -1167,6 +1167,167 @@ html, body {
   color: #96b2d0;
 }
 
+/* --- the yard crane: a panel at the dock, worked by its levers ---------- */
+
+.sr-hud .sr-crane {
+  /* A panel across the lower third of the picture, which is what the driver
+     is working while the train stands alongside the dock. */
+  display: none;
+  position: absolute;
+  left: 50%;
+  /* Clear of the clean button in the corner, which stays to bring the desk
+     back, so the hint under the levers is never covered. */
+  bottom: 70px;
+  transform: translateX(-50%);
+  width: min(520px, 94%);
+  padding: 10px 14px 12px;
+  border: 1px solid rgba(120, 172, 226, 0.3);
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(14, 25, 41, 0.9), rgba(7, 14, 25, 0.94));
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+}
+
+.sr-hud .sr-crane.sr-shown { display: block; }
+
+/* From outside the cab its levers are out of reach, so the panel folds away
+   with the rest of the desk and comes back with it. */
+.sr-hud.sr-outside .sr-crane.sr-shown,
+.sr-hud.sr-picker-mode .sr-crane.sr-shown { display: none; }
+
+.sr-crane-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sr-crane-kicker {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #7f97b4;
+}
+
+.sr-crane-count {
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #8fd0ff;
+}
+
+/* The levers stand either side of the picture of the crane, and the crane
+   takes the room between them. */
+.sr-crane-body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.sr-crane-stage {
+  height: clamp(76px, 17vh, 118px);
+  border: 1px solid rgba(120, 172, 226, 0.18);
+  border-radius: 12px;
+  background: rgba(8, 16, 26, 0.78);
+  overflow: hidden;
+}
+
+.sr-crane-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.sr-crane-lever {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 62px;
+}
+
+.sr-crane-name {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #93a9c0;
+}
+
+.sr-crane-rail {
+  position: relative;
+  display: block;
+  width: 8px;
+  height: clamp(28px, 7vh, 44px);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* The knob on the rail is where its lever is stood, and it travels as the
+   lever is worked. */
+.sr-crane-knob {
+  position: absolute;
+  left: -6px;
+  bottom: 0;
+  width: 16px;
+  height: 8px;
+  border-radius: 3px;
+  background: #6cc0ff;
+  box-shadow: 0 0 8px rgba(108, 192, 255, 0.7);
+  transition: bottom 60ms linear;
+}
+
+.sr-crane-steps {
+  display: flex;
+  gap: 4px;
+}
+
+.sr-crane-step {
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(120, 172, 226, 0.3);
+  border-radius: 9px;
+  background-color: rgba(16, 28, 44, 0.9);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 15px 15px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.sr-crane-step:active,
+.sr-crane-step.sr-crane-held {
+  background-color: #1d3f8c;
+  border-color: #6cc0ff;
+}
+
+/* What the crane has left to do, named in one line under the picture. */
+.sr-crane-note {
+  min-height: 1.2em;
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #cfe0f2;
+  text-align: left;
+}
+
+.sr-crane-done {
+  width: min(260px, 92%);
+  margin: 8px auto 0;
+}
+
+@media (max-height: 560px) {
+  .sr-hud .sr-crane { bottom: 58px; padding: 7px 10px 9px; }
+  .sr-crane-stage { height: 62px; }
+  .sr-crane-rail { height: 24px; }
+  .sr-crane-note { margin-top: 5px; }
+}
+
 /* --- the tutorial: one line, a key cap and five dots ------------------- */
 
 .sr-hud .sr-tutorial {

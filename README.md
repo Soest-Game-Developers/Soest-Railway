@@ -21,6 +21,9 @@ file it needs, including the Three.js build, is in this folder.
 - **Choose the day.** The hour, the weather, the season and the day's event
   are picked with the service, and each changes the light, the crowd, the
   announcements and the extra workings on the line.
+- **Work the crane.** Take the yard crane by hand at a goods yard: swing the
+  jib out over the wagon, lower the spreader, lift the container and swing it
+  back to the stack, one at a time, for more than the automatic handover pays.
 - **Run the bus.** Take the town bus out on the road beside the line: stops,
   real-time boards, the day's book and the passengers waiting at each stop.
 - **Photograph it.** A photography mode from the pause card, and an admin
@@ -41,6 +44,10 @@ file it needs, including the Three.js build, is in this folder.
 | G | guard's whistle · Y guard's panel · R radio |
 | T | cab and outside view · C camera · 3 cab departures |
 | M | the line map · P, Esc or the Pause button pauses · 7 help · U home |
+
+At a goods yard the crane is worked by hand: A and D swing the jib out over
+the wagon and back to the stack, W and S work the hoist, and the panel's button
+lets the crane go back to the automatic handover.
 
 Everything works by touch as well: the cab has its own buttons, the outside
 view a pad, and every card is worked by tap.

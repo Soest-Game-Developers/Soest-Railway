@@ -371,6 +371,128 @@ export function buildHUD(stations, lines) {
   const freeSpeed = make('div', 'sr-free-speed', free, '0 mph');
   const freeWhere = make('div', 'sr-free-where', free, '');
 
+  // --- the yard crane, worked by hand from a panel at the dock -----------
+  // A panel across the lower third of the picture: the crane drawn side-on
+  // with a container hanging from its spreader, the swing lever on the left
+  // and the hoist lever on the right, the containers landed counted above
+  // them and one button to let the crane go again.
+  const crane = make('div', 'sr-crane', root);
+  const craneHead = make('div', 'sr-crane-head', crane);
+  const craneKicker = make('span', 'sr-crane-kicker', craneHead, 'The yard crane');
+  const craneCount = make('span', 'sr-crane-count', craneHead, '0 of 0 landed');
+  const craneBody = make('div', 'sr-crane-body', crane);
+
+  // A lever: its name over a rail with the knob on it, and the two buttons
+  // that nudge it one way and the other, or run it on while they are held.
+  const craneLever = (side) => {
+    const lever = make('div', 'sr-crane-lever', craneBody);
+    make('span', 'sr-crane-name', lever, side === 'swing' ? 'Swing' : 'Hoist');
+    const rail = make('span', 'sr-crane-rail', lever);
+    const knob = make('span', 'sr-crane-knob', rail);
+    const steps = make('div', 'sr-crane-steps', lever);
+    return { lever, knob, steps };
+  };
+  const craneStep = (steps, icon, label) => {
+    const button = make('button', 'sr-crane-step', steps);
+    button.type = 'button';
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    button.style.backgroundImage = `var(--icon-${icon})`;
+    return button;
+  };
+
+  const swing = craneLever('swing');
+  const craneSwingOut = craneStep(
+    swing.steps,
+    'chevron-left',
+    'Swing the jib out over the wagon'
+  );
+  const craneSwingIn = craneStep(
+    swing.steps,
+    'chevron-right',
+    'Swing the jib back to the stack'
+  );
+  const craneSwingKnob = swing.knob;
+
+  const craneStage = make('div', 'sr-crane-stage', craneBody);
+  const craneSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  craneSvg.setAttribute('class', 'sr-crane-svg');
+  craneSvg.setAttribute('viewBox', '0 0 320 130');
+  craneSvg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  craneStage.appendChild(craneSvg);
+  const part = (tag, attrs, parent = craneSvg) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attrs)) {
+      node.setAttribute(key, String(value));
+    }
+    parent.appendChild(node);
+    return node;
+  };
+
+  // The ground, the flat wagon at the dock and the load on it: the wagons
+  // empty as the containers are lifted off them.
+  part('line', { x1: 14, y1: 114, x2: 306, y2: 114, stroke: '#2b3b4e', 'stroke-width': 1.6 });
+  part('rect', { x: 26, y: 96, width: 96, height: 7, rx: 2, fill: '#3a4a5e' });
+  part('circle', { cx: 48, cy: 106, r: 7, fill: '#2b3a4c' });
+  part('circle', { cx: 100, cy: 106, r: 7, fill: '#2b3a4c' });
+  const craneWagon = [];
+  for (let i = 0; i < 5; i++) {
+    craneWagon.push(
+      part('rect', { x: 32 + i * 16, y: 76, width: 15, height: 20, rx: 1, fill: '#9a6a2c' })
+    );
+  }
+
+  // The crane: the mast standing beside the yard, the jib laid across it and
+  // the trolley running out along the jib over the wagon and back to the
+  // stack, with the spreader hanging under the trolley.
+  part('rect', { x: 150, y: 34, width: 14, height: 80, rx: 3, fill: '#3f4550' });
+  part('rect', { x: 36, y: 27, width: 252, height: 7, rx: 3, fill: '#8b949e' });
+  const craneTrolley = part('rect', { x: 213, y: 25, width: 18, height: 10, rx: 2, fill: '#5b636c' });
+  const craneRope = part('line', {
+    x1: 222,
+    y1: 35,
+    x2: 222,
+    y2: 70,
+    stroke: '#b9c2cc',
+    'stroke-width': 1.4
+  });
+  const craneSpreader = part('rect', { x: 205, y: 70, width: 34, height: 4, rx: 1, fill: '#8b949e' });
+  const craneLoad = part('rect', { x: 208, y: 74, width: 28, height: 20, rx: 2, fill: '#b07d36' });
+
+  // The containers landed, standing on the dock: the stack fills as each one
+  // is set down on it.
+  const craneStack = [];
+  for (let i = 0; i < 5; i++) {
+    craneStack.push(
+      part('rect', { x: 214 + i * 17, y: 94, width: 15, height: 20, rx: 1, fill: '#2f3e51' })
+    );
+  }
+
+  const hoist = craneLever('hoist');
+  const craneHoistUp = craneStep(hoist.steps, 'chevron-up', 'Raise the spreader');
+  const craneHoistDown = craneStep(
+    hoist.steps,
+    'chevron-down',
+    'Lower the spreader'
+  );
+  const craneHoistKnob = hoist.knob;
+
+  // What is to be done next, step by step, and the one way out of the panel.
+  const craneNote = make('p', 'sr-crane-note', crane, '');
+  const craneDone = make(
+    'button',
+    'sr-button sr-button-quiet sr-crane-done',
+    crane,
+    'Let the crane go'
+  );
+  craneDone.type = 'button';
+  make(
+    'p',
+    'sr-card-hint',
+    crane,
+    'A and D swing · W and S hoist · Escape lets it go'
+  );
+
   // --- the tutorial: one line at a time across the lower third -----------
   const tutorial = make('div', 'sr-tutorial', root);
   make('div', 'sr-tutorial-kicker', tutorial, 'Learning the desk');
@@ -1111,6 +1233,23 @@ export function buildHUD(stations, lines) {
 
   return {
     root,
+    crane,
+    craneKicker,
+    craneCount,
+    craneTrolley,
+    craneRope,
+    craneSpreader,
+    craneLoad,
+    craneWagon,
+    craneStack,
+    craneSwingOut,
+    craneSwingIn,
+    craneHoistUp,
+    craneHoistDown,
+    craneSwingKnob,
+    craneHoistKnob,
+    craneNote,
+    craneDone,
     helpButton,
     helpCard,
     helpList,

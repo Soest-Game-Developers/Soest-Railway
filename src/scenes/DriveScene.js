@@ -290,6 +290,13 @@ function formatClock(seconds) {
   return `${pad(hours)}:${pad(minutes)}:${pad(secs)}`;
 }
 
+/// Writes the words of a readout only when they have changed: every readout is
+/// written again each frame, and setting the same words again throws away the
+/// text node and lays the desk out anew sixty times a second.
+function write(element, text) {
+  if (element.textContent !== text) element.textContent = text;
+}
+
 /// How the train stands against the book at `deviation` seconds, and what that
 /// looks like on the card.
 function punctualityState(deviation) {
@@ -5092,13 +5099,16 @@ export class DriveScene extends Scene {
   }
 
   restart() {
+    // The line is kept with the service, so a run driven again on the coast
+    // road is not put back on the Soest road behind the driver.
     this.game.start(
       DriveScene,
       this.departureIndex,
       this.unitIndex,
       false,
       this.mode,
-      this.multiple
+      this.multiple,
+      this.line
     );
   }
 
@@ -8523,7 +8533,7 @@ export class DriveScene extends Scene {
       this.messageTimer -= dt;
       if (this.messageTimer <= 0) this.messageText = '';
     }
-    this.ui.message.textContent = this.messageText;
+    write(this.ui.message, this.messageText);
     this.ui.message.className = `sr-message sr-${this.messageKind}`;
     if (this.messageTimer > 0) this.ui.message.classList.add('sr-visible');
 
@@ -8540,9 +8550,9 @@ export class DriveScene extends Scene {
     const overLimit = running && this.overLimit;
     const limitMph = running ? this.limit : 0;
 
-    ui.speedValue.textContent = String(Math.round(Math.abs(this.speed) * 2.23694));
+    write(ui.speedValue, String(Math.round(Math.abs(this.speed) * 2.23694)));
     ui.speedValue.classList.toggle('sr-speed-over', overLimit);
-    ui.scoreValue.textContent = String(Math.round(this.score));
+    write(ui.scoreValue, String(Math.round(this.score)));
     ui.powerFill.style.width = `${Math.max(0, this.controller) * 100}%`;
     ui.brakeFill.style.width = `${Math.max(0, -this.controller) * 100}%`;
 
@@ -8563,27 +8573,27 @@ export class DriveScene extends Scene {
       (this.emergency ? 1.35 : 1) *
       (1 - 0.45 * this.brakeHeat);
 
-    ui.powerLabel.textContent = pull > 0.005 ? `POWER ${pull.toFixed(1)}` : 'POWER';
-    ui.brakeLabel.textContent = hold > 0.005 ? `BRAKE ${hold.toFixed(1)}` : 'BRAKE';
+    write(ui.powerLabel, pull > 0.005 ? `POWER ${pull.toFixed(1)}` : 'POWER');
+    write(ui.brakeLabel, hold > 0.005 ? `BRAKE ${hold.toFixed(1)}` : 'BRAKE');
 
     // The free drive's own panel: the run, the speed, and where the line has
     // taken the train.
     if (this.mode === 'drive') {
-      ui.freeDistance.textContent = `${(this.distance / 1000).toFixed(2)} km`;
-      ui.freeSpeed.textContent = `${Math.round(Math.abs(this.speed) * 2.23694)} mph`;
-      ui.freeWhere.textContent = this.whereOnTheLine();
+      write(ui.freeDistance, `${(this.distance / 1000).toFixed(2)} km`);
+      write(ui.freeSpeed, `${Math.round(Math.abs(this.speed) * 2.23694)} mph`);
+      write(ui.freeWhere, this.whereOnTheLine());
     }
 
-    ui.limitValue.textContent = limitMph > 0 ? `${limitMph} mph` : '—';
+    write(ui.limitValue, limitMph > 0 ? `${limitMph} mph` : '—');
     ui.limit.classList.toggle('sr-limit-active', limitMph > 0);
     ui.limit.classList.toggle('sr-limit-over', overLimit);
 
     // The current drawn, red once it is over what the line can give. A steam
     // engine is not drawing anything from the line at all, so it reads as a
     // dash rather than a figure.
-    ui.currentValue.textContent = this.unit.steam
+    write(ui.currentValue, this.unit.steam
       ? '—'
-      : `${Math.round(running ? this.amps : 0)} A`;
+      : `${Math.round(running ? this.amps : 0)} A`);
     ui.currentValue.classList.toggle(
       'sr-current-over',
       !this.unit.steam &&
@@ -8595,11 +8605,13 @@ export class DriveScene extends Scene {
     const steep = Math.abs(this.grade) > 0.0012;
     if (steep) {
       const run = Math.round(1 / Math.abs(this.grade));
-      ui.gradientValue.textContent =
-        `1 in ${run} ${this.grade > 0 ? 'climbing' : 'falling'}`;
+      write(
+        ui.gradientValue,
+        `1 in ${run} ${this.grade > 0 ? 'climbing' : 'falling'}`
+      );
       ui.gradientValue.classList.remove('sr-level');
     } else {
-      ui.gradientValue.textContent = 'level';
+      write(ui.gradientValue, 'level');
       ui.gradientValue.classList.add('sr-level');
     }
 
@@ -8608,12 +8620,12 @@ export class DriveScene extends Scene {
     const curveLimit = this.curveAhead();
     if (Number.isFinite(curveLimit)) {
       const keepTo = Math.round(curveLimit * 2.23694);
-      ui.curveValue.textContent = `${keepTo} mph`;
+      write(ui.curveValue, `${keepTo} mph`);
       ui.curveValue.classList.remove('sr-level');
       ui.curve.classList.add('sr-limit-active');
       ui.curve.classList.toggle('sr-limit-over', Math.abs(this.speed) > curveLimit);
     } else {
-      ui.curveValue.textContent = 'straight';
+      write(ui.curveValue, 'straight');
       ui.curveValue.classList.add('sr-level');
       ui.curve.classList.remove('sr-limit-active');
       ui.curve.classList.remove('sr-limit-over');
@@ -8621,7 +8633,7 @@ export class DriveScene extends Scene {
 
     const chip = (entry, active, text) => {
       entry.chip.classList.toggle('sr-chip-on', active);
-      entry.text.textContent = text;
+      write(entry.text, text);
     };
     chip(ui.lamps.doors, this.doorsOpen, this.doorsOpen ? 'OPEN' : 'CLOSED');
     chip(ui.lamps.aws, this.awsPending, this.awsPending ? 'PRESS Q' : 'CLEAR');
@@ -8673,7 +8685,7 @@ export class DriveScene extends Scene {
         }
       }
     }
-    ui.nextDisruption.textContent = disruptionNote;
+    write(ui.nextDisruption, disruptionNote);
     ui.nextDisruption.classList.toggle('sr-shown', disruptionNote !== '');
 
     // The signaller's call, named on the radio until it has been answered.
@@ -8686,7 +8698,7 @@ export class DriveScene extends Scene {
 
     const call = this.state === 'running' ? this.radio : null;
     ui.radio.classList.toggle('sr-shown', !!call);
-    if (call) ui.radioCall.textContent = call.text;
+    if (call) write(ui.radioCall, call.text);
 
     const station = STATIONS[this.stationIndex];
     // The road lying at the ground frame of the yard ahead, named on the card
@@ -8710,7 +8722,7 @@ export class DriveScene extends Scene {
               : `Ground frame · points still for the running line · ${at} m`;
       }
     }
-    ui.nextFrameRoad.textContent = frameNote;
+    write(ui.nextFrameRoad, frameNote);
     ui.nextFrameRoad.classList.toggle('sr-shown', frameNote !== '');
     ui.nextFrameRoad.classList.toggle(
       'sr-goods-wrong',
@@ -8726,13 +8738,13 @@ export class DriveScene extends Scene {
     // is on the front and what it is being driven into. Working in multiple
     // names the count of units.
     const units = this.multiple ? `2 × ${this.unit.name}` : this.unit.name;
-    ui.nextFreight.textContent = freightNote;
+    write(ui.nextFreight, freightNote);
     ui.nextFreight.classList.toggle('sr-shown', freightNote !== '');
 
     // The road the box has given the goods working, named while a run is on.
     const goodsRoad =
       this.state === 'running' && this.freight ? this.goodsRoadNote() : '';
-    ui.nextGoodsRoad.textContent = goodsRoad;
+    write(ui.nextGoodsRoad, goodsRoad);
     ui.nextGoodsRoad.classList.toggle('sr-shown', goodsRoad !== '');
     ui.nextGoodsRoad.classList.toggle('sr-goods-wrong', this.goodsRoad === 'running');
 
@@ -8748,41 +8760,51 @@ export class DriveScene extends Scene {
         bankerNote = 'Banker at the foot of the bank';
       }
     }
-    ui.nextBanker.textContent = bankerNote;
+    write(ui.nextBanker, bankerNote);
     ui.nextBanker.classList.toggle('sr-shown', bankerNote !== '');
 
     // The season is named beside the weather it brings, so the year in front
     // of the driver is read on the card as well as seen.
-    ui.nextWeather.textContent =
-      `${units} · ${this.season.name} · ${this.weather.name} · ${this.timeOfDay.name}`;
+    write(
+      ui.nextWeather,
+      `${units} · ${this.season.name} · ${this.weather.name} · ${this.timeOfDay.name}`
+    );
     ui.nextWeather.className = `sr-next-weather sr-${this.weather.id}`;
     if (this.stopPhase === 'shunt') {
       const depot = this.depot;
       const target = this.shuntStep === 'draw' ? depot.boardAt : depot.markAt;
-      ui.nextName.textContent = 'Baarn depot';
-      ui.nextPlatform.textContent =
-        this.shuntStep === 'draw' ? 'Shunt board' : 'Shed road';
-      ui.nextDistance.textContent = `in ${formatDistance(Math.abs(target - this.distance))}`;
-      ui.nextDue.textContent =
+      write(ui.nextName, 'Baarn depot');
+      write(
+        ui.nextPlatform,
+        this.shuntStep === 'draw' ? 'Shunt board' : 'Shed road'
+      );
+      write(ui.nextDistance, `in ${formatDistance(Math.abs(target - this.distance))}`);
+      write(
+        ui.nextDue,
         this.shuntStep === 'draw'
           ? 'Draw forward and come to a stand'
-          : 'Set back and stop at the mark';
+          : 'Set back and stop at the mark'
+      );
       ui.nextDue.className = 'sr-next-due sr-early';
     } else if (station) {
-      ui.nextName.textContent = station.name;
+      write(ui.nextName, station.name);
       // The day's event is named on the card beside the stop it is at.
-      ui.nextEvent.textContent = this.event ? this.event.name : '';
+      write(ui.nextEvent, this.event ? this.event.name : '');
       ui.nextEvent.classList.toggle('sr-shown', Boolean(this.event));
-      ui.nextPlatform.textContent =
+      write(
+        ui.nextPlatform,
         this.working === 'freight'
           ? `${station.cargo === 'coal' ? 'Coal' : 'Containers'} · dock`
           : `Platform ${this.platformOf(this.stationIndex)}${
               this.departureNumber ? ` · trein ${this.departureNumber}` : ''
-            }`;
-      ui.nextDistance.textContent =
+            }`
+      );
+      write(
+        ui.nextDistance,
         this.stopPhase === 'stopped'
-          ? (this.working === 'freight' ? 'At the dock' : 'At the platform')
-          : `in ${formatDistance(station.at - this.distance)}`;
+          ? this.working === 'freight' ? 'At the dock' : 'At the platform'
+          : `in ${formatDistance(station.at - this.distance)}`
+      );
 
       const booked = `Due ${formatClock(this.serviceStart + station.due)}`;
       if (this.state === 'running') {
@@ -8790,28 +8812,28 @@ export class DriveScene extends Scene {
           this.stopPhase === 'stopped' && this.arrivalTiming
             ? { timing: this.arrivalTiming, kind: this.arrivalKind }
             : punctualityState(this.clock - station.due);
-        ui.nextDue.textContent = `${booked} · ${state.timing}`;
+        write(ui.nextDue, `${booked} · ${state.timing}`);
         ui.nextDue.className = `sr-next-due sr-${state.kind}`;
       } else {
-        ui.nextDue.textContent = booked;
+        write(ui.nextDue, booked);
         ui.nextDue.className = 'sr-next-due';
       }
 
       // The guard's hold for a late connection, with the seconds counted down.
       const connectionNote = this.connectionNote();
-      ui.nextConnection.textContent = connectionNote;
+      write(ui.nextConnection, connectionNote);
       ui.nextConnection.classList.toggle('sr-shown', connectionNote !== '');
 
       // Where the guard is while he walks the platform.
       const guardNote = this.guardNote();
-      ui.nextGuard.textContent = guardNote;
+      write(ui.nextGuard, guardNote);
       ui.nextGuard.classList.toggle('sr-shown', guardNote !== '');
 
       // The crowd on the platform, and the count as they come aboard. At a
       // goods yard it is the load being handed over that climbs.
       const crowd = this.stopPhase === 'stopped' && this.waiting > 0;
       const handover = this.working === 'freight' ? this.cargoWork : null;
-      ui.nextPassengers.textContent = handover
+      write(ui.nextPassengers, handover
         ? `${handover.done} of ${handover.loaded} handed over`
         : crowd
           ? this.doorsOpen && !this.crowdReleased
@@ -8821,7 +8843,7 @@ export class DriveScene extends Scene {
               : this.doorsOpen
                 ? `Boarding ${this.boarded} of ${this.waiting}`
                 : `${this.waiting} waiting`
-          : '';
+          : '');
       ui.nextPassengers.classList.toggle('sr-shown', crowd || Boolean(handover));
       ui.nextPassengers.classList.toggle(
         'sr-boarded',
@@ -8864,22 +8886,22 @@ export class DriveScene extends Scene {
       }
       // The line is shown while it has something to say, and taken off the
       // card under the weather when it has not.
-      ui.nextBridge.textContent = winter;
+      write(ui.nextBridge, winter);
       ui.nextBridge.classList.toggle('sr-shown', winter !== '');
     } else {
-      ui.nextName.textContent = 'Terminus';
-      ui.nextPlatform.textContent = 'Baarn';
-      ui.nextDistance.textContent = 'Service complete';
-      ui.nextDue.textContent = '';
+      write(ui.nextName, 'Terminus');
+      write(ui.nextPlatform, 'Baarn');
+      write(ui.nextDistance, 'Service complete');
+      write(ui.nextDue, '');
       ui.nextDue.className = 'sr-next-due';
-      ui.nextPassengers.textContent = '';
+      write(ui.nextPassengers, '');
       ui.nextPassengers.classList.remove('sr-shown', 'sr-boarded');
-      ui.nextConnection.textContent = '';
+      write(ui.nextConnection, '');
       ui.nextConnection.classList.remove('sr-shown');
-      ui.nextGuard.textContent = '';
+      write(ui.nextGuard, '');
       ui.nextGuard.classList.remove('sr-shown');
-      ui.nextBridge.textContent = '';
-      ui.nextEvent.textContent = '';
+      write(ui.nextBridge, '');
+      write(ui.nextEvent, '');
       ui.nextEvent.classList.remove('sr-shown');
     }
 
@@ -8899,14 +8921,14 @@ export class DriveScene extends Scene {
       ui.lineCard.style.display !== 'none' || ui.titleCard.style.display !== 'none'
     );
 
-    ui.clock.textContent = formatClock(this.serviceStart + this.clock);
+    write(ui.clock, formatClock(this.serviceStart + this.clock));
 
     // The right-away lamp, beside the speedometer: green once the platform is
     // worked and the guard has given it, amber while he walks the train, and out
     // until then.
     const rightAway = this.rightAwayState();
     ui.rightAwayLamp.className = `sr-right-away-lamp sr-right-away-${rightAway.state}`;
-    ui.rightAwayWords.textContent = rightAway.words;
+    write(ui.rightAwayWords, rightAway.words);
     ui.rightAway.classList.toggle('sr-shown', rightAway.words !== '');
 
     // The line diagram: the train's place on it, and the stops made so far.
@@ -8921,17 +8943,19 @@ export class DriveScene extends Scene {
     ui.signal.classList.toggle('sr-shown', Boolean(ahead));
     if (ahead) {
       ui.signalLamp.className = `sr-signal-lamp sr-signal-${aspect}`;
-      ui.signalNumber.textContent = `SIGNAL ${ahead.number}`;
+      write(ui.signalNumber, `SIGNAL ${ahead.number}`);
       // The lamp only says clear once the signal has come off: out of sight of
       // the distant board it is dark, and the desk gives the distance alone.
-      ui.signalDistance.textContent =
+      write(
+        ui.signalDistance,
         aspect === 'red'
           ? 'At the signal · at danger'
           : aspect === 'amber'
             ? `Caution · ${formatDistance(ahead.signal.at - this.distance)}`
             : aspect === 'green'
               ? `${formatDistance(ahead.signal.at - this.distance)} · clear`
-              : `${formatDistance(ahead.signal.at - this.distance)} ahead`;
+              : `${formatDistance(ahead.signal.at - this.distance)} ahead`
+      );
     }
     for (let i = 0; i < ui.routeStops.length; i++) {
       ui.routeStops[i].classList.toggle('sr-route-passed', i < this.stationIndex);
@@ -8962,10 +8986,23 @@ export class DriveScene extends Scene {
         }
       }
 
-      if (!warning && this.stopPhase === 'stopped' && !this.doorsOpen) {
+      // A goods working has no doors to open and nobody to board: the crane at
+      // the dock does the work, so the doors are never called for.
+      if (
+        !warning &&
+        this.working !== 'freight' &&
+        this.stopPhase === 'stopped' &&
+        !this.doorsOpen
+      ) {
         warning = 'OPEN THE DOORS';
       }
-      if (!warning && this.doorsOpen && this.boarded >= this.waiting && this.stopPhase === 'stopped') {
+      if (
+        !warning &&
+        this.working !== 'freight' &&
+        this.doorsOpen &&
+        this.boarded >= this.waiting &&
+        this.stopPhase === 'stopped'
+      ) {
         warning = 'CLOSE THE DOORS TO DEPART';
       }
       if (!warning && this.reverser === 0 && Math.max(0, this.controller) > 0.1) {
@@ -8978,10 +9015,10 @@ export class DriveScene extends Scene {
       if (!warning && this.slipping) warning = 'WHEELSLIP';
     }
 
-    ui.warning.textContent = warning;
+    write(ui.warning, warning);
     ui.warning.classList.toggle('sr-visible', warning !== '');
 
-    ui.overspeed.textContent = overLimit ? `OVER LIMIT · ${this.limit} mph` : '';
+    write(ui.overspeed, overLimit ? `OVER LIMIT · ${this.limit} mph` : '');
     ui.overspeed.classList.toggle('sr-visible', overLimit);
 
     // The map, while it is unfolded: the train and every other unit on the

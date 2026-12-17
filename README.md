@@ -25,7 +25,11 @@ file it needs, including the Three.js build, is in this folder.
   jib out over the wagon, lower the spreader, lift the container and swing it
   back to the stack, one at a time, for more than the automatic handover pays.
 - **Run the bus.** Take the town bus out on the road beside the line: stops,
-  real-time boards, the day's book and the passengers waiting at each stop.
+  real-time boards, the day's book and the passengers waiting at each stop. The
+  hour is picked with the service, so an evening or a night bus runs after dark
+  with its headlamps on, its saloon lit, the stops lit and the boards glowing.
+  At one station forecourt a late train is held for, its people crossing to the
+  bus before the doors go shut.
 - **Photograph it.** A photography mode from the pause card, and an admin
   camera over the whole map for a look at the railway from above.
 

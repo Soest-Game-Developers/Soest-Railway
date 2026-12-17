@@ -112,11 +112,36 @@ export function buildBus(livery) {
     opacity: 0.12,
     depthWrite: false
   });
-  const lit = new THREE.MeshStandardMaterial({
-    color: 0xfff3d6,
+  // The window in the back of the saloon, which is the light the bus stands
+  // in after dark: clear glass in the day, and lit from inside once the
+  // lamps are switched on, so the bus is seen with its saloon lit rather than
+  // as a dark box. The windows down the sides stay clear glass: the driver
+  // looks out through them, and a lit pane in front of the seat would be a
+  // wall rather than a window.
+  const saloonGlass = new THREE.MeshStandardMaterial({
+    color: 0xd6ebf7,
     emissive: 0xffe3ab,
-    emissiveIntensity: 0.9,
-    roughness: 0.5
+    emissiveIntensity: 0,
+    roughness: 0.05,
+    metalness: 0.1,
+    transparent: true,
+    opacity: 0.26,
+    depthWrite: false
+  });
+  // The lamps at the front of the bus, which are lit after dark and dark in
+  // the day, and the light down the middle of the saloon roof, which is on
+  // after dark so the saloon is lit from the outside as well as within.
+  const headlamp = new THREE.MeshStandardMaterial({
+    color: 0x3a4048,
+    emissive: 0xfff1c6,
+    emissiveIntensity: 0,
+    roughness: 0.4
+  });
+  const saloon = new THREE.MeshStandardMaterial({
+    color: 0x9a9488,
+    emissive: 0xffe3ab,
+    emissiveIntensity: 0,
+    roughness: 0.6
   });
   const tyre = new THREE.MeshStandardMaterial({ color: 0x1c1f22, roughness: 0.95 });
   const hub = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.4, metalness: 0.6 });
@@ -140,7 +165,10 @@ export function buildBus(livery) {
   box(2.22, 1.12, 0.08, 0, 2.12, -5.79, glass);
   box(0.08, 0.92, 9.4, -1.23, 2.16, -0.2, glass);
   box(0.08, 0.92, 9.4, 1.23, 2.16, -0.2, glass);
-  box(1.7, 0.06, 8.6, 0, 2.82, -0.2, lit);
+  // The window in the back of the saloon, which is the light the bus shows
+  // the road behind it after dark: the chase view reads the saloon lit.
+  box(1.7, 0.9, 0.08, 0, 2.16, 5.82, saloonGlass);
+  box(1.7, 0.06, 8.6, 0, 2.82, -0.2, saloon);
 
   // The doors: two leaves on the middle door, on the kerb side, which slide
   // apart when they are released.
@@ -180,9 +208,9 @@ export function buildBus(livery) {
     }
   }
 
-  // The lamps, and the mirrors on their arms.
-  box(0.34, 0.22, 0.06, -0.88, 0.98, -5.82, lit);
-  box(0.34, 0.22, 0.06, 0.88, 0.98, -5.82, lit);
+  // The headlamps, and the mirrors on their arms.
+  box(0.34, 0.22, 0.06, -0.88, 0.98, -5.82, headlamp);
+  box(0.34, 0.22, 0.06, 0.88, 0.98, -5.82, headlamp);
   box(0.06, 0.06, 0.42, -1.32, 2.62, -5.5, trim);
   box(0.06, 0.06, 0.42, 1.32, 2.62, -5.5, trim);
   box(0.1, 0.34, 0.16, -1.36, 2.55, -5.72, glass);
@@ -215,6 +243,20 @@ export function buildBus(livery) {
     /// Every wheel rolls at the same rate, so the bus is seen to travel.
     setWheelSpin(angle) {
       for (const spin of rolling) spin.rotation.x = angle;
+    },
+    /// The headlamps after dark: the two lamps at the front are lit with the
+    /// road ahead of the bus, and dark in the day.
+    setHeadlights(on) {
+      headlamp.emissiveIntensity = on ? 2 : 0;
+    },
+    /// The saloon after dark: the light along the roof is on and the window
+    /// in the back is lit from inside, so a bus in service reads as a lit
+    /// saloon at night rather than as a dark box; in the day the glass is
+    /// clear and the light is out.
+    setSaloon(on) {
+      saloon.emissiveIntensity = on ? 1.6 : 0;
+      saloonGlass.emissiveIntensity = on ? 1.1 : 0;
+      saloonGlass.opacity = on ? 0.94 : 0.26;
     },
     /// The doors are worked by one figure: nothing, shut, or fully open.
     setOpen(value) {
@@ -269,10 +311,18 @@ export function buildBusInterior(livery) {
     color: livery && livery.band ? livery.band : 0x2f4a6a,
     roughness: 0.95
   });
-  const lit = new THREE.MeshStandardMaterial({
+  // The tachograph screen, which is lit all day, and the light down the
+  // saloon behind the driver, which is the saloon lit after dark.
+  const screenLit = new THREE.MeshStandardMaterial({
     color: 0xfff4d4,
     emissive: 0xffeec4,
     emissiveIntensity: 0.55,
+    roughness: 0.5
+  });
+  const saloonLit = new THREE.MeshStandardMaterial({
+    color: 0xfff4d4,
+    emissive: 0xffeec4,
+    emissiveIntensity: 0,
     roughness: 0.5
   });
   const dial = new THREE.MeshBasicMaterial({ color: 0x0c1117 });
@@ -302,7 +352,7 @@ export function buildBusInterior(livery) {
     group.add(gauge);
   }
   // The tachograph screen in the middle of the dash, lit.
-  box(0.34, 0.2, 0.03, 0.18, 1.47, -4.76, lit);
+  box(0.34, 0.2, 0.03, 0.18, 1.47, -4.76, screenLit);
 
   // The three buttons on the dash: the doors, the hazard lights and the horn.
   const button = (x, colour) => {
@@ -405,14 +455,16 @@ export function buildBusInterior(livery) {
   box(0.62, 0.12, 0.6, -0.55, 1.02, -3.2, seat);
   box(0.62, 0.72, 0.14, -0.55, 1.42, -2.92, seat);
 
-  // The grab rail beside the door, and the light down the saloon behind it.
+  // The grab rail beside the door, and the light down the saloon behind the
+  // driver: the saloon is lit after dark, and the light is behind the seat so
+  // the road ahead is read through the glass rather than the lamps in the roof.
   const rail = new THREE.Mesh(
     new THREE.CylinderGeometry(0.03, 0.03, 1.6, 8),
     face
   );
   rail.position.set(1.12, 2.05, -2.4);
   group.add(rail);
-  box(1.24, 0.05, 4.4, 0, 2.72, 0.6, lit);
+  box(1.1, 0.05, 3.6, 0, 2.72, 2.6, saloonLit);
 
   // Two rows of seats behind the driver, so looking round finds a saloon.
   for (const z of [-0.4, 1.7]) {
@@ -460,6 +512,11 @@ export function buildBusInterior(livery) {
     /// The horn button lights up while the horn is held.
     setHorn(on) {
       hornButton.emissiveIntensity = on ? 1.4 : 0.15;
+    },
+    /// The saloon is lit after dark: the light over the seats behind the
+    /// driver is on, so looking round finds a lit bus rather than a dark one.
+    setSaloon(on) {
+      saloonLit.emissiveIntensity = on ? 0.55 : 0;
     }
   };
 }
@@ -943,15 +1000,22 @@ export function paintStopDisplay(display, state) {
 
 /// The crowd waiting at the stops: each figure is the same handful of blocks
 /// as the platform crowd, drawn through one InstancedMesh per part.
-export function buildBusCrowd(stops) {
+///
+/// `spread` is how far the waiting are stood along the road rather than
+/// gathered at the stop mark: nothing in the day, and a long way after dark,
+/// when the few who are out wait apart from one another. `extras` is a count of
+/// people per stop who are still to come across from a late train: they wait
+/// out of sight on the station side until the train is in.
+export function buildBusCrowd(stops, spread = 0, extras = null) {
   const group = new THREE.Group();
   const people = [];
 
   stops.forEach((stop) => {
     const count = Math.min(stop.waiting || 0, 8);
     for (let i = 0; i < count; i++) {
-      const spread = count > 1 ? i / (count - 1) : 0.5;
-      const along = -3.6 + spread * 7.2 + (Math.random() - 0.5) * 1.4;
+      const place = count > 1 ? i / (count - 1) : 0.5;
+      const reach = 3.6 * (1 + spread);
+      const along = -reach + place * reach * 2 + (Math.random() - 0.5) * 1.4;
       const across = 3.3 + Math.random() * 0.9;
       const point = busPoint(stop.at + along, across);
 
@@ -966,6 +1030,36 @@ export function buildBusCrowd(stops) {
         // Most of them turn to the road the bus comes down.
         yaw: -point.theta - Math.PI / 2 + (Math.random() - 0.5) * 0.6,
         state: 'waiting',
+        delay: 0,
+        progress: 0,
+        length: 1,
+        from: null,
+        to: null,
+        coat: pick(COATS),
+        trousers: pick(TROUSERS),
+        skin: pick(SKIN),
+        hair: pick(HAIR),
+        bag: pick(BAGS)
+      });
+    }
+
+    // The people booked to come across from a late train: they stand on the
+    // station side of the stop, out of the picture until it is in, and then
+    // walk over to the bus with the rest of the crowd.
+    const extra = extras && extras[stop.index] ? extras[stop.index] : 0;
+    for (let i = 0; i < extra; i++) {
+      const along = (i - (extra - 1) / 2) * 1.2;
+      const point = busPoint(stop.at + along, 7.4 + Math.random() * 0.8);
+      people.push({
+        stop: stop.index,
+        at: stop.at,
+        order: 99 + i,
+        theta: point.theta,
+        x: point.x,
+        y: point.y,
+        z: point.z,
+        yaw: -point.theta - Math.PI / 2 + (Math.random() - 0.5) * 0.6,
+        state: 'coming',
         delay: 0,
         progress: 0,
         length: 1,
@@ -1047,7 +1141,8 @@ export function buildBusCrowd(stops) {
   };
 
   const write = (person, index) => {
-    if (person.state === 'aboard') {
+    // Nobody aboard is seen, and nobody still to come across from the train.
+    if (person.state === 'aboard' || person.state === 'coming') {
       hide(index);
       return;
     }
@@ -1076,6 +1171,10 @@ export function buildBusCrowd(stops) {
     bags.instanceMatrix.needsUpdate = true;
   };
 
+  // Where the door of the bus stands at the stop it is at, which is where
+  // everybody waiting walks to.
+  let doorPoint = null;
+
   people.forEach((person, index) => write(person, index));
   flush();
 
@@ -1086,6 +1185,7 @@ export function buildBusCrowd(stops) {
     /// through it, one person every half second, so the stop empties.
     openDoors(stopIndex, busDistance, lateral = LANE + 1.1) {
       const door = busPoint(busDistance, lateral);
+      doorPoint = door;
       let queue = 0;
       people.forEach((person) => {
         if (person.stop !== stopIndex || person.state === 'aboard') return;
@@ -1098,6 +1198,27 @@ export function buildBusCrowd(stops) {
         person.yaw = Math.atan2(door.x - person.x, door.z - person.z);
         queue += 1;
       });
+    },
+
+    /// The people off the late train come across: they walk from the station
+    /// side of the stop to the door of the bus with the rest of the crowd.
+    arriveAtStop(stopIndex) {
+      if (!doorPoint) return;
+      const door = doorPoint;
+      let queue = 0;
+      people.forEach((person, index) => {
+        if (person.stop !== stopIndex || person.state !== 'coming') return;
+        person.state = 'walking';
+        person.delay = queue * 0.5;
+        person.progress = 0;
+        person.from = { x: person.x, y: person.y, z: person.z };
+        person.to = { x: door.x, y: door.y + 0.15, z: door.z };
+        person.length = Math.max(0.4, Math.hypot(door.x - person.x, door.z - person.z));
+        person.yaw = Math.atan2(door.x - person.x, door.z - person.z);
+        write(person, index);
+        queue += 1;
+      });
+      if (queue) flush();
     },
 
     /// The doors are shut: whoever has not gone through the door yet turns

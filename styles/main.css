@@ -822,6 +822,52 @@ html, body {
   .sr-map-foot { gap: 10px; font-size: 9px; }
 }
 
+/* On a phone in portrait the next stop keeps to its own corner of the picture,
+   under the brand, the lamps and the signal: its top is below them, its width is
+   bounded so the card cannot reach across the speedometer, and the buttons on it
+   stand in a row of symbols as they do on a tablet in landscape, so the card
+   neither climbs the screen nor repeats the next stop over the outside view of
+   the line above it. The names are still read by the labels. */
+@media (max-width: 720px) {
+  .sr-hud .sr-next {
+    /* Under the lamps: with a disruption named on one of them there are three
+       rows of chips, so the card stands clear of the last of them too. */
+    top: 200px;
+    bottom: auto;
+    max-width: min(210px, 54vw);
+    max-height: calc(100% - 300px);
+    min-width: 0;
+  }
+
+  .sr-next .sr-view-button {
+    display: inline-flex;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    margin: 6px 6px 0 0;
+    padding: 0;
+    border-radius: 12px;
+    background-position: center;
+    background-size: 19px 19px;
+  }
+
+  .sr-next .sr-view-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* The name is read at a phone's arm's length rather than at the desk's, and
+     the line of due times wraps rather than running off the card. */
+  .sr-hud .sr-next-name { margin-top: 2px; font-size: 19px; }
+  .sr-hud .sr-next-due { margin-top: 6px; padding-top: 6px; white-space: normal; }
+}
+
 /* A short panel has less room for paper on the desk. */
 @media (max-height: 560px) {
   .sr-map { top: 50%; width: min(520px, 80vw); padding: 6px 10px 5px; }

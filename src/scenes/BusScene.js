@@ -12,7 +12,16 @@
 import * as THREE from 'three';
 import { Scene } from '../scene.js';
 import { ROUTE_LENGTH, routeCurvature } from '../route.js';
-import { buildWorld, setWorldLine, setWorking, setEventDay, TIMES, WEATHERS, STATIONS } from '../world.js';
+import {
+  buildWorld,
+  setWorldLine,
+  setWorking,
+  setEventDay,
+  TIMES,
+  WEATHERS,
+  STATIONS,
+  DEPARTURES
+} from '../world.js';
 import {
   ROUTE,
   LANE,
@@ -62,6 +71,16 @@ import {
 
 /// How late or early a stop still counts as on the book, in seconds.
 const ON_TIME = 20;
+
+// A connection is held for at most so long, and the bonus is for keeping it
+// rather than taking the bus away before the late train is in.
+const CONNECTION_WAIT = 30;
+const CONNECTION_BONUS = 45;
+const CONNECTION_EARLY_PENALTY = 70;
+/// How many people come across from the late train, and how far the bus may
+/// draw off the stop before it is down as gone without the connection.
+const CONNECTION_PASSENGERS = 3;
+const CONNECTION_GONE = 12;
 
 /// How quickly the wheel goes over under a hand: full travel in about a
 /// second and a half, which is as fast as a driver throws a bus's wheel.
@@ -115,10 +134,13 @@ function punctuality(deviation) {
 
 export class BusScene extends Scene {
   /// `line` is the railway the road runs beside, so the bus works the same
-  /// place the driver picked on the lines card.
-  constructor(game, line = 'soest') {
+  /// place the driver picked on the lines card, and `departure` is the service
+  /// the run is picked with: the bus is taken out at that service's hour, as
+  /// the railway's evening runs are picked off the day's working.
+  constructor(game, line = 'soest', departure = 0) {
     super(game);
     this.line = line;
+    this.departure = departure;
   }
 
   create() {
@@ -126,6 +148,14 @@ export class BusScene extends Scene {
     setWorking('passengers');
     // The road is never an event day: the stations are left as they are.
     setEventDay(null);
+
+    // The service the run is picked with, and the hour it is worked in: the
+    // evening and the night are taken out on the card like the railway's
+    // evening runs, so the bus is worked to the hour that was chosen for it.
+    // The weather is not booked with the service: every run draws its own.
+    const service = DEPARTURES[this.departure] || DEPARTURES[0];
+    this.timeOfDay = TIMES.find((entry) => entry.id === service.time) || TIMES[0];
+    this.weather = WEATHERS[Math.floor(Math.random() * WEATHERS.length)];
 
     this.time = 0;
     this.state = 'running';
@@ -136,10 +166,8 @@ export class BusScene extends Scene {
     this.missedStops = 0;
     this.carried = 0;
     // What the bus is left like at the end of the day: the handbrake is off,
-    // the lights are on, and the depot is where the put-away is worked.
+    // and the depot is where the put-away is worked, laid past the last stop.
     this.handbrake = false;
-    this.lights = true;
-    this.depot = depotFor(this.stops);
     this.putAway = null;
     this.askedPutAway = false;
     // The minutes of delay the road has carried at the stops, which the
@@ -209,17 +237,28 @@ export class BusScene extends Scene {
     this.camTarget = new THREE.Vector3();
     this.cameraReady = false;
 
-    // The day the road is worked on, and the service it is worked as.
-    this.timeOfDay = TIMES[Math.floor(Math.random() * TIMES.length)];
-    this.weather = WEATHERS[Math.floor(Math.random() * WEATHERS.length)];
-    // The book the road is worked to: the rush hour, the evening, the night,
-    // and the Sunday and holiday book, which the workings at every stop are
-    // read off.
+    // The day the road is worked on is the service's own, so the book it is
+    // worked to is the one that hour is read off: the rush hour, the evening,
+    // the night, and the Sunday and holiday book. The same stops, the same
+    // ticket machine and the same records work it.
     this.holiday = Math.random() < 0.2;
     this.book = bookFor(this.timeOfDay.id, this.holiday);
     this.stops = buildStops(this.timeOfDay.id, 1);
+    this.depot = depotFor(this.stops);
     this.livery = BUS_LIVERIES[Math.floor(Math.random() * BUS_LIVERIES.length)];
-    this.startClock = 9 * 3600 + 5 * 60;
+    this.startClock = service.start;
+    // After dark the bus runs with its headlamps lit and its saloon lit
+    // behind them, and the stops it works are lit as the boards on them glow.
+    // In the day the lamps are dark, so they are put out at the depot.
+    this.dark = this.timeOfDay.id !== 'morning';
+    this.lights = this.dark;
+
+    // The connection: one station forecourt of the run where a late train is
+    // still coming in as the bus stands at the stop, and the bus holds the
+    // doors for the people crossing from its platform.
+    this.connection = null;
+    this.connectionHeld = false;
+    this.connectionStop = this.chooseConnectionStop();
 
     // The voice of the OV: the words the bus is saying at this moment, and the
     // working of the day's book that has been taken off the road, which every
@@ -295,7 +334,13 @@ export class BusScene extends Scene {
     arrow.position.y = -1.5;
     this.marker.add(arrow);
     this.root.add(this.marker);
-    this.crowd = buildBusCrowd(this.stops);
+    // The few waiting after dark are stood along the road rather than
+    // gathered at the stop mark, so a night stop is a place people wait at.
+    // The people coming across from the late train are there already, out of
+    // sight on the station side, until it is in.
+    const coming = {};
+    if (this.connectionStop >= 0) coming[this.connectionStop] = CONNECTION_PASSENGERS;
+    this.crowd = buildBusCrowd(this.stops, this.dark ? 1 : 0, coming);
     this.root.add(this.crowd.group);
 
     // The bus being driven, and the two working the road the other way.
@@ -307,6 +352,13 @@ export class BusScene extends Scene {
     this.bus.body.add(this.interior.group);
     setDestination(this.bus, `Lijn ${ROUTE.number} ${ROUTE.destination}`);
 
+    // The headlamps after dark: a beam thrown down the road from the front of
+    // the bus, lit with the lamps and the saloon and dark in the day.
+    this.beam = new THREE.SpotLight(0xfff2d6, 0, 70, 0.42, 0.5, 1.1);
+    this.root.add(this.beam);
+    this.root.add(this.beam.target);
+    this.setLamps();
+
     // The buses working the road the other way: four of them spaced down the
     // route, each calling at the stops on its own side as it comes to them.
     this.other = [0.18, 0.4, 0.63, 0.86].map((fraction, index) => {
@@ -314,6 +366,10 @@ export class BusScene extends Scene {
       const model = buildBus(livery);
       this.root.add(model.group);
       setDestination(model, `Lijn ${ROUTE.number} ${ROUTE.destination}`);
+      // The buses working the road the other way are lit after dark as the
+      // driver's is: their headlamps are on and their saloons lit behind them.
+      model.setHeadlights(this.dark);
+      model.setSaloon(this.dark);
 
       const distance = fraction * ROUTE_LENGTH;
       let stop = this.stops.length - 1;
@@ -696,6 +752,7 @@ export class BusScene extends Scene {
       // The lamps of the bus, and the handbrake it is left standing on.
       if (code === 'KeyL') {
         this.lights = !this.lights;
+        this.setLamps();
         this.message(`Lights ${this.lights ? 'on' : 'off'}`, 'info');
         return;
       }
@@ -745,7 +802,9 @@ export class BusScene extends Scene {
     if (!force && this.displayClock < 1) return;
     this.displayClock = 0;
 
-    const lit = Boolean(this.timeOfDay.lampGlow);
+    // The stops are lit and the boards on them glow with the hour after dark:
+    // a night stop reads as Dutch public transport rather than a pole in a field.
+    const lit = this.dark;
     for (const display of this.displays) {
       // A stop a long way up or down the road is not in the picture: its
       // screen is left as it was until the bus comes up to it.
@@ -835,6 +894,132 @@ export class BusScene extends Scene {
     return connectionTo(null, next ? next.name : 'Baarn');
   }
 
+  // --- the connection: the bus holds for a late train --------------------------
+
+  /// One station forecourt of the run has a late train coming in while the bus
+  /// stands at the stop: its people cross from the platform, and the bus holds
+  /// the doors for them. It is a station stop with another still to come, so
+  /// the hold is part of the run rather than something at the very end of it.
+  chooseConnectionStop() {
+    const places = this.stops.filter(
+      (stop) => stop.station >= 0 && stop.index > 0 && stop.index < this.stops.length - 1
+    );
+    if (!places.length) return -1;
+    return places[Math.floor(Math.random() * places.length)].index;
+  }
+
+  /// The working the bus is holding for: the railway's next working, read off
+  /// the day's timetable as the trains are numbered.
+  connectionTrain() {
+    const departure = DEPARTURES[(this.departure + 1) % Math.max(1, DEPARTURES.length)];
+    if (departure && departure.number) return departure.number;
+    return String(4050 + (this.departure + 1) * 22);
+  }
+
+  /// The bus draws up at the forecourt where the connection is held: the train
+  /// is running late, and its people are still to come across.
+  setupConnection(stop) {
+    this.connection = {
+      station: stop.name,
+      number: this.connectionTrain(),
+      left: CONNECTION_WAIT,
+      arrived: false,
+      crossed: false,
+      leftEarly: false
+    };
+    this.message(
+      `Holding for trein ${this.connection.number} — the connection is running late`,
+      'warn'
+    );
+    click();
+    haptic('doorChime');
+  }
+
+  /// One frame of the hold: the seconds count down, the late train comes in and
+  /// its people walk across to the bus, and the connection is made once they
+  /// are all aboard. A bus that draws away with the hold still on is down as
+  /// gone without it.
+  updateConnection(dt) {
+    const hold = this.connection;
+    if (!hold || this.stopPhase !== 'stopped') return;
+
+    // Drawn off the stop with the connection still to be made: the people off
+    // the late train are left on the forecourt, which costs the run.
+    const stop = this.stops[this.stopIndex];
+    if (
+      !hold.crossed &&
+      !hold.leftEarly &&
+      stop &&
+      (this.speed > 0.6 || this.distance > stop.at + CONNECTION_GONE)
+    ) {
+      this.penaliseEarlyDeparture();
+      return;
+    }
+
+    hold.left = Math.max(0, hold.left - dt);
+    if (!hold.arrived && hold.left <= 0) {
+      hold.arrived = true;
+      // The late train has drawn in: its people come across the forecourt and
+      // join the queue at the stop, so the boarding takes longer than it did.
+      this.waitingNow += CONNECTION_PASSENGERS;
+      if (stop) stop.waiting = this.waitingNow;
+      this.crowd.arriveAtStop(stop ? stop.index : this.stopIndex);
+      this.message(
+        `Trein ${hold.number} is in · ${CONNECTION_PASSENGERS} coming across`,
+        'info'
+      );
+      click();
+      haptic('doorChime');
+    }
+
+    if (hold.arrived && !hold.crossed && this.boardedNow >= this.waitingNow) {
+      hold.crossed = true;
+      this.connectionHeld = true;
+      this.score += CONNECTION_BONUS;
+      this.log.push({
+        label: `Held the connection at ${hold.station}`,
+        points: CONNECTION_BONUS
+      });
+      this.message(`Connection made · trein ${hold.number} · +${CONNECTION_BONUS}`, 'good');
+      successTone();
+      haptic('stationStop');
+    }
+  }
+
+  /// The hold for the card: the seconds left to wait, the people still
+  /// crossing, or the connection made.
+  connectionNote() {
+    const hold = this.connection;
+    if (!hold || this.stopPhase !== 'stopped') return '';
+    if (hold.leftEarly) return `Left without trein ${hold.number}`;
+    if (hold.crossed) return `Connection made with trein ${hold.number}`;
+    if (!hold.arrived) {
+      return `Holding for trein ${hold.number} · ${Math.ceil(hold.left)}s to arrive`;
+    }
+    return `Trein ${hold.number} in · ${Math.max(0, this.waitingNow - this.boardedNow)} crossing`;
+  }
+
+  /// Drawing away before the connection's people are across costs the run, and
+  /// the hold is given up rather than left counting on the card.
+  penaliseEarlyDeparture() {
+    const hold = this.connection;
+    if (!hold || hold.crossed || hold.leftEarly) return;
+    hold.leftEarly = true;
+    this.addPenalty(
+      CONNECTION_EARLY_PENALTY,
+      `Left before trein ${hold.number} at ${hold.station}`
+    );
+    haptic('spad');
+  }
+
+  /// The doors stay open while the connection is held: the late train's people
+  /// are still to come across, and the same button and key that hold a train
+  /// for a connection hold the bus for one.
+  connectionHeldOpen() {
+    const hold = this.connection;
+    return Boolean(hold && !hold.crossed && !hold.leftEarly);
+  }
+
   // --- the run ---------------------------------------------------------------
 
   update(dt) {
@@ -847,6 +1032,7 @@ export class BusScene extends Scene {
       this.clock += dt;
       this.drive(dt);
       this.workStops(dt);
+      this.updateConnection(dt);
       this.updateDisplays(dt);
     }
 
@@ -1170,10 +1356,32 @@ export class BusScene extends Scene {
     this.aboard -= off;
     this.carried += off;
     this.crowd.openDoors(stop.index, this.distance, this.lateral + 1.15);
+
+    // One forecourt of the run holds for a late train: the bus waits there
+    // while its people cross from the platform. It is said after the stop
+    // itself, so the driver is told what the hold is for.
+    if (stop.index === this.connectionStop && !this.connection) {
+      this.setupConnection(stop);
+    }
   }
 
   closeDoors() {
     const stop = this.stops[this.stopIndex];
+
+    // The connection is still held: the doors stay open for the people off the
+    // late train, and the bus is not taken away from the stop without them.
+    if (this.connectionHeldOpen()) {
+      this.doorsTarget = 1;
+      const hold = this.connection;
+      this.message(
+        `Holding for trein ${hold.number} — the doors stay open`,
+        'warn'
+      );
+      click();
+      haptic('switchClick');
+      return;
+    }
+
     this.doorsTarget = 0;
 
     if (!stop || this.stopPhase !== 'stopped') return;
@@ -1240,6 +1448,10 @@ export class BusScene extends Scene {
     if (this.stopPhase === 'stopped') {
       if (this.doorsTarget > 0) {
         this.closeDoors();
+      } else if (this.connectionHeldOpen()) {
+        // The doors are shut on the card but the hold is still on: the bus
+        // keeps them open for the connection.
+        this.closeDoors();
       } else if (this.speed < 0.3) {
         this.doorsTarget = 1;
         this.boardClock = 0;
@@ -1301,6 +1513,20 @@ export class BusScene extends Scene {
     }
   }
 
+  /// The lamps the bus is running with: after dark the headlamps are lit, the
+  /// saloon is lit behind the driver and the beam is thrown down the road; in
+  /// the day they are dark, and the depot puts them out at the end of the run.
+  setLamps() {
+    const on = this.lights;
+    const afterDark = this.dark;
+    this.bus.setHeadlights(on);
+    this.bus.setSaloon(on && afterDark);
+    this.interior.setSaloon(on && afterDark);
+    // The beam of a bus is a short one: it lights the road just ahead rather
+    // than the line the railway's headlight is thrown down.
+    this.beam.intensity = on ? this.timeOfDay.beam * 0.5 : 0;
+  }
+
   placeBus() {
     const point = busPoint(this.distance, this.lateral);
     const yaw = point.theta + this.heading;
@@ -1330,6 +1556,19 @@ export class BusScene extends Scene {
     pose.forwardZ = -Math.cos(yaw);
     pose.rightX = Math.cos(yaw);
     pose.rightZ = Math.sin(yaw);
+
+    // The beam is thrown from the headlamps down the road, and nothing behind
+    // the bus is lit by it.
+    this.beam.position.set(
+      pose.x + pose.forwardX * 5.8,
+      pose.y + 1.0,
+      pose.z + pose.forwardZ * 5.8
+    );
+    this.beam.target.position.set(
+      pose.x + pose.forwardX * 44,
+      pose.y + 0.25,
+      pose.z + pose.forwardZ * 44
+    );
   }
 
   /// The mark over the next stop, which is where the bus has to be put.
@@ -1544,7 +1783,10 @@ export class BusScene extends Scene {
       ui.next.textContent =
         `Next stop · ${stop.name}\n` +
         `${where} · due ${booked}\n` +
-        `${this.book.name} · ${late > 0 ? `${late} min late` : 'on time'}`;
+        `${this.book.name} · ${late > 0 ? `${late} min late` : 'on time'}` +
+        // The connection the bus is holding for, with the seconds counted down
+        // and which train it is.
+        (this.connectionNote() ? `\n${this.connectionNote()}` : '');
     } else {
       // The road runs on into the depot: the bay it is put away in, and what
       // the bus is standing like.
@@ -1641,7 +1883,7 @@ export class BusScene extends Scene {
   }
 
   restart() {
-    this.game.start(BusScene, this.line);
+    this.game.start(BusScene, this.line, this.departure);
   }
 
   goHome() {
